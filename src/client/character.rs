@@ -2,12 +2,15 @@ use uuid::Uuid;
 
 use serde_json::json;
 
-use crate::models::{
+use crate::models::character::{
     AddCharacterClassRequest, AddInventoryRequest, AddProficiencyRequest, AddSpellRequest,
-    AsiChoiceRequest, Character, CharacterClassResponse, CharacterFeat, CharacterProficiency, CharacterSpell,
-    CharacterSpellSlot, CreateCharacterRequest, Feat, InventoryItem, PatchCharacterClassRequest,
-    PatchProficiencyRequest, ProgressionManifest, UpdateCharacterRequest, UpdateInventoryRequest, UpdateSpellRequest,
+    AsiChoiceRequest, Character, CharacterClassResponse, CharacterFeat, CharacterProficiency,
+    CharacterSpell, CharacterSpellSlot, CreateCharacterRequest, InventoryItem,
+    PatchCharacterClassRequest, PatchProficiencyRequest, ProgressionManifest,
+    SelectRaceLineageRequest, UpdateCharacterRequest, UpdateInventoryRequest, UpdateSpellRequest,
 };
+
+use crate::models::{CharacterRaceLineage, Feat};
 
 use super::{ApiClient, ApiError};
 
@@ -447,18 +450,39 @@ impl ApiClient {
         req: &PatchProficiencyRequest,
     ) -> Result<CharacterProficiency, ApiError> {
         let resp = self
-            .auth_patch(&format!("/characters/{character_id}/proficiencies/{prof_id}"))
+            .auth_patch(&format!(
+                "/characters/{character_id}/proficiencies/{prof_id}"
+            ))
             .json(req)
             .send()
             .await?;
         self.handle_response(resp).await
     }
 
-    pub async fn delete_proficiency(&self, character_id: Uuid, prof_id: i32) -> Result<(), ApiError> {
+    pub async fn delete_proficiency(
+        &self,
+        character_id: Uuid,
+        prof_id: i32,
+    ) -> Result<(), ApiError> {
         let resp = self
-            .auth_delete(&format!("/characters/{character_id}/proficiencies/{prof_id}"))
+            .auth_delete(&format!(
+                "/characters/{character_id}/proficiencies/{prof_id}"
+            ))
             .send()
             .await?;
         self.handle_empty_response(resp).await
+    }
+
+    pub async fn select_race_lineage(
+        &self,
+        character_id: Uuid,
+        req: &SelectRaceLineageRequest,
+    ) -> Result<CharacterRaceLineage, ApiError> {
+        let resp = self
+            .auth_post(&format!("/characters/{character_id}/race-lineage"))
+            .json(req)
+            .send()
+            .await?;
+        self.handle_response(resp).await
     }
 }

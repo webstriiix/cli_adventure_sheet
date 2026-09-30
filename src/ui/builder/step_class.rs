@@ -175,7 +175,7 @@ fn parse_skill_choices(class: &crate::models::Class) -> (usize, Vec<String>) {
     };
     let entry = &arr[0]; // classes have one skill-choice block
 
-    // 1. Ekstrak count (dukung format 2014 & 2024)
+    // 1. Extract count (support the 2014 & 2024 formats)
     let choose_count = if let Some(n) = entry.get("choose").and_then(|v| v.as_u64()) {
         n as usize
     } else if let Some(choose_obj) = entry.get("choose").and_then(|v| v.as_object()) {
@@ -189,7 +189,7 @@ fn parse_skill_choices(class: &crate::models::Class) -> (usize, Vec<String>) {
         0
     };
 
-    // 2. Ekstrak array `from` (bisa di root entry atau di dalam obj `choose`)
+    // 2. Extract the `from` array (can be at the entry root or inside a `choose` object)
     let from_array = entry.get("from").and_then(|v| v.as_array()).or_else(|| {
         entry
             .get("choose")

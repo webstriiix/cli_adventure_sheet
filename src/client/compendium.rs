@@ -1,5 +1,5 @@
 use crate::models::{
-    Background, Class, ClassDetailResponse, Feat, Item, Race, Spell, Subrace,
+    Background, Class, ClassDetailResponse, Feat, Item, Race, RaceLineage, Spell, Subrace,
 };
 
 use super::{ApiClient, ApiError};
@@ -122,6 +122,15 @@ impl ApiClient {
 
     pub async fn get_subraces(&self) -> Result<Vec<Subrace>, ApiError> {
         let resp = self.http.get(self.url("/subraces")).send().await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn get_race_lineages(&self, race_id: i32) -> Result<Vec<RaceLineage>, ApiError> {
+        let resp = self
+            .http
+            .get(self.url(&format!("/races/{race_id}/lineages")))
+            .send()
+            .await?;
         self.handle_response(resp).await
     }
 }

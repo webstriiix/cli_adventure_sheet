@@ -14,6 +14,7 @@ pub mod step_abilities;
 pub mod step_background;
 pub mod step_class;
 pub mod step_equipment;
+pub mod step_languages;
 pub mod step_race;
 
 pub fn render(app: &mut App, frame: &mut Frame) {
@@ -31,15 +32,17 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         "1. Class",
         "2. Background",
         "3. Species",
-        "4. Abilities",
-        "5. Equipment",
+        "4. Languages",
+        "5. Abilities",
+        "6. Equipment",
     ];
     let cur_idx = match app.builder.step {
         CharacterCreationStep::Class => 0,
         CharacterCreationStep::Background => 1,
         CharacterCreationStep::Species => 2,
-        CharacterCreationStep::Abilities => 3,
-        CharacterCreationStep::Equipment => 4,
+        CharacterCreationStep::Languages => 3,
+        CharacterCreationStep::Abilities => 4,
+        CharacterCreationStep::Equipment => 5,
     };
 
     let mut spans = Vec::new();
@@ -81,6 +84,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         CharacterCreationStep::Class => step_class::render(app, frame, outer[1]),
         CharacterCreationStep::Background => step_background::render(app, frame, outer[1]),
         CharacterCreationStep::Species => step_race::render(app, frame, outer[1]),
+        CharacterCreationStep::Languages => step_languages::render(app, frame, outer[1]),
         CharacterCreationStep::Abilities => step_abilities::render(app, frame, outer[1]),
         CharacterCreationStep::Equipment => step_equipment::render(app, frame, outer[1]),
     }
@@ -133,6 +137,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                 "Tab navigate fields   ↑↓ select background   F feat   Enter proceed   Esc back"
             }
             CharacterCreationStep::Species => "↑↓ navigate   Enter select/expand   Esc back",
+            CharacterCreationStep::Languages => {
+                "↑↓ select   Space toggle   Enter confirm   Esc back"
+            }
             CharacterCreationStep::Abilities => {
                 "↑↓ navigate   +/- adjust scores   Enter proceed   Esc back"
             }
@@ -185,6 +192,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         CharacterCreationStep::Species => step_race::handle_key(app, key),
         CharacterCreationStep::Abilities => step_abilities::handle_key(app, key),
         CharacterCreationStep::Equipment => step_equipment::handle_key(app, key),
+        CharacterCreationStep::Languages => step_languages::handle_key(app, key),
     }
 }
 
@@ -314,16 +322,19 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Clear, popup_area);
 
     let lvl = app.builder.progression_slot_level.unwrap_or(1);
-    let filtered = get_valid_asi_feats(
-        &app.all_feats,
-        lvl,
-        &app.builder.feat_picker_search,
-    );
+    let filtered = get_valid_asi_feats(&app.all_feats, lvl, &app.builder.feat_picker_search);
 
     // Clamp cursor to the filtered result set.
     let len = filtered.len();
-    let cursor = app.builder.feat_list_state.selected().unwrap_or(0).min(len.saturating_sub(1));
-    app.builder.feat_list_state.select(if len == 0 { None } else { Some(cursor) });
+    let cursor = app
+        .builder
+        .feat_list_state
+        .selected()
+        .unwrap_or(0)
+        .min(len.saturating_sub(1));
+    app.builder
+        .feat_list_state
+        .select(if len == 0 { None } else { Some(cursor) });
 
     let items: Vec<ListItem> = filtered
         .iter()
@@ -340,11 +351,12 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
                 Style::default().fg(Color::White)
             };
             let source_label = f.source_slug_str();
-            let display_name = if source_label.is_empty() || source_label.eq_ignore_ascii_case("Other") {
-                f.name.clone()
-            } else {
-                format!("{} [{}]", f.name, source_label.to_uppercase())
-            };
+            let display_name =
+                if source_label.is_empty() || source_label.eq_ignore_ascii_case("Other") {
+                    f.name.clone()
+                } else {
+                    format!("{} [{}]", f.name, source_label.to_uppercase())
+                };
             ListItem::new(Line::from(vec![
                 Span::styled(prefix, Style::default().fg(Color::Cyan)),
                 Span::styled(display_name, style),
@@ -391,7 +403,11 @@ fn handle_feat_modal_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Up => {
             let cur = app.builder.feat_list_state.selected().unwrap_or(0);
-            let next = if cur > 0 { cur - 1 } else { len.saturating_sub(1) };
+            let next = if cur > 0 {
+                cur - 1
+            } else {
+                len.saturating_sub(1)
+            };
             app.builder.feat_list_state.select(Some(next));
         }
         KeyCode::Down => {
@@ -536,13 +552,13 @@ fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
                     (
                         "⚠ ",
                         Color::Yellow,
-                        " (Sudah dari Species/BG — Replacement)",
+                        " (Already from Species/BG — Replacement)",
                     )
                 } else {
                     (
                         "⚠ ",
                         Color::Yellow,
-                        " (Sudah dari Species/BG — Replacement)",
+                        " (Already from Species/BG — Replacement)",
                     )
                 };
                 ListItem::new(Line::from(vec![
@@ -677,7 +693,7 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
                 if *is_reserved {
                     // Warn user that this skill will be marked as replacement
                     app.status_msg = format!(
-                        "Skill '{}' sudah dimiliki dari Species/BG. Ini akan dipilih sebagai replacement.",
+                        "Skill '{}' is already known from Species/BG. This will be selected as a replacement.",
                         skill_name
                     );
                 }
@@ -949,7 +965,7 @@ pub fn get_valid_asi_feats<'a>(
         std::collections::HashMap::new();
 
     for f in feats.iter() {
-        // Step 1: Constraint minimum level (hanya bisa diambil jika max requirement <= lvl karakter)
+        // Step 1: Minimum level constraint (can only be taken if max requirement <= character level)
         if f.min_level() > lvl {
             continue;
         }
@@ -959,14 +975,14 @@ pub fn get_valid_asi_feats<'a>(
             continue;
         }
 
-        // Step 3: De-duplikasi berdasarkan Nama Feat
-        // Prioritaskan sumber "xphb" (2024 rules) atau edisi terbaru.
+        // Step 3: De-duplicate by Feat Name
+        // Prioritize the "xphb" source (2024 rules) or the latest edition.
         let lower_name = f.name.to_lowercase();
         let current_source = f.source_slug_str().to_lowercase();
 
         if let Some(existing) = valid_feats.get(&lower_name) {
             let existing_source = existing.source_slug_str().to_lowercase();
-            // Timpa/replace entry lama jika yang baru adalah XPHB.
+            // Override/replace the old entry if the new one is XPHB.
             if current_source == "xphb" && existing_source != "xphb" {
                 valid_feats.insert(lower_name, f);
             }

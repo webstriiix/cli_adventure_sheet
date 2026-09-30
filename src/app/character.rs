@@ -328,8 +328,8 @@ impl App {
                 }
             }
         }
-        // Load skill dari character_proficiencies (sumber kebenaran utama)
-        // Gabungkan dengan yang dari notes sebagai fallback untuk data lama.
+        // Load skills from character_proficiencies (primary source of truth)
+        // Merge with those from notes as a fallback for old data.
         for prof in &self.char_proficiencies {
             if prof.category == "skill" {
                 let key = prof.name.to_lowercase();

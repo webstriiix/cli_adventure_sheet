@@ -128,8 +128,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             let (prefix, color, suffix) = if chosen {
                 ("✓ ", Color::Green, "")
             } else if is_replacement {
-                // Class atau Species sudah punya skill ini → tampilkan indikator replacement
-                ("⚠ ", Color::Yellow, " (Sudah dimiliki — pilih ganti)")
+                // Class or Species already has this skill → show the replacement indicator
+                ("⚠ ", Color::Yellow, " (Already known — pick a replacement)")
             } else {
                 ("  ", Color::White, "")
             };
@@ -264,7 +264,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                     app.builder.feat_skill_choices.push(skill.to_string());
                     if is_replacement {
                         app.status_msg = format!(
-                            "Skill '{}' sudah dimiliki dari Class/Species. Ini akan dipilih sebagai replacement.",
+                            "Skill '{}' is already known from Class/Species. This will be selected as a replacement.",
                             skill
                         );
                     } else {

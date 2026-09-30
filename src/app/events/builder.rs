@@ -1,5 +1,8 @@
 use crate::app::App;
-use crate::models::{CreateCharacterRequest, UpdateCharacterRequest, app_state::BuilderState};
+use crate::models::{
+    CreateCharacterRequest, SelectRaceLineageRequest, UpdateCharacterRequest,
+    app_state::BuilderState,
+};
 
 pub fn submit_character_from_builder(app: &mut App) {
     let b = &app.builder;
@@ -52,8 +55,8 @@ pub fn submit_character_from_builder(app: &mut App) {
         if !b.flaw.is_empty() {
             parts.push(format!("Flaw: {}", b.flaw));
         }
-        // Skill proficiency sekarang di-sync via endpoint /proficiencies (bukan tag notes).
-        // Tag [SKILLS:...] dipertahankan hanya sebagai legacy fallback untuk data lama.
+        // Skill proficiencies are now synced via the /proficiencies endpoint (not the notes tag).
+        // The [SKILLS:...] tag is kept only as a legacy fallback for old data.
         let mut legacy_skills: Vec<String> = Vec::new();
         legacy_skills.extend(b.skill_choices.iter().cloned());
         if let Some(ref race_skill) = b.race_skill_choice {
@@ -64,8 +67,8 @@ pub fn submit_character_from_builder(app: &mut App) {
             parts.push(format!("[SKILLS:{}]", legacy_skills.join(",")));
         }
 
-        // NOTE: Sync ke /proficiencies akan dilakukan SETELAH karakter dibuat/diupdate,
-        // karena butuh character_id. Lakukan di akhir fungsi ini (setelah final_character).
+        // NOTE: Sync to /proficiencies will be done AFTER the character is created/updated,
+        // because it needs a character_id. Do it at the end of this function (after final_character).
 
         if parts.is_empty() {
             None
@@ -73,6 +76,9 @@ pub fn submit_character_from_builder(app: &mut App) {
             Some(parts.join("\n"))
         }
     };
+
+    let mut langs = vec!["common".to_string()];
+    langs.extend(b.chosen_languages.iter().cloned());
 
     let req = CreateCharacterRequest {
         name: b.name.trim().to_string(),
@@ -89,6 +95,7 @@ pub fn submit_character_from_builder(app: &mut App) {
         max_hp,
         bonus_feat_id: b.bonus_feat_id,
         background_feat_id: b.background_feat_id,
+        languages: Some(langs),
     };
 
     let rt = app.rt.clone();
@@ -114,6 +121,7 @@ pub fn submit_character_from_builder(app: &mut App) {
             subrace_id: req.subrace_id,
             background_id: req.background_id,
             subclass_id: app.builder.subclass_id,
+            languages: req.languages.clone(),
             ..Default::default()
         };
         rt.block_on(app.client.update_character(draft_id, &update_req))
@@ -188,8 +196,32 @@ pub fn submit_character_from_builder(app: &mut App) {
                 let _ = rt.block_on(app.client.add_spell(id, &req));
             }
 
-            // === SYNC SKILL PROFICIENCIES KE BACKEND ===
-            // Kirim skill ke tabel character_proficiencies (bukan tag notes lagi).
+            // If the user selected an XPHB race lineage, sync it to backend
+            if let Some(lineage_id) = app.builder.race_lineage_id {
+                let req = SelectRaceLineageRequest {
+                    race_lineage_id: lineage_id,
+                    spellcasting_ability: app.builder.lineage_spellcasting_ability.clone(),
+                    chosen_cantrip_name: app.builder.lineage_chosen_cantrip.clone(),
+                };
+                if let Err(e) = rt.block_on(app.client.select_race_lineage(id, &req)) {
+                    tracing::error!(
+                        "Failed to set race lineage {lineage_id} for character {id}: {e}"
+                    );
+                }
+            }
+
+            // Sync Keen Senses skill proficiency if chosen
+            if let Some(ref skill) = app.builder.keen_senses_choice {
+                let req = crate::models::character::AddProficiencyRequest {
+                    category: "skill".to_string(),
+                    name: skill.clone(),
+                    proficiency_type: "proficiency".to_string(),
+                };
+                let _ = rt.block_on(app.client.add_proficiency(id, &req));
+            }
+
+            // === SYNC SKILL PROFICIENCIES TO BACKEND ===
+            // Send skills to the character_proficiencies table (no longer via the notes tag).
             app.sync_skill_proficiencies_to_backend(character.id);
 
             app.builder = BuilderState::default();

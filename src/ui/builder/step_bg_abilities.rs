@@ -40,12 +40,12 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         app.builder.bg_ability_choices.len()
     );
     let title = Paragraph::new(title_text)
-    .style(
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD),
-    )
-    .block(Block::default().borders(Borders::BOTTOM));
+        .style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
+        .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
 
     let mut lines = vec![
@@ -62,14 +62,25 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         for (i, opt) in c.options.iter().enumerate() {
             let weight = c.weights[i];
             let style = if i == app.builder.bg_ability_focus {
-                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::White)
             };
-            
+
             lines.push(Line::from(Span::styled(
-                format!("  [{}] +{} to {}", if i == app.builder.bg_ability_focus { "*" } else { " " }, weight, opt.to_uppercase()),
-                style
+                format!(
+                    "  [{}] +{} to {}",
+                    if i == app.builder.bg_ability_focus {
+                        "*"
+                    } else {
+                        " "
+                    },
+                    weight,
+                    opt.to_uppercase()
+                ),
+                style,
             )));
         }
     }
@@ -110,26 +121,36 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             app.builder.step = CharacterCreationStep::Background;
         }
         KeyCode::Tab => {
-            if let Some(choice) = app.builder.bg_ability_choices.get(app.builder.bg_ability_step) {
-                app.builder.bg_ability_focus = (app.builder.bg_ability_focus + 1) % choice.options.len();
+            if let Some(choice) = app
+                .builder
+                .bg_ability_choices
+                .get(app.builder.bg_ability_step)
+            {
+                app.builder.bg_ability_focus =
+                    (app.builder.bg_ability_focus + 1) % choice.options.len();
             }
         }
         KeyCode::Enter => {
             let step = app.builder.bg_ability_step;
             if let Some(choice) = app.builder.bg_ability_choices.get_mut(step) {
                 choice.selected_idx = Some(app.builder.bg_ability_focus);
-                
+
                 // Apply bonus (map string to index)
                 let ability = &choice.options[app.builder.bg_ability_focus];
                 let weight = choice.weights[app.builder.bg_ability_focus];
-                
+
                 let ability_idx = match ability.as_str() {
-                    "str" => 0, "dex" => 1, "con" => 2, "int" => 3, "wis" => 4, "cha" => 5,
+                    "str" => 0,
+                    "dex" => 1,
+                    "con" => 2,
+                    "int" => 3,
+                    "wis" => 4,
+                    "cha" => 5,
                     _ => 0,
                 };
                 app.builder.bg_ability_bonuses[ability_idx] += weight;
             }
-            
+
             if step + 1 < app.builder.bg_ability_choices.len() {
                 app.builder.bg_ability_step += 1;
                 app.builder.bg_ability_focus = 0;
@@ -157,7 +178,7 @@ fn advance_from_bg_abilities(app: &mut App) {
     } else if app.builder.language_count > 0 {
         app.builder.step = CharacterCreationStep::Languages;
     } else {
-        app.builder.step = CharacterCreationStep::Proficiencies;
+        app.builder.step = CharacterCreationStep::Abilities;
     }
     app.builder.list_state.select(Some(0));
 }

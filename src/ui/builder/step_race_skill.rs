@@ -83,8 +83,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             let (marker, color, suffix) = if lower == picked {
                 ("✓ ", Color::Green, "")
             } else if is_replacement {
-                // Class atau Feat sudah punya skill ini → tawarkan replacement
-                ("⚠ ", Color::Yellow, " (Sudah dimiliki — pilih ganti)")
+                // Class or Feat already has this skill → offer a replacement
+                ("⚠ ", Color::Yellow, " (Already known — pick a replacement)")
             } else if already.contains(&lower) {
                 ("• ", Color::DarkGray, "")
             } else {
@@ -206,7 +206,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 let is_replacement = already.contains(&lower) || feat_skills.contains(&lower);
                 if is_replacement {
                     app.status_msg = format!(
-                        "Skill '{}' sudah dimiliki dari Class/Feat. Ini akan dipilih sebagai replacement.",
+                        "Skill '{}' is already known from Class/Feat. This will be selected as a replacement.",
                         skill
                     );
                 } else {
