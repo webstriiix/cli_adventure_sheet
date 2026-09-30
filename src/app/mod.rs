@@ -1214,11 +1214,11 @@ impl App {
         }
     }
 
-    /// Mengumpulkan semua skill proficiency dari berbagai sumber builder,
-    /// mendeteksi duplikat, dan mengembalikan Vec<(skill_name, source_tag, is_duplicate)>.
+    /// Collects all skill proficiencies from the various builder sources,
+    /// detects duplicates, and returns Vec<(skill_name, source_tag, is_duplicate)>.
     /// source_tag format: "class", "species", "feat", "background".
-    /// is_duplicate = true jika skill ini sudah pernah muncul dari sumber prioritas lebih tinggi.
-    /// Prioritas sumber (tinggi -> rendah): Class > Background > Species > Feat.
+    /// is_duplicate = true if this skill already appeared from a higher-priority source.
+    /// Source priority (high -> low): Class > Background > Species > Feat.
     pub fn aggregate_skill_proficiencies(&self) -> Vec<(String, String, bool)> {
         let mut result = Vec::new();
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -1235,11 +1235,11 @@ impl App {
             }
         };
 
-        // 1. Class (prioritas tertinggi)
+        // 1. Class (highest priority)
         add_skills(self.builder.skill_choices.clone(), "class");
 
-        // 2. Background (fixed skills, tidak dipilih user — tetap masuk list)
-        // TODO: implement parse background skills dari bg_id jika ada
+        // 2. Background (fixed skills, not chosen by the user — still included in the list)
+        // TODO: implement parsing background skills from bg_id if present
         // if let Some(bg_id) = self.builder.bg_id { ... }
 
         // 3. Species (Human Skillful, dll)
@@ -1253,9 +1253,9 @@ impl App {
         result
     }
 
-    /// Kirim skill proficiency ke backend via endpoint /proficiencies.
-    /// Hanya kirim yang `is_duplicate == false` (skill unik).
-    /// Return true jika semua berhasil.
+    /// Send skill proficiencies to the backend via the /proficiencies endpoint.
+    /// Send only those with `is_duplicate == false` (unique skills).
+    /// Returns true if all succeed.
     pub fn sync_skill_proficiencies_to_backend(&mut self, character_id: uuid::Uuid) -> bool {
         use crate::models::character::AddProficiencyRequest;
         let skills = self.aggregate_skill_proficiencies();
@@ -1265,7 +1265,7 @@ impl App {
         for (skill, source, is_dup) in skills {
             if is_dup {
                 tracing::info!(
-                    "Skill '{}' dari '{}' duplikat, di-skip (replacement ditangani UI)",
+                    "Skill '{}' from '{}' is a duplicate, skipped (replacement is handled by the UI)",
                     skill,
                     source
                 );
@@ -1279,8 +1279,8 @@ impl App {
             };
 
             if let Err(e) = rt.block_on(client.add_proficiency(character_id, &req)) {
-                tracing::error!("Gagal sync skill '{}': {}", skill, e);
-                self.status_msg = format!("Gagal simpan skill {}: {}", skill, e);
+                tracing::error!("Failed to sync skill '{}': {}", skill, e);
+                self.status_msg = format!("Failed to save skill {}: {}", skill, e);
                 return false;
             }
         }
@@ -1300,8 +1300,9 @@ impl App {
                 CharacterCreationStep::Class => 1,
                 CharacterCreationStep::Background => 2,
                 CharacterCreationStep::Species => 3,
-                CharacterCreationStep::Abilities => 4,
-                CharacterCreationStep::Equipment => 5,
+                CharacterCreationStep::Languages => 4,
+                CharacterCreationStep::Abilities => 5,
+                CharacterCreationStep::Equipment => 6,
             },
             class_id: self.builder.class_id,
             level: self.builder.level,
@@ -1394,6 +1395,8 @@ impl App {
                 }
             }
         } else {
+            let mut langs = vec!["common".to_string()];
+            langs.extend(self.builder.chosen_languages.iter().cloned());
             let req = crate::models::CreateCharacterRequest {
                 name: draft_name,
                 class_id,
@@ -1409,6 +1412,7 @@ impl App {
                 max_hp: 10,
                 bonus_feat_id: None,
                 background_feat_id: self.builder.background_feat_id,
+                languages: Some(langs),
             };
             // Log create payload for debugging
             if let Ok(payload) = serde_json::to_string_pretty(&req) {
@@ -1508,10 +1512,10 @@ mod tests {
             &["Acrobatics"],
         );
         let result = app.aggregate_skill_proficiencies();
-        // 4 unik, tidak ada is_duplicate=true
+        // 4 unique, no is_duplicate=true
         assert_eq!(result.len(), 4);
         assert!(!result.iter().any(|(_, _, dup)| *dup));
-        // Urutan sumber: class dulu, lalu species, lalu feat
+        // Source order: class first, then species, then feat
         assert_eq!(result[0].1, "class");
         assert_eq!(result[1].1, "class");
         assert_eq!(result[2].1, "species");
@@ -1521,11 +1525,11 @@ mod tests {
     #[test]
     fn test_merge_duplicate_flag_for_lower_priority_source() {
         let mut app = test_app();
-        // Stealth dari Class (prioritas tinggi) DAN dari Feat (prioritas rendah)
+        // Stealth from Class (high priority) AND from Feat (low priority)
         set_skills(&mut app, &["Stealth"], None, &["Stealth"]);
         let result = app.aggregate_skill_proficiencies();
         assert_eq!(result.len(), 2);
-        // Yang dari class: bukan duplikat; yang dari feat: duplikat
+        // The one from class: not a duplicate; the one from feat: duplicate
         assert!(!result[0].2);
         assert!(result[1].2);
         assert_eq!(result[1].0, "Stealth");
@@ -1539,7 +1543,7 @@ mod tests {
         let result = app.aggregate_skill_proficiencies();
         assert!(
             result[1].2,
-            "feat 'Stealth' harus dideteksi duplikat dari class 'stealth'"
+            "feat 'Stealth' must be detected as a duplicate of class 'stealth'"
         );
     }
 
@@ -1548,7 +1552,7 @@ mod tests {
         let mut app = test_app();
         set_skills(&mut app, &["Insight"], Some("Insight"), &[]);
         let result = app.aggregate_skill_proficiencies();
-        assert!(result[1].2, "species Insight duplikat dari class");
+        assert!(result[1].2, "species Insight is a duplicate of class");
         assert_eq!(result[1].1, "species");
     }
 

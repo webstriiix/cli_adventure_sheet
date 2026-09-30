@@ -16,6 +16,7 @@ pub enum CharacterCreationStep {
     Class,
     Background,
     Species,
+    Languages,
     Abilities,
     Equipment,
 }
@@ -125,6 +126,18 @@ pub struct BuilderState {
     pub species_id: Option<i32>,
     pub lineage_id: Option<i32>,
     pub subrace_id: Option<i32>, // alias for lineage_id used in step_race
+    pub race_lineages: Vec<crate::models::RaceLineage>,
+    pub race_lineage_id: Option<i32>,
+    // Lineage choice fields
+    pub lineage_spellcasting_ability: Option<String>, // "int" | "wis" | "cha"
+    pub lineage_chosen_cantrip: Option<String>,       // e.g. "Minor Illusion"
+    pub keen_senses_choice: Option<String>,           // "insight" | "perception" | "survival"
+    pub species_info_scroll: u16,
+    pub lineage_choice_index: usize, // Lineage choice index currently highlighted in the Info panel
+    // Inline species picker state (replaces modal)
+    pub species_picker_expanded_choice_idx: usize, // Set to usize::MAX when nothing is expanded
+    pub species_picker_scroll: u16,                // Scroll offset for the detail picker
+    pub chosen_languages: Vec<String>,             // 2 languages from Standard Languages
     pub show_subclass_modal: bool,
     pub show_feat_modal: bool,
     pub show_lineage_menu: bool,
@@ -262,6 +275,16 @@ impl Default for BuilderState {
             species_id: None,
             lineage_id: None,
             subrace_id: None,
+            race_lineages: Vec::new(),
+            race_lineage_id: None,
+            lineage_spellcasting_ability: None,
+            lineage_chosen_cantrip: None,
+            keen_senses_choice: None,
+            species_info_scroll: 0,
+            lineage_choice_index: 0,
+            species_picker_expanded_choice_idx: usize::MAX,
+            species_picker_scroll: 0,
+            chosen_languages: Vec::new(),
             show_subclass_modal: false,
             show_feat_modal: false,
             show_lineage_menu: false,

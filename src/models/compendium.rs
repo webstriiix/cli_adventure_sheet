@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::error::JsonValue;
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
 
 // ── Class ──
 
@@ -481,17 +483,17 @@ impl ClassFeature {
 }
 
 impl Feat {
-    /// Mengekstrak minimum level yang dibutuhkan feat dari kolom JSON prerequisite.
-    /// Jika tidak ada syarat level, defaultnya adalah Level 1.
+    /// Extracts the minimum level a feat requires from the JSON prerequisite column.
+    /// If there is no level requirement, the default is Level 1.
     pub fn min_level(&self) -> i32 {
         if let Some(reqs) = &self.prerequisite {
             if let Some(arr) = reqs.as_array() {
                 for req in arr {
-                    // Check schema 2024 (langsung "level": 4) didalam array object
+                    // Check the 2024 schema (directly "level": 4) inside an object array
                     if let Some(lvl) = req.get("level").and_then(|v| v.as_i64()) {
                         return lvl as i32;
                     }
-                    // Check schema bersarang {"level": {"level": 19}}
+                    // Check the nested schema {"level": {"level": 19}}
                     if let Some(obj) = req.get("level").and_then(|v| v.as_object()) {
                         if let Some(lvl) = obj.get("level").and_then(|v| v.as_i64()) {
                             return lvl as i32;
@@ -509,7 +511,7 @@ impl Feat {
                 }
             }
         }
-        1 // Default: Origin feat (Bisa diambil kapan saja)
+        1 // Default: Origin feat (can be taken at any time)
     }
 
     pub fn source_slug_str(&self) -> &str {
@@ -603,6 +605,29 @@ pub struct Subrace {
     pub speed: Option<JsonValue>,
     pub ability_bonuses: Option<JsonValue>,
     pub entries: Option<JsonValue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RaceLineage {
+    pub id: i32,
+    pub race_id: i32,
+    pub source_id: i32,
+    pub lineage_name: String,
+    pub lineage_type: String,
+    pub description: Option<String>,
+    pub level_1_benefit: Option<String>,
+    pub level_3_benefit: Option<String>,
+    pub level_5_benefit: Option<String>,
+    pub spell_data: Option<JsonValue>,
+    pub ability_data: Option<JsonValue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharacterRaceLineage {
+    pub id: i32,
+    pub character_id: Uuid,
+    pub race_lineage_id: i32,
+    pub selected_at: DateTime<Utc>,
 }
 
 // ── Unit Tests ───────────────────────────────────────────────────────────────

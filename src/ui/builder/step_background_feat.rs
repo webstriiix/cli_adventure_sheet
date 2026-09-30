@@ -187,7 +187,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             if app.builder.language_count > 0 {
                 app.builder.step = CharacterCreationStep::Languages;
             } else {
-                app.builder.step = CharacterCreationStep::Proficiencies;
+                app.builder.step = CharacterCreationStep::Abilities;
             }
             app.builder.list_state.select(Some(0));
         }
@@ -209,7 +209,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             if app.builder.language_count > 0 {
                 app.builder.step = CharacterCreationStep::Languages;
             } else {
-                app.builder.step = CharacterCreationStep::Proficiencies;
+                app.builder.step = CharacterCreationStep::Abilities;
             }
             app.builder.list_state.select(Some(0));
             app.status_msg = "Background feat selected.".to_string();

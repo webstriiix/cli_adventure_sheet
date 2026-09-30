@@ -6,17 +6,16 @@ use crate::models::{
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-
-    pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
-        match app.edit_section {
-            EditSection::Fields => handle_edit_fields_key(app, key),
-            EditSection::Race => handle_edit_race_key(app, key),
-            EditSection::Class => handle_edit_class_key(app, key),
-            EditSection::Subclass => handle_edit_subclass_key(app, key),
-            EditSection::Background => handle_edit_bg_key(app, key),
-            EditSection::Multiclass => handle_edit_multiclass_key(app, key),
-            EditSection::LevelUpChoice => handle_level_up_choice_key(app, key),
-        }
+pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
+    match app.edit_section {
+        EditSection::Fields => handle_edit_fields_key(app, key),
+        EditSection::Race => handle_edit_race_key(app, key),
+        EditSection::Class => handle_edit_class_key(app, key),
+        EditSection::Subclass => handle_edit_subclass_key(app, key),
+        EditSection::Background => handle_edit_bg_key(app, key),
+        EditSection::Multiclass => handle_edit_multiclass_key(app, key),
+        EditSection::LevelUpChoice => handle_level_up_choice_key(app, key),
+    }
 
     pub fn handle_edit_fields_key(app: &mut App, key: KeyEvent) {
         // Field indices: 0=name, 1=xp, 2=level, 3=max_hp, 4=cur_hp, 5=temp_hp,
@@ -72,7 +71,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         }
     }
 
-    pub fn switch_edit_section(app: &mut App,) {
+    pub fn switch_edit_section(app: &mut App) {
         app.edit_section = match app.edit_field_index {
             13 => EditSection::Race,
             14 => EditSection::Class,
@@ -86,19 +85,31 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         };
     }
 
-    fn ensure_subclasses_loaded(app: &mut App,) {
-        let class_id = app.classes.get(app.edit_class_index).map(|c| c.id).unwrap_or(0);
-        let needs_fetch = app.class_detail.as_ref().map(|d| d.class.id != class_id).unwrap_or(true);
-        
+    fn ensure_subclasses_loaded(app: &mut App) {
+        let class_id = app
+            .classes
+            .get(app.edit_class_index)
+            .map(|c| c.id)
+            .unwrap_or(0);
+        let needs_fetch = app
+            .class_detail
+            .as_ref()
+            .map(|d| d.class.id != class_id)
+            .unwrap_or(true);
+
         if needs_fetch && class_id != 0 {
-            let (name, source) = app.classes.get(app.edit_class_index)
+            let (name, source) = app
+                .classes
+                .get(app.edit_class_index)
                 .map(|c| (c.name.clone(), c.source_slug.clone()))
                 .unwrap();
             let rt = app.rt.clone();
             if let Ok(detail) = rt.block_on(app.client.get_class_detail(&name, &source)) {
                 // Update edit_subclass_index based on current character's subclass
                 let current_subclass_id = app.char_classes.first().and_then(|cc| cc.subclass_id);
-                app.edit_subclass_index = detail.subclasses.iter()
+                app.edit_subclass_index = detail
+                    .subclasses
+                    .iter()
                     .position(|swf| Some(swf.subclass.id) == current_subclass_id)
                     .unwrap_or(0);
                 let idx = app.edit_subclass_index;
@@ -183,7 +194,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     }
 
     pub fn handle_edit_subclass_key(app: &mut App, key: KeyEvent) {
-        let count = app.class_detail.as_ref().map(|d| d.subclasses.len()).unwrap_or(0);
+        let count = app
+            .class_detail
+            .as_ref()
+            .map(|d| d.subclasses.len())
+            .unwrap_or(0);
 
         match key.code {
             KeyCode::Esc => {
@@ -287,16 +302,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
                     if app.multiclass_add_index > 0 {
                         app.multiclass_add_index -= 1;
                         let idx = app.multiclass_add_index;
-                        app.multiclass_add_state
-                            .select(Some(idx));
+                        app.multiclass_add_state.select(Some(idx));
                     }
                 }
                 KeyCode::Down => {
                     if app.multiclass_add_index + 1 < app.classes.len() {
                         app.multiclass_add_index += 1;
                         let idx = app.multiclass_add_index;
-                        app.multiclass_add_state
-                            .select(Some(idx));
+                        app.multiclass_add_state.select(Some(idx));
                     }
                 }
                 KeyCode::Enter => {
@@ -308,7 +321,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         }
     }
 
-    pub fn save_edit_character(app: &mut App,) {
+    pub fn save_edit_character(app: &mut App) {
         let id = match app.edit_character_id {
             Some(id) => id,
             None => {
@@ -335,7 +348,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
             .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
             .unwrap_or(edited_lvl);
 
-        let new_xp = if edited_lvl != old_level && edited_lvl != crate::models::rules::level_from_xp(parsed_xp)
+        let new_xp = if edited_lvl != old_level
+            && edited_lvl != crate::models::rules::level_from_xp(parsed_xp)
         {
             crate::models::rules::xp_from_level(edited_lvl)
         } else {
@@ -367,8 +381,15 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         let name = app.edit_buffers[0].trim().to_string();
 
         // Determine the subclass gate level from class data (default 3 for all 5.5e classes).
-        let subclass_gate = app.class_detail.as_ref()
-            .and_then(|d| d.features.iter().find(|f| f.is_subclass_gate).map(|f| f.level))
+        let subclass_gate = app
+            .class_detail
+            .as_ref()
+            .and_then(|d| {
+                d.features
+                    .iter()
+                    .find(|f| f.is_subclass_gate)
+                    .map(|f| f.level)
+            })
             .unwrap_or(3);
 
         // Only include subclass_id if the user has an explicit selection AND the character
@@ -377,7 +398,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         let subclass_id: Option<i32> = if app.edit_subclass_selected {
             if new_level >= subclass_gate {
                 app.class_detail.as_ref().and_then(|d| {
-                    d.subclasses.get(app.edit_subclass_index).map(|swf| swf.subclass.id)
+                    d.subclasses
+                        .get(app.edit_subclass_index)
+                        .map(|swf| swf.subclass.id)
                 })
             } else {
                 // Below the gate — block the selection silently and warn on save.
@@ -422,6 +445,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
             ep: None,
             gp: None,
             pp: None,
+            languages: None,
         };
 
         let rt = app.rt.clone();
@@ -483,7 +507,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
                         level: Some(new_level),
                         subclass_id: None, // subclass already handled in the PUT above
                     };
-                    if let Err(e) = rt.block_on(app.client.patch_character_class(id, class_id, &patch_req)) {
+                    if let Err(e) =
+                        rt.block_on(app.client.patch_character_class(id, class_id, &patch_req))
+                    {
                         app.status_msg = format!("Save failed: {e}");
                         return;
                     }
@@ -519,7 +545,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     }
 
     /// Pop the next queued level-up prompt and show it in the edit screen.
-    pub fn advance_level_up_prompt(app: &mut App,) {
+    pub fn advance_level_up_prompt(app: &mut App) {
         if app.level_up_queue.is_empty() {
             // All done — leave edit screen now
             app.level_up_current = None;
@@ -631,7 +657,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
                             let subclass_name = swf.subclass.name.clone();
                             if cid == app.active_class_id {
                                 // Use actual character level from XP, not stale char_classes level
-                                let char_level = app.active_character
+                                let char_level = app
+                                    .active_character
                                     .as_ref()
                                     .map(|c| crate::models::rules::level_from_xp(c.experience_pts));
                                 app.patch_primary_class(char_level, Some(subclass_id));
@@ -769,5 +796,4 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
             }
         }
     }
-
 }

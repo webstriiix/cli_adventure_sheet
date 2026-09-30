@@ -40,6 +40,8 @@ pub struct Character {
     pub pp: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub languages: Option<Vec<String>>,
 }
 
 impl Character {
@@ -190,6 +192,9 @@ pub struct CreateCharacterRequest {
     /// Feat granted by background at creation (optional).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_feat_id: Option<i32>,
+    /// Languages chosen by the player (Common is implicit, 2 Standard Languages required).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub languages: Option<Vec<String>>,
 }
 
 // ── ASI Choice ──
@@ -216,6 +221,16 @@ pub struct AsiChoiceRequest {
     /// The ASI/feat level slot being filled (required by backend).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gained_at_level: Option<i32>,
+}
+
+/// Request for POST /characters/{id}/race-lineage
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SelectRaceLineageRequest {
+    pub race_lineage_id: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spellcasting_ability: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chosen_cantrip_name: Option<String>,
 }
 
 /// PUT /characters/{id} expects the same shape as POST (required fields must be present).
@@ -270,6 +285,8 @@ pub struct UpdateCharacterRequest {
     pub gp: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pp: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub languages: Option<Vec<String>>,
 }
 
 impl UpdateCharacterRequest {
@@ -301,6 +318,7 @@ impl UpdateCharacterRequest {
             ep: Some(c.ep),
             gp: Some(c.gp),
             pp: Some(c.pp),
+            languages: c.languages.clone(),
         }
     }
 }

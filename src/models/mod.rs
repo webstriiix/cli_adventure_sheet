@@ -13,10 +13,11 @@ pub use character::{
     CharacterHitDice, CharacterProficiency, CharacterSpell, CharacterSpellSlot,
     CreateCharacterRequest, DecisionPoint, DecisionPointChoice, DecisionStatus, InventoryItem,
     PatchCharacterClassRequest, PatchProficiencyRequest, ProgressionManifest,
-    UpdateCharacterRequest, UpdateInventoryRequest, UpdateSpellRequest,
+    SelectRaceLineageRequest, UpdateCharacterRequest, UpdateInventoryRequest, UpdateSpellRequest,
 };
 pub use compendium::{
-    Background, Class, ClassDetailResponse, ClassResourceResponse, Feat, Item, Race, Spell, Subrace,
+    Background, CharacterRaceLineage, Class, ClassDetailResponse, ClassResourceResponse, Feat,
+    Item, Race, RaceLineage, Spell, Subrace,
 };
 pub use error::ApiErrorResponse;
 pub mod app_state;
