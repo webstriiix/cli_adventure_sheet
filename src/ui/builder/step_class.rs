@@ -1,5 +1,9 @@
 use crate::app::App;
 use crate::models::{DecisionStatus, app_state::CharacterCreationStep};
+use crate::ui::builder::widgets::{
+    list_highlight_style, render_builder_search_bar, render_detail_container,
+    render_list_container, split_builder_layout,
+};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
@@ -542,42 +546,20 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         refresh_progression_manifest(app);
     }
 
-    let body =
-        Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)]).split(area);
+    let layout = split_builder_layout(area, 30);
 
     let focus_left = app.builder.focus_index == 0;
     let focus_right = app.builder.focus_index == 1;
 
-    // ── Left Pane: search bar + class list ────────────────────────────────────
-    let left_layout = Layout::vertical([
-        Constraint::Length(3), // search bar
-        Constraint::Min(0),    // class list
-    ])
-    .split(body[0]);
-
     // Search bar
-    let search_border = if focus_left {
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
-    let search_text = if app.builder.class_search.is_empty() && !focus_left {
-        Span::styled("Search classes…", Style::default().fg(Color::DarkGray))
-    } else {
-        Span::styled(
-            format!("{}▌", app.builder.class_search),
-            Style::default().fg(Color::White),
-        )
-    };
-    let search_bar = Paragraph::new(Line::from(vec![search_text])).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(" Search ")
-            .border_style(search_border),
+    render_builder_search_bar(
+        frame,
+        layout.left_search,
+        &app.builder.class_search,
+        focus_left,
+        "Search",
+        "Search classes…",
     );
-    frame.render_widget(search_bar, left_layout[0]);
 
     // Build filtered class list (case-insensitive substring match on name)
     let query = app.builder.class_search.to_lowercase();
@@ -587,14 +569,6 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .enumerate()
         .filter(|(_, c)| query.is_empty() || c.name.to_lowercase().contains(&query))
         .collect();
-
-    let list_border_style = if focus_left {
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
 
     let items: Vec<ListItem> = if filtered_classes.is_empty() {
         vec![ListItem::new(Span::styled(
@@ -625,19 +599,8 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     };
 
     let list = List::new(items)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Select Class [←/h] ")
-                .border_style(list_border_style),
-        )
-        .highlight_style(
-            Style::default()
-                .bg(Color::Cyan)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol(">> ");
+        .block(render_list_container("Select Class [←/h]", focus_left))
+        .highlight_style(list_highlight_style());
 
     // Clamp list_state to filtered length
     let filtered_len = filtered_classes.len();
@@ -652,7 +615,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         app.builder.list_state.select(Some(0));
     }
 
-    frame.render_stateful_widget(list, left_layout[1], &mut app.builder.list_state);
+    frame.render_stateful_widget(list, layout.left_list, &mut app.builder.list_state);
 
     // ── Right Pane: Traits panel + level header + progression tree ────────────
     // Resolve which class is currently highlighted, accounting for search filter.
@@ -673,17 +636,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         Constraint::Length(3), // Level / subclass header
         Constraint::Min(0),    // Progression Tree
     ])
-    .split(body[1]);
+    .split(layout.right_pane);
 
     // Render core traits panel using the currently highlighted class
     if let Some(ref class) = selected_class {
         render_core_traits_panel(app, frame, right[0], class);
     } else {
         frame.render_widget(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Class Traits ")
-                .border_style(Style::default().fg(Color::DarkGray)),
+            render_detail_container("Class Traits", None, false),
             right[0],
         );
     }

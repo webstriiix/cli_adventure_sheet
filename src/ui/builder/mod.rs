@@ -16,6 +16,7 @@ pub mod step_class;
 pub mod step_equipment;
 pub mod step_languages;
 pub mod step_race;
+pub mod widgets;
 
 pub fn render(app: &mut App, frame: &mut Frame) {
     let area = frame.area();

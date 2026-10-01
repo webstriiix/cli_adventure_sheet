@@ -1,3 +1,7 @@
+use super::widgets::{
+    list_highlight_style, render_builder_search_bar, render_detail_container,
+    render_list_container, split_builder_layout,
+};
 use crate::app::App;
 use crate::models::RaceLineage;
 use crate::models::app_state::CharacterCreationStep;
@@ -269,48 +273,23 @@ fn select_race(app: &mut App, race_id: i32) {
 
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let outer = Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).split(area);
-    let body = Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)])
-        .split(outer[0]);
-
-    // ── Left: Search bar + Species/Subrace nested list ──
-    let left_layout = Layout::vertical([
-        Constraint::Length(3), // Search box
-        Constraint::Min(0),    // List
-    ])
-    .split(body[0]);
+    let layout = split_builder_layout(outer[0], 40);
+    let body_left = layout.left_list;
+    let body_right = layout.right_pane;
 
     let focus = get_focus(app);
     let search_focused = focus == RaceFocus::Search;
     let list_focused = focus == RaceFocus::List;
 
     // Search bar
-    let search_border_style = if search_focused {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
-    let search_text = if search_focused {
-        format!("{}█", app.builder.race_search)
-    } else if app.builder.race_search.is_empty() {
-        "(type to search...)".to_string()
-    } else {
-        app.builder.race_search.clone()
-    };
-    let search_p = Paragraph::new(search_text)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Search Species (Tab) ")
-                .border_style(search_border_style),
-        )
-        .style(if search_focused {
-            Style::default().fg(Color::White)
-        } else {
-            Style::default().fg(Color::Gray)
-        });
-    frame.render_widget(search_p, left_layout[0]);
+    render_builder_search_bar(
+        frame,
+        layout.left_search,
+        &app.builder.race_search,
+        search_focused,
+        "Search Species (Tab)",
+        "(type to search...)",
+    );
 
     // Filtered race list
     let query = app.builder.race_search.to_lowercase();
@@ -405,28 +384,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
-    let list_border_style = if list_focused {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
     let list = List::new(items)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Select Species (Tab to focus) ")
-                .border_style(list_border_style),
-        )
-        .highlight_style(
-            Style::default()
-                .bg(Color::Cyan)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
+        .block(render_list_container(
+            "Select Species (Tab to focus)",
+            list_focused,
+        ))
+        .highlight_style(list_highlight_style())
         .highlight_symbol(">> ");
-    frame.render_stateful_widget(list, left_layout[1], &mut app.builder.list_state);
+    frame.render_stateful_widget(list, body_left, &mut app.builder.list_state);
 
     // ── Right: Info panel ──
     if let Some(race_id) = app.builder.race_id {
@@ -442,24 +407,18 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                     Constraint::Percentage(32), // Detail picker inline
                     Constraint::Length(6),      // Racial Traits at the very bottom
                 ])
-                .split(body[1]);
+                .split(body_right);
                 (right_chunks[0], Some(right_chunks[1]), right_chunks[2])
             } else {
                 let right_chunks = Layout::vertical([
                     Constraint::Min(0),    // Species Info fills the space down to the traits
                     Constraint::Length(6), // Racial Traits at the bottom
                 ])
-                .split(body[1]);
+                .split(body_right);
                 (right_chunks[0], None, right_chunks[1])
             };
 
-            let info_border_style = if get_focus(app) == RaceFocus::Info {
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(Color::DarkGray)
-            };
+            let info_focused = get_focus(app) == RaceFocus::Info;
 
             let src = crate::models::compendium::source_id_label(race.source_id);
             let mut info_lines = vec![
@@ -700,12 +659,11 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             }
 
             let info_p = Paragraph::new(info_lines)
-                .block(
-                    Block::default()
-                        .borders(Borders::ALL)
-                        .title(" Species Info (PageUp/Down to scroll) ")
-                        .border_style(info_border_style),
-                )
+                .block(render_detail_container(
+                    "Species Info (PageUp/Down to scroll)",
+                    None,
+                    info_focused,
+                ))
                 .wrap(Wrap { trim: true })
                 .scroll((app.builder.species_info_scroll, 0));
             frame.render_widget(info_p, info_area);
@@ -749,7 +707,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         let placeholder = Paragraph::new("← Select a species to preview traits")
             .style(Style::default().fg(Color::DarkGray))
             .block(Block::default().borders(Borders::ALL));
-        frame.render_widget(placeholder, body[1]);
+        frame.render_widget(placeholder, body_right);
     }
 
     let help = help_text(app);
