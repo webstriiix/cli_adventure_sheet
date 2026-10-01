@@ -7,7 +7,8 @@ use crate::models::{
     app_state::{BuilderState, CharacterCreationStep, Screen},
     character::{Character, CharacterClass, CharacterFeat, CharacterSpell, InventoryItem},
     compendium::{
-        Background, Class, ClassFeature, Feat, Item, Race, Spell, SubclassFeature, Subrace,
+        Background, CharacterRaceLineageResponse, Class, ClassFeature, Feat, Item, Race, Spell,
+        SubclassFeature, Subrace,
     },
 };
 use crate::ui;
@@ -103,6 +104,10 @@ pub struct App {
     pub char_subclass_features: Vec<SubclassFeature>,
     /// Race traits as `(name, description)` pairs.
     pub char_race_traits: Vec<(String, String)>,
+    /// Active species lineage (e.g. "High Elf"), empty when none/unknown.
+    pub char_subrace_name: String,
+    /// Full active lineage record from `GET /characters/{id}/race-lineage`.
+    pub char_race_lineage: Option<CharacterRaceLineageResponse>,
     /// Aggregated combat actions.
     pub char_actions: Option<crate::models::actions::CharacterActionsResponse>,
     /// Class resources (LOH, Channel Divinity, …).
@@ -193,6 +198,8 @@ impl App {
             char_class_features: Vec::new(),
             char_subclass_features: Vec::new(),
             char_race_traits: Vec::new(),
+            char_subrace_name: String::new(),
+            char_race_lineage: None,
             char_actions: None,
             char_resources: None,
             conditions: Vec::new(),

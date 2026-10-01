@@ -10,7 +10,7 @@ use crate::models::character::{
     SelectRaceLineageRequest, UpdateCharacterRequest, UpdateInventoryRequest, UpdateSpellRequest,
 };
 
-use crate::models::{CharacterRaceLineage, Feat};
+use crate::models::{CharacterRaceLineage, CharacterRaceLineageResponse, Feat};
 
 use super::{ApiClient, ApiError};
 
@@ -481,6 +481,18 @@ impl ApiClient {
         let resp = self
             .auth_post(&format!("/characters/{character_id}/race-lineage"))
             .json(req)
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    /// Fetch the character's active race lineage (species subrace), if any.
+    pub async fn get_character_race_lineage(
+        &self,
+        character_id: Uuid,
+    ) -> Result<Option<CharacterRaceLineageResponse>, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{character_id}/race-lineage"))
             .send()
             .await?;
         self.handle_response(resp).await

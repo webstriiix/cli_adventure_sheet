@@ -61,7 +61,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     // Render inventory item detail modal if open
     if let Some((ref name, ref description)) = app.inventory_item_detail_modal {
-        render_inventory_item_detail_modal(name, description, app.content_scroll as u16, frame, area);
+        render_inventory_item_detail_modal(
+            name,
+            description,
+            app.content_scroll as u16,
+            frame,
+            area,
+        );
     }
 }
 
@@ -89,7 +95,11 @@ fn render_top_bar(app: &App, frame: &mut Frame, area: Rect) {
         ),
         Span::styled(format!("Lvl {level}  "), Style::default().fg(Color::Cyan)),
         Span::styled(
-            format!("{}  ", app.char_race_name),
+            if !app.char_subrace_name.is_empty() {
+                format!("{} ({})  ", app.char_race_name, app.char_subrace_name)
+            } else {
+                format!("{}  ", app.char_race_name)
+            },
             Style::default().fg(Color::DarkGray),
         ),
         Span::styled(
@@ -790,7 +800,7 @@ fn render_list_picker(app: &mut App, frame: &mut Frame, area: Rect, is_items: bo
                         "Properties: ",
                         Style::default().add_modifier(Modifier::BOLD),
                     )]));
-                    
+
                     // Display formatted property descriptions
                     let prop_lines = crate::utils::weapon_properties::format_all_properties(props);
                     for prop_line in prop_lines {
@@ -811,7 +821,8 @@ fn render_list_picker(app: &mut App, frame: &mut Frame, area: Rect, is_items: bo
                     let mut name = crate::utils::weapon_mastery::get_mastery_property(code);
                     let mut desc = crate::utils::weapon_mastery::get_mastery_description(name);
                     if name == "—" {
-                        let desc_direct = crate::utils::weapon_mastery::get_mastery_description(code);
+                        let desc_direct =
+                            crate::utils::weapon_mastery::get_mastery_description(code);
                         if desc_direct != "No description available." {
                             name = code;
                             desc = desc_direct;
@@ -879,7 +890,13 @@ fn render_list_picker(app: &mut App, frame: &mut Frame, area: Rect, is_items: bo
     }
 }
 
-fn render_action_detail_modal(name: &str, description: &str, scroll_offset: u16, frame: &mut Frame, area: Rect) {
+fn render_action_detail_modal(
+    name: &str,
+    description: &str,
+    scroll_offset: u16,
+    frame: &mut Frame,
+    area: Rect,
+) {
     let popup_width = 90.min(area.width.saturating_sub(4));
     let popup_height = (area.height.saturating_sub(4)).max(15);
     let x = (area.width.saturating_sub(popup_width)) / 2;
@@ -933,7 +950,13 @@ fn render_action_detail_modal(name: &str, description: &str, scroll_offset: u16,
     frame.render_widget(content, inner);
 }
 
-fn render_inventory_item_detail_modal(name: &str, description: &str, scroll_offset: u16, frame: &mut Frame, area: Rect) {
+fn render_inventory_item_detail_modal(
+    name: &str,
+    description: &str,
+    scroll_offset: u16,
+    frame: &mut Frame,
+    area: Rect,
+) {
     let popup_width = 90.min(area.width.saturating_sub(4));
     let popup_height = (area.height.saturating_sub(4)).max(15);
     let x = (area.width.saturating_sub(popup_width)) / 2;
