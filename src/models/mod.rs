@@ -16,8 +16,8 @@ pub use character::{
     SelectRaceLineageRequest, UpdateCharacterRequest, UpdateInventoryRequest, UpdateSpellRequest,
 };
 pub use compendium::{
-    Background, CharacterRaceLineage, Class, ClassDetailResponse, ClassResourceResponse, Feat,
-    Item, Race, RaceLineage, Spell, Subrace,
+    Background, CharacterRaceLineage, CharacterRaceLineageResponse, Class, ClassDetailResponse,
+    ClassResourceResponse, Feat, Item, Race, RaceLineage, Spell, Subrace,
 };
 pub use error::ApiErrorResponse;
 pub mod app_state;

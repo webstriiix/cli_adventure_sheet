@@ -140,21 +140,32 @@ impl App {
                 let level = crate::models::rules::level_from_xp(c.experience_pts);
 
                 // Parallel fetch all related data
-                let (feats, spells, inventory, slots, hit_dice, detail, actions, resources, profs) =
-                    rt.block_on(async {
-                        tokio::join!(
-                            self.client.get_feats(c.id),
-                            self.client.get_character_spells(c.id),
-                            self.client.get_inventory(c.id),
-                            self.client.get_spell_slots(c.id),
-                            self.client.get_hit_dice(c.id),
-                            self.client.get_class_detail(&class_name, &class_source),
-                            self.client.get_character_actions(c.id),
-                            self.client
-                                .get_class_resources(&class_name, &class_source, level),
-                            self.client.get_proficiencies(c.id)
-                        )
-                    });
+                let (
+                    feats,
+                    spells,
+                    inventory,
+                    slots,
+                    hit_dice,
+                    detail,
+                    actions,
+                    resources,
+                    profs,
+                    lineage,
+                ) = rt.block_on(async {
+                    tokio::join!(
+                        self.client.get_feats(c.id),
+                        self.client.get_character_spells(c.id),
+                        self.client.get_inventory(c.id),
+                        self.client.get_spell_slots(c.id),
+                        self.client.get_hit_dice(c.id),
+                        self.client.get_class_detail(&class_name, &class_source),
+                        self.client.get_character_actions(c.id),
+                        self.client
+                            .get_class_resources(&class_name, &class_source, level),
+                        self.client.get_proficiencies(c.id),
+                        self.client.get_character_race_lineage(c.id),
+                    )
+                });
 
                 // Build char_classes from API response (authoritative)
                 let char_classes: Vec<CharacterClass> = char_classes_result
@@ -215,6 +226,7 @@ impl App {
                             subclass_id: None,
                         }]
                     },
+                    char_race_lineage: lineage.ok().flatten(),
                 };
 
                 // Save to local cache for offline use
@@ -277,6 +289,18 @@ impl App {
             .find(|r| Some(r.id) == c.race_id)
             .map(|r| r.name.clone())
             .unwrap_or_else(|| "Unknown".into());
+
+        // Active species lineage: prefer the 2024 lineage record, fall back to the
+        // legacy 2014 subrace table.
+        self.char_race_lineage = cache.char_race_lineage;
+        self.char_subrace_name = if let Some(lin) = &self.char_race_lineage {
+            lin.lineage_name.clone()
+        } else {
+            c.subrace_id
+                .and_then(|sid| self.subraces.iter().find(|sr| sr.id == sid))
+                .map(|sr| sr.name.clone())
+                .unwrap_or_default()
+        };
 
         let active_class = self.classes.iter().find(|cl| cl.id == first_class_id);
         self.char_class_name = active_class

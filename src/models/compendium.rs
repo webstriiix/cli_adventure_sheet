@@ -635,6 +635,27 @@ pub struct CharacterRaceLineage {
     pub selected_at: DateTime<Utc>,
 }
 
+/// Response of `GET /characters/{id}/race-lineage`.
+///
+/// Joins the character's chosen lineage with the static lineage definition, so
+/// it carries both the selection (`race_lineage_id`, `spellcasting_ability`) and
+/// the lineage content (benefits, innate spell data).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharacterRaceLineageResponse {
+    pub id: i32,
+    pub character_id: Uuid,
+    pub race_lineage_id: i32,
+    pub lineage_name: String,
+    pub lineage_type: String,
+    pub spellcasting_ability: Option<String>,
+    pub level_1_benefit: Option<String>,
+    pub level_3_benefit: Option<String>,
+    pub level_5_benefit: Option<String>,
+    pub spell_data: Option<JsonValue>,
+    pub ability_data: Option<JsonValue>,
+    pub selected_at: DateTime<Utc>,
+}
+
 // ── Unit Tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]

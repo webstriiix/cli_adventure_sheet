@@ -1,11 +1,17 @@
-use std::fs;
-use std::path::PathBuf;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
 
-use crate::models::character::{Character, CharacterClass, CharacterFeat, CharacterSpell, InventoryItem, CharacterSpellSlot, CharacterHitDice, CharacterProficiency};
-use crate::models::compendium::{Background, Class, ClassDetailResponse, Feat, Item, Race, Spell, ClassResourceResponse, Subrace};
 use crate::models::actions::CharacterActionsResponse;
+use crate::models::character::{
+    Character, CharacterClass, CharacterFeat, CharacterHitDice, CharacterProficiency,
+    CharacterSpell, CharacterSpellSlot, InventoryItem,
+};
+use crate::models::compendium::{
+    Background, CharacterRaceLineageResponse, Class, ClassDetailResponse, ClassResourceResponse,
+    Feat, Item, Race, Spell, Subrace,
+};
 
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct Session {
@@ -33,6 +39,9 @@ pub struct FullCharacterCache {
     /// Character classes with subclass IDs.
     #[serde(default)]
     pub char_classes: Vec<CharacterClass>,
+    /// Active race lineage (species subrace) chosen for this character.
+    #[serde(default)]
+    pub char_race_lineage: Option<CharacterRaceLineageResponse>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]

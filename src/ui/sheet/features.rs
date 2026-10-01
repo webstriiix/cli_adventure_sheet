@@ -276,17 +276,157 @@ fn render_class_features(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(p, area);
 }
 
+/// Innate spell slot granted by a species lineage at a given character level.
+///
+/// Returns `None` when the lineage grants nothing at that level.
+fn lineage_spell_at(
+    lineage: &crate::models::CharacterRaceLineageResponse,
+    level: u8,
+) -> Option<String> {
+    let spell = lineage.spell_data.as_ref();
+    let text = match level {
+        1 => lineage.level_1_benefit.as_deref().or_else(|| {
+            spell
+                .and_then(|s| s.get("cantrip"))
+                .and_then(|v| v.as_str())
+        })?,
+        3 => lineage.level_3_benefit.as_deref().or_else(|| {
+            spell
+                .and_then(|s| s.get("level_3_spell"))
+                .and_then(|v| v.as_str())
+        })?,
+        5 => lineage.level_5_benefit.as_deref().or_else(|| {
+            spell
+                .and_then(|s| s.get("level_5_spell"))
+                .and_then(|v| v.as_str())
+        })?,
+        _ => return None,
+    };
+    let cleaned = crate::utils::clean_5etools_markup(text);
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned.to_string())
+    }
+}
+
+/// Pretty-print an ability code (`int`) as `Intelligence (INT)`.
+fn ability_display(code: &str) -> String {
+    let name = match code.to_ascii_lowercase().as_str() {
+        "int" => "Intelligence",
+        "wis" => "Wisdom",
+        "cha" => "Charisma",
+        other => return other.to_string(),
+    };
+    format!("{} ({})", name, code.to_ascii_uppercase())
+}
+
 fn render_species_traits(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.char_race_traits.is_empty() {
-        let msg = "  No species traits found.\n  Make sure the race data has been imported.";
-        frame.render_widget(
-            Paragraph::new(msg).style(Style::default().fg(Color::DarkGray)),
-            area,
-        );
-        return;
+    let mut total_lines: Vec<Line> = Vec::new();
+
+    // ── Active Lineage card ──────────────────────────────────────────────────
+    let char_level = app
+        .active_character
+        .as_ref()
+        .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
+        .unwrap_or(1);
+
+    if let Some(lin) = app.char_race_lineage.clone() {
+        let title = if lin.lineage_type.is_empty() {
+            format!(" Active Lineage: {} ", lin.lineage_name)
+        } else {
+            format!(
+                " Active Lineage: {} ({}) ",
+                lin.lineage_name, lin.lineage_type
+            )
+        };
+        total_lines.push(Line::from(Span::styled(
+            format!("┌─{}─", title),
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )));
+
+        // Spellcasting ability
+        match &lin.spellcasting_ability {
+            Some(ability) => total_lines.push(Line::from(vec![
+                Span::styled(
+                    "│ • Spellcasting Ability : ",
+                    Style::default().fg(Color::Cyan),
+                ),
+                Span::styled(
+                    ability_display(ability),
+                    Style::default()
+                        .fg(Color::White)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ])),
+            None => total_lines.push(Line::from(Span::styled(
+                "│ • Spellcasting Ability : (none)",
+                Style::default().fg(Color::DarkGray),
+            ))),
+        }
+
+        // Innate spells by level
+        let spell_levels = [1u8, 3, 5];
+        if spell_levels
+            .iter()
+            .any(|l| lineage_spell_at(&lin, *l).is_some())
+        {
+            total_lines.push(Line::from(Span::styled(
+                "│ • Lineage Spells (Innate):",
+                Style::default().fg(Color::Cyan),
+            )));
+            for lvl in spell_levels {
+                let Some(spell) = lineage_spell_at(&lin, lvl) else {
+                    continue;
+                };
+                let unlocked = char_level >= i32::from(lvl);
+                let status = if unlocked {
+                    Span::styled("Unlocked ✓", Style::default().fg(Color::Green))
+                } else {
+                    Span::styled(
+                        format!("Locked at Lvl {}", lvl),
+                        Style::default().fg(Color::DarkGray),
+                    )
+                };
+                let color = if unlocked {
+                    Color::White
+                } else {
+                    Color::DarkGray
+                };
+                total_lines.push(Line::from(vec![
+                    Span::styled(
+                        format!("│   [Lvl {}] ", lvl),
+                        Style::default().fg(Color::Cyan),
+                    ),
+                    Span::styled(spell, Style::default().fg(color)),
+                    Span::styled("  (", Style::default().fg(Color::DarkGray)),
+                    status,
+                    Span::styled(")", Style::default().fg(Color::DarkGray)),
+                ]));
+            }
+        }
+
+        total_lines.push(Line::from(Span::styled(
+            "└────────────────────────────────────────────────────────────────────────────",
+            Style::default().fg(Color::Cyan),
+        )));
+        total_lines.push(Line::from(""));
     }
 
-    let mut total_lines: Vec<Line> = Vec::new();
+    if app.char_race_traits.is_empty() {
+        total_lines.push(Line::from(Span::styled(
+            "  No species traits found.\n  Make sure the race data has been imported.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        let p = Paragraph::new(total_lines)
+            .wrap(ratatui::widgets::Wrap { trim: false })
+            .scroll((app.content_scroll as u16, 0));
+        frame.render_widget(p, area);
+        return;
+    }
 
     // Section header
     total_lines.push(Line::from(Span::styled(
@@ -300,13 +440,39 @@ fn render_species_traits(app: &mut App, frame: &mut Frame, area: Rect) {
     )));
     total_lines.push(Line::from(""));
 
+    let active_lineage_name = app.char_subrace_name.clone();
     for (name, desc) in &app.char_race_traits {
-        let mut lines = vec![Line::from(Span::styled(
-            format!("* {}", name),
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ))];
+        // Flag the trait that the active lineage belongs to.
+        let is_active_trait = !active_lineage_name.is_empty()
+            && (name
+                .to_lowercase()
+                .contains(&active_lineage_name.to_lowercase())
+                || active_lineage_name
+                    .to_lowercase()
+                    .contains(&name.to_lowercase()));
+
+        let mut lines = vec![Line::from(vec![
+            Span::styled(
+                format!("* {}", name),
+                Style::default()
+                    .fg(if is_active_trait {
+                        Color::Yellow
+                    } else {
+                        Color::Cyan
+                    })
+                    .add_modifier(Modifier::BOLD),
+            ),
+            if is_active_trait {
+                Span::styled(
+                    format!("  (Selected: {})", active_lineage_name),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                )
+            } else {
+                Span::raw("")
+            },
+        ])];
 
         if !desc.is_empty() {
             lines.extend(desc_to_lines(desc, "  "));
