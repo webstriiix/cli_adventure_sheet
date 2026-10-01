@@ -1,5 +1,8 @@
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
+use crate::ui::builder::widgets::{
+    list_highlight_style, render_builder_search_bar, render_list_container, split_builder_layout,
+};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
@@ -134,12 +137,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .wrap(Wrap { trim: true });
     frame.render_widget(feat_p, form[2]);
 
-    // ── Right: Search + Background list ──
-    let right_layout = Layout::vertical([
-        Constraint::Length(3), // Search Box
-        Constraint::Min(0),    // List
-    ])
-    .split(body[1]);
+    // The search + list stack owns the whole right column here, so ask the shared
+    // splitter for a 100% left column and leave the nested right pane empty.
+    let layout = split_builder_layout(body[1], 100);
 
     let bg_search_focused = focus == BgFocus::BackgroundSearch;
     let bg_list_focused = focus == BgFocus::BackgroundList;
@@ -162,33 +162,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     }
 
     // Search bar
-    let search_border_style = if bg_search_focused {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
-    let search_text = if bg_search_focused {
-        format!("{}█", app.builder.background_search)
-    } else if app.builder.background_search.is_empty() {
-        "(type to search...)".to_string()
-    } else {
-        app.builder.background_search.clone()
-    };
-    let search_p = Paragraph::new(search_text)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Search Background (Tab) ")
-                .border_style(search_border_style),
-        )
-        .style(if bg_search_focused {
-            Style::default().fg(Color::White)
-        } else {
-            Style::default().fg(Color::Gray)
-        });
-    frame.render_widget(search_p, right_layout[0]);
+    render_builder_search_bar(
+        frame,
+        layout.left_search,
+        &app.builder.background_search,
+        bg_search_focused,
+        "Search Background (Tab)",
+        "(type to search...)",
+    );
 
     // Background list
     let items: Vec<ListItem> = filtered
@@ -212,28 +193,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
-    let bg_border = if bg_list_focused {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
     let list = List::new(items)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Select Background (Tab to focus) ")
-                .border_style(bg_border),
-        )
-        .highlight_style(
-            Style::default()
-                .bg(Color::Cyan)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
+        .block(render_list_container(
+            "Select Background (Tab to focus)",
+            bg_list_focused,
+        ))
+        .highlight_style(list_highlight_style())
         .highlight_symbol(">> ");
-    frame.render_stateful_widget(list, right_layout[1], &mut app.builder.list_state);
+    frame.render_stateful_widget(list, layout.left_list, &mut app.builder.list_state);
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
@@ -261,10 +228,11 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 // Restore the list cursor to the class that was previously
                 // confirmed so the progression tree renders correctly.
                 let saved_class_id = app.builder.class_id;
-                let restore_idx = saved_class_id.and_then(|id| {
-                    app.classes.iter().position(|c| c.id == id)
-                });
-                app.builder.list_state.select(Some(restore_idx.unwrap_or(0)));
+                let restore_idx =
+                    saved_class_id.and_then(|id| app.classes.iter().position(|c| c.id == id));
+                app.builder
+                    .list_state
+                    .select(Some(restore_idx.unwrap_or(0)));
                 // Reload class detail for the restored class so Source A
                 // (static features) and the manifest refresh work correctly.
                 crate::ui::builder::step_class::load_class_detail_for_current(app);
