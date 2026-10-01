@@ -565,10 +565,12 @@ pub fn json_array_to_text(arr: &[JsonValue]) -> String {
 }
 
 fn collect_text(val: &JsonValue, out: &mut Vec<String>) {
+    use crate::utils::clean_5etools_markup;
     match val {
         JsonValue::String(s) => {
-            if !s.is_empty() {
-                out.push(s.clone());
+            let cleaned = clean_5etools_markup(s);
+            if !cleaned.is_empty() {
+                out.push(cleaned);
             }
         }
         JsonValue::Object(o) => {
@@ -584,7 +586,10 @@ fn collect_text(val: &JsonValue, out: &mut Vec<String>) {
                 }
             }
             if let Some(s) = o.get("name").and_then(|v| v.as_str()) {
-                out.push(s.to_string());
+                let cleaned = clean_5etools_markup(s);
+                if !cleaned.is_empty() {
+                    out.push(cleaned);
+                }
             }
         }
         JsonValue::Array(arr) => {

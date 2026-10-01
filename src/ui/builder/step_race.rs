@@ -2,7 +2,7 @@ use crate::app::App;
 use crate::models::RaceLineage;
 use crate::models::app_state::CharacterCreationStep;
 use crate::models::compendium::Race;
-use crate::utils::strip_entry_tags;
+use crate::utils::clean_5etools_markup;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
@@ -42,6 +42,30 @@ fn get_focus(app: &App) -> RaceFocus {
         0 => RaceFocus::Search,
         1 => RaceFocus::List,
         _ => RaceFocus::Info,
+    }
+}
+
+/// The Info panel is reachable as soon as any race is selected, so the player
+/// can read base racial traits, size, speed and lineage details even before
+/// picking a lineage or subrace.
+fn can_focus_info(app: &App) -> bool {
+    app.builder.race_id.is_some()
+}
+
+/// Footer help text, derived from the current focus zone and picker state.
+fn help_text(app: &App) -> &'static str {
+    match get_focus(app) {
+        RaceFocus::Search => "[Tab] Focus List  [↓/↑] Navigate  [Enter] Select",
+        RaceFocus::List => {
+            "[Tab] Switch Panel  [↓/↑] Select Species/Lineage  [Enter] Confirm  [Esc] Back"
+        }
+        RaceFocus::Info => {
+            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+                "[↑/↓] Choose Option  [Enter] Save Choice  [Esc] Cancel"
+            } else {
+                "[Tab] Switch Panel  [↑/↓] Select Choice  [PgUp/PgDn] Scroll  [Enter] Expand/Next  [Esc] Back to List"
+            }
+        }
     }
 }
 
@@ -429,10 +453,12 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 (right_chunks[0], None, right_chunks[1])
             };
 
-            let info_border_color = if get_focus(app) == RaceFocus::Info {
-                Color::Cyan
+            let info_border_style = if get_focus(app) == RaceFocus::Info {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
             } else {
-                Color::DarkGray
+                Style::default().fg(Color::DarkGray)
             };
 
             let src = crate::models::compendium::source_id_label(race.source_id);
@@ -493,7 +519,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                         ),
                     ]));
                     if let Some(desc) = &lin.description {
-                        let clean_desc = strip_entry_tags(desc);
+                        let clean_desc = clean_5etools_markup(desc);
                         if !clean_desc.trim().is_empty() {
                             info_lines.push(Line::from(Span::styled(
                                 clean_desc,
@@ -519,7 +545,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                     });
                     let benefit_row = |label: &str, val: Option<&str>| -> Option<Line> {
                         val.map(|v| {
-                            let clean_v = strip_entry_tags(v);
+                            let clean_v = clean_5etools_markup(v);
                             Line::from(vec![
                                 Span::styled(
                                     format!("{}: ", label),
@@ -678,7 +704,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                     Block::default()
                         .borders(Borders::ALL)
                         .title(" Species Info (PageUp/Down to scroll) ")
-                        .border_style(Style::default().fg(info_border_color)),
+                        .border_style(info_border_style),
                 )
                 .wrap(Wrap { trim: true })
                 .scroll((app.builder.species_info_scroll, 0));
@@ -726,7 +752,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         frame.render_widget(placeholder, body[1]);
     }
 
-    let help = "Tab switch panel   ↑↓ nav/pick   Enter pick   PgUp/PgDn scroll   Esc back";
+    let help = help_text(app);
     let help_p = Paragraph::new(help).style(Style::default().fg(Color::DarkGray));
     frame.render_widget(help_p, outer[1]);
 }
@@ -742,9 +768,8 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 app.builder.species_picker_scroll = 0;
                 return;
             }
-            let can_focus_info =
-                app.builder.race_lineage_id.is_some() || app.builder.subrace_id.is_some();
-            app.builder.focus_index = match (app.builder.focus_index, can_focus_info) {
+            let can_info = can_focus_info(app);
+            app.builder.focus_index = match (app.builder.focus_index, can_info) {
                 (0, _) => 1,
                 (1, true) => 2,
                 (1, false) => 0,
@@ -758,9 +783,8 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 app.builder.species_picker_scroll = 0;
                 return;
             }
-            let can_focus_info =
-                app.builder.race_lineage_id.is_some() || app.builder.subrace_id.is_some();
-            app.builder.focus_index = match (app.builder.focus_index, can_focus_info) {
+            let can_info = can_focus_info(app);
+            app.builder.focus_index = match (app.builder.focus_index, can_info) {
                 (0, true) => 2,
                 (0, false) => 1,
                 (1, _) => 0,
@@ -768,14 +792,18 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             };
         }
         KeyCode::Esc => {
-            // Collapse expanded picker terlebih dahulu.
+            // Collapse the expanded picker first.
             if app.builder.species_picker_expanded_choice_idx != usize::MAX {
                 app.builder.species_picker_expanded_choice_idx = usize::MAX;
                 app.builder.species_picker_scroll = 0;
                 app.status_msg.clear();
                 return;
             }
-            if focus == RaceFocus::Search && !app.builder.race_search.is_empty() {
+            if focus == RaceFocus::Info {
+                // Back to the species list.
+                app.builder.focus_index = 1;
+                app.status_msg.clear();
+            } else if focus == RaceFocus::Search && !app.builder.race_search.is_empty() {
                 // Clear search and reset list
                 app.builder.race_search.clear();
                 app.builder.list_state.select(Some(0));
@@ -838,14 +866,22 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::PageUp | KeyCode::Char('u') => {
-            // Scrolls the Species Info text only (including Elven Lineage Spells).
-            if focus == RaceFocus::List || focus == RaceFocus::Info {
+            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+                // The detail picker list overflows: page through its options.
+                app.builder.species_picker_scroll =
+                    app.builder.species_picker_scroll.saturating_sub(3);
+            } else if focus == RaceFocus::List || focus == RaceFocus::Info {
+                // Scrolls the Species Info text only (including Elven Lineage Spells).
                 app.builder.species_info_scroll = app.builder.species_info_scroll.saturating_sub(3);
             }
         }
         KeyCode::PageDown | KeyCode::Char('d') => {
-            // Scrolls the Species Info text only (including Elven Lineage Spells).
-            if focus == RaceFocus::List || focus == RaceFocus::Info {
+            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+                // The detail picker list overflows: page through its options.
+                app.builder.species_picker_scroll =
+                    app.builder.species_picker_scroll.saturating_add(3);
+            } else if focus == RaceFocus::List || focus == RaceFocus::Info {
+                // Scrolls the Species Info text only (including Elven Lineage Spells).
                 app.builder.species_info_scroll = app.builder.species_info_scroll.saturating_add(3);
             }
         }
@@ -886,6 +922,10 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                         app.builder.species_info_scroll.saturating_add(2);
                 }
             }
+        }
+        KeyCode::Enter if focus == RaceFocus::Search => {
+            // Move into the species list without changing the selection.
+            app.builder.focus_index = 1;
         }
         KeyCode::Enter if focus == RaceFocus::Info => {
             // Guard: a lineage must already be selected.
@@ -930,6 +970,10 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 app.status_msg = "Choice saved.".to_string();
                 app.builder.species_picker_expanded_choice_idx = usize::MAX;
                 app.builder.species_picker_scroll = 0;
+                app.builder.lineage_list_state.select(Some(0));
+                // The saved choice leaves the pending list, so the entry that was
+                // just resolved is now the next pending one. Clamp when the list
+                // has shrunk past the current index.
                 let remaining = pending_choice_count(app);
                 if app.builder.lineage_choice_index >= remaining {
                     app.builder.lineage_choice_index = remaining.saturating_sub(1);
@@ -977,8 +1021,13 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             app.builder.list_state.select(Some(next));
             update_selection_from_list_filtered(app, &filtered);
         }
+        // Reached only with `RaceFocus::List`; Search and Info are handled above.
         KeyCode::Enter => {
-            if app.builder.race_id.is_some() {
+            if app.builder.race_id.is_none() {
+                app.status_msg = "Select a species first.".to_string();
+                return;
+            }
+            {
                 let has_subraces = app
                     .builder
                     .race_id
@@ -1003,9 +1052,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                     // Close the inline picker if it is open.
                     app.builder.species_picker_expanded_choice_idx = usize::MAX;
                     app.builder.species_picker_scroll = 0;
-                    app.status_msg =
-                        "Read the lineage details, then Enter on a choice to expand and pick it."
-                            .to_string();
+                    app.status_msg = "Select your lineage choices.".to_string();
                     return;
                 }
 

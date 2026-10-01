@@ -407,23 +407,23 @@ impl App {
                             let name = obj
                                 .get("name")
                                 .and_then(|v| v.as_str())
-                                .unwrap_or("")
-                                .to_string();
+                                .map(crate::utils::clean_5etools_markup)
+                                .unwrap_or_default();
+                            // Recursively flatten so nested sections and lists are
+                            // kept, and strip 5e-tools tags from every string.
                             let desc = obj
                                 .get("entries")
-                                .and_then(|v| v.as_array())
-                                .map(|arr| {
-                                    arr.iter()
-                                        .filter_map(|e| e.as_str().map(str::to_string))
-                                        .collect::<Vec<_>>()
-                                        .join("\n")
-                                })
+                                .map(crate::utils::clean_entry_to_lines)
+                                .map(|lines| lines.join("\n"))
                                 .unwrap_or_default();
                             if !name.is_empty() {
                                 traits.push((name, desc));
                             }
                         } else if let Some(s) = entry.as_str() {
-                            traits.push((s.to_string(), String::new()));
+                            let cleaned = crate::utils::clean_5etools_markup(s);
+                            if !cleaned.is_empty() {
+                                traits.push((cleaned, String::new()));
+                            }
                         }
                     }
                 }

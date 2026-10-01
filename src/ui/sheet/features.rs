@@ -23,7 +23,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         FeaturesSubTab::ClassFeatures => render_class_features(app, frame, chunks[1]),
         FeaturesSubTab::SpeciesTraits => render_species_traits(app, frame, chunks[1]),
         FeaturesSubTab::Feats => render_feats(app, frame, chunks[1]),
-        FeaturesSubTab::Background => crate::ui::sheet::background_info::render(app, frame, chunks[1]),
+        FeaturesSubTab::Background => {
+            crate::ui::sheet::background_info::render(app, frame, chunks[1])
+        }
     }
 }
 
@@ -227,7 +229,11 @@ fn render_class_features(app: &mut App, frame: &mut Frame, area: Rect) {
         } else {
             // Subclass feature - extract from entries
             let base_name = name.split(" - ").next().unwrap_or(name);
-            if let Some(sf) = app.char_subclass_features.iter().find(|sf| sf.name == base_name) {
+            if let Some(sf) = app
+                .char_subclass_features
+                .iter()
+                .find(|sf| sf.name == base_name)
+            {
                 extract_class_feature_text(&sf.entries)
             } else {
                 String::new()
@@ -415,68 +421,6 @@ fn feature_badge(feature: &Feature) -> Option<(&'static str, Color)> {
     }
 }
 
-/// Strip 5e-tools {@tag text|source} markup, keeping readable display text.
-///
-/// Tag formats:
-/// - `{@dice 1d20}`            → "1d20"
-/// - `{@ability DEX}`          → "DEX"
-/// - `{@skill Perception}`     → "Perception"
-/// - `{@condition incapacitated}` → "incapacitated"
-/// - `{@initiative}`           → "initiative"
-/// - `{@hit +5}`               → "+5"
-/// - `{@b bold text}`          → "bold text"
-/// - `{@i italic text}`        → "italic text"
-/// - `{@creature Goblin}`      → "Goblin"
-/// - `{@item Sword|PHB}`       → "Sword"
-pub fn strip_tags(s: &str) -> String {
-    let mut out = String::new();
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '{' && chars.peek() == Some(&'@') {
-            // Collect full tag content until matching '}'
-            let mut inner = String::new();
-            for ch in chars.by_ref() {
-                if ch == '}' {
-                    break;
-                }
-                inner.push(ch);
-            }
-            // inner = "@tag rest" e.g. "@dice 1d20", "@skill Perception|PHB", "@b bold"
-            // Split off the tag keyword (everything after the '@' up to first space)
-            let without_at = inner.trim_start_matches('@');
-            if let Some(space_idx) = without_at.find(' ') {
-                // There is display text after the tag keyword
-                let display_part = &without_at[space_idx + 1..];
-                // Take only the part before the first '|' (drop source reference)
-                let display = display_part
-                    .splitn(2, '|')
-                    .next()
-                    .unwrap_or(display_part)
-                    .trim();
-                if !display.is_empty() {
-                    out.push_str(display);
-                }
-            } else {
-                // No space → bare tag like {@initiative} or {@dice}
-                // Use the tag keyword itself as a human-readable placeholder
-                let tag_name = without_at.trim();
-                let readable = match tag_name {
-                    "initiative" => "initiative roll",
-                    "dice" => "roll",
-                    "hit" => "attack roll",
-                    "damage" => "damage roll",
-                    "d20" => "d20",
-                    _ => tag_name,
-                };
-                out.push_str(readable);
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
 /// Word-wrap a string to `max_width` chars, returning lines with `indent` prefix.
 fn wrap_text(text: &str, indent: &str, max_width: usize) -> Vec<String> {
     let usable = max_width.saturating_sub(indent.len());
@@ -503,173 +447,9 @@ fn wrap_text(text: &str, indent: &str, max_width: usize) -> Vec<String> {
 }
 
 /// Recursively extract readable text from a JSON entry value.
-/// Public wrapper for extracting readable text from a JSON entry value.
-pub fn extract_entry_text_pub(entry: &serde_json::Value, parts: &mut Vec<String>) {
-    extract_entry_text(entry, parts);
-}
-
+/// Delegates to the shared recursive parser [`crate::utils::clean_entry_to_lines`].
 fn extract_entry_text(entry: &serde_json::Value, parts: &mut Vec<String>) {
-    match entry {
-        serde_json::Value::String(s) => {
-            let cleaned = strip_tags(s);
-            if !cleaned.is_empty() {
-                parts.push(cleaned);
-            }
-        }
-        serde_json::Value::Array(arr) => {
-            for e in arr {
-                extract_entry_text(e, parts);
-            }
-        }
-        serde_json::Value::Object(o) => {
-            let entry_type = o.get("type").and_then(|v| v.as_str()).unwrap_or("");
-            match entry_type {
-                "entries" | "inset" | "inlineBlock" | "inline" | "section" => {
-                    if let Some(name) = o.get("name").and_then(|v| v.as_str()) {
-                        parts.push(format!("{}:", name));
-                    }
-                    if let Some(arr) = o.get("entries").and_then(|v| v.as_array()) {
-                        for e in arr {
-                            extract_entry_text(e, parts);
-                        }
-                    }
-                }
-                "list" => {
-                    if let Some(arr) = o.get("items").and_then(|v| v.as_array()) {
-                        for item in arr {
-                            let mut sub = Vec::new();
-                            extract_entry_text(item, &mut sub);
-                            for s in sub {
-                                parts.push(format!("• {}", s));
-                            }
-                        }
-                    }
-                }
-                "item" => {
-                    // Name/entry pairs (e.g. feature sub-items)
-                    let name = o.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                    if let Some(entry_val) = o.get("entry") {
-                        let mut sub = Vec::new();
-                        extract_entry_text(entry_val, &mut sub);
-                        if !name.is_empty() {
-                            parts.push(format!("{}: {}", name, sub.join(" ")));
-                        } else {
-                            parts.extend(sub);
-                        }
-                    } else if let Some(arr) = o.get("entries").and_then(|v| v.as_array()) {
-                        if !name.is_empty() {
-                            parts.push(format!("{}:", name));
-                        }
-                        for e in arr {
-                            extract_entry_text(e, parts);
-                        }
-                    } else if !name.is_empty() {
-                        parts.push(name.to_string());
-                    }
-                }
-                "options" => {
-                    if let Some(arr) = o.get("entries").and_then(|v| v.as_array()) {
-                        for e in arr {
-                            extract_entry_text(e, parts);
-                        }
-                    }
-                }
-                "table" => {
-                    // Render table caption if present, then rows as text
-                    if let Some(caption) = o.get("caption").and_then(|v| v.as_str()) {
-                        parts.push(format!("[{}]", caption));
-                    }
-                    if let Some(rows) = o.get("rows").and_then(|v| v.as_array()) {
-                        for row in rows {
-                            if let Some(cells) = row.as_array() {
-                                let cell_texts: Vec<String> = cells
-                                    .iter()
-                                    .map(|c| match c {
-                                        serde_json::Value::String(s) => strip_tags(s),
-                                        other => {
-                                            let mut sub = Vec::new();
-                                            extract_entry_text(other, &mut sub);
-                                            sub.join(" ")
-                                        }
-                                    })
-                                    .collect();
-                                parts.push(cell_texts.join("  |  "));
-                            }
-                        }
-                    }
-                }
-                "abilityDc" => {
-                    let name = o
-                        .get("name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Save DC");
-                    let attrs: Vec<String> = o
-                        .get("attributes")
-                        .and_then(|v| v.as_array())
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(|a| a.as_str().map(|s| s.to_uppercase()))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    parts.push(format!(
-                        "{} = 8 + proficiency bonus + {} modifier",
-                        name,
-                        attrs.join("/")
-                    ));
-                }
-                "abilityAttackMod" => {
-                    let name = o
-                        .get("name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Attack modifier");
-                    let attrs: Vec<String> = o
-                        .get("attributes")
-                        .and_then(|v| v.as_array())
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(|a| a.as_str().map(|s| s.to_uppercase()))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    parts.push(format!(
-                        "{} = proficiency bonus + {} modifier",
-                        name,
-                        attrs.join("/")
-                    ));
-                }
-                "quote" => {
-                    if let Some(arr) = o.get("entries").and_then(|v| v.as_array()) {
-                        for e in arr {
-                            let mut sub = Vec::new();
-                            extract_entry_text(e, &mut sub);
-                            for s in sub {
-                                parts.push(format!("\"{}\"", s));
-                            }
-                        }
-                    }
-                }
-                _ => {
-                    // Generic fallback: try "entries" or "items" or "name"
-                    if let Some(arr) = o.get("entries").and_then(|v| v.as_array()) {
-                        if let Some(name) = o.get("name").and_then(|v| v.as_str()) {
-                            parts.push(format!("{}:", name));
-                        }
-                        for e in arr {
-                            extract_entry_text(e, parts);
-                        }
-                    } else if let Some(arr) = o.get("items").and_then(|v| v.as_array()) {
-                        for e in arr {
-                            extract_entry_text(e, parts);
-                        }
-                    } else if let Some(name) = o.get("name").and_then(|v| v.as_str()) {
-                        parts.push(format!("  - {}", name));
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
+    parts.extend(crate::utils::clean_entry_to_lines(entry));
 }
 
 /// Extract flat text from class feature entries (Vec<JsonValue>).
