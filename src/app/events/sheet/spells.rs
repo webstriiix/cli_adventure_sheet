@@ -2,124 +2,137 @@ use crate::app::App;
 use crate::models::app_state::PickerMode;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-
-    pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
-        // If spell detail modal is open, Up/Down scrolls, any other key closes it
-        if app.spell_detail_modal.is_some() {
-            match key.code {
-                KeyCode::Up => {
-                    if app.content_scroll > 0 {
-                        app.content_scroll -= 1;
-                    }
-                }
-                KeyCode::Down => {
-                    app.content_scroll += 1;
-                }
-                _ => {
-                    app.spell_detail_modal = None;
-                }
-            }
-            return;
-        }
-
-        // Check for Shift+K first so it isn't swallowed by other handlers
-        if key.code == KeyCode::Char('K')
-            || (key.code == KeyCode::Char('k') && key.modifiers.contains(KeyModifiers::SHIFT))
-        {
-            open_spell_detail_modal(app);
-            return;
-        }
-
+pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
+    // If spell detail modal is open, Up/Down scrolls, any other key closes it
+    if app.spell_detail_modal.is_some() {
         match key.code {
-            // Level tab navigation
-            KeyCode::Tab => {
-                let max_level = app.char_spells.iter().filter_map(|cs| {
-                    app.all_spells.iter().find(|s| s.id == cs.spell_id).map(|s| s.level)
-                }).max().unwrap_or(0);
-                let max_tab = std::cmp::min((max_level + 1) as usize + 1, 11);
-                if app.spell_level_tab_index + 1 < max_tab {
-                    app.spell_level_tab_index += 1;
+            KeyCode::Up => {
+                if app.content_scroll > 0 {
+                    app.content_scroll -= 1;
                 }
-                app.spell_level_filter = match app.spell_level_tab_index { 0 => None, n => Some(n as i32 - 1) };
-                app.selected_list_index = 0;
-                return;
             }
-            KeyCode::BackTab => {
-                if app.spell_level_tab_index > 0 {
-                    app.spell_level_tab_index -= 1;
+            KeyCode::Down => {
+                app.content_scroll += 1;
+            }
+            _ => {
+                app.spell_detail_modal = None;
+            }
+        }
+        return;
+    }
+
+    // Check for Shift+K first so it isn't swallowed by other handlers
+    if key.code == KeyCode::Char('K')
+        || (key.code == KeyCode::Char('k') && key.modifiers.contains(KeyModifiers::SHIFT))
+    {
+        open_spell_detail_modal(app);
+        return;
+    }
+
+    match key.code {
+        // Level tab navigation
+        KeyCode::Tab => {
+            let max_level = app
+                .char_spells
+                .iter()
+                .filter_map(|cs| {
+                    app.all_spells
+                        .iter()
+                        .find(|s| s.id == cs.spell_id)
+                        .map(|s| s.level)
+                })
+                .max()
+                .unwrap_or(0);
+            let max_tab = std::cmp::min((max_level + 1) as usize + 1, 11);
+            if app.spell_level_tab_index + 1 < max_tab {
+                app.spell_level_tab_index += 1;
+            }
+            app.spell_level_filter = match app.spell_level_tab_index {
+                0 => None,
+                n => Some(n as i32 - 1),
+            };
+            app.selected_list_index = 0;
+            return;
+        }
+        KeyCode::BackTab => {
+            if app.spell_level_tab_index > 0 {
+                app.spell_level_tab_index -= 1;
+            }
+            app.spell_level_filter = match app.spell_level_tab_index {
+                0 => None,
+                n => Some(n as i32 - 1),
+            };
+            app.selected_list_index = 0;
+            return;
+        }
+        KeyCode::Esc | KeyCode::Left => app.sidebar_focused = true,
+        KeyCode::Char('q') => app.should_quit = true,
+        KeyCode::Char('a') => {
+            app.picker_mode = PickerMode::SpellPicker;
+            app.picker_search.clear();
+            app.picker_selected = 0;
+            app.status_msg.clear();
+        }
+        KeyCode::Char('d') => {
+            app.remove_selected_spell();
+        }
+        KeyCode::Char('p') => {
+            app.toggle_spell_prepared();
+        }
+        // Expending spell slots: 1-9
+        KeyCode::Char(c) if c.is_ascii_digit() && c != '0' => {
+            if let Some(slot_idx) = c.to_digit(10).map(|d| d as usize - 1) {
+                let max = app.spell_slots_max_for_slot(slot_idx);
+
+                if max > 0 && app.spell_slots_used[slot_idx] < max {
+                    app.spell_slots_used[slot_idx] += 1;
+                    persist_spell_slot(app, slot_idx);
                 }
-                app.spell_level_filter = match app.spell_level_tab_index { 0 => None, n => Some(n as i32 - 1) };
-                app.selected_list_index = 0;
-                return;
             }
-            KeyCode::Esc | KeyCode::Left => app.sidebar_focused = true,
-            KeyCode::Char('q') => app.should_quit = true,
-            KeyCode::Char('a') => {
-                app.picker_mode = PickerMode::SpellPicker;
-                app.picker_search.clear();
-                app.picker_selected = 0;
-                app.status_msg.clear();
-            }
-            KeyCode::Char('d') => {
-                app.remove_selected_spell();
-            }
-            KeyCode::Char('p') => {
-                app.toggle_spell_prepared();
-            }
-            // Expending spell slots: 1-9
-            KeyCode::Char(c) if c.is_ascii_digit() && c != '0' => {
-                if let Some(slot_idx) = c.to_digit(10).map(|d| d as usize - 1) {
+        }
+        // Recovering spell slots: shift+1-9 using characters
+        KeyCode::Char(c) if "!@#$%^&*()".contains(c) => {
+            let shift_chars = ")!@#$%^&*(";
+            if let Some(num) = shift_chars.find(c) {
+                if num > 0 && num <= 9 {
+                    let slot_idx = num - 1;
                     let max = app.spell_slots_max_for_slot(slot_idx);
 
-                    if max > 0 && app.spell_slots_used[slot_idx] < max {
-                        app.spell_slots_used[slot_idx] += 1;
+                    if max > 0 && app.spell_slots_used[slot_idx] > 0 {
+                        app.spell_slots_used[slot_idx] -= 1;
                         persist_spell_slot(app, slot_idx);
                     }
                 }
             }
-            // Recovering spell slots: shift+1-9 using characters
-            KeyCode::Char(c) if "!@#$%^&*()".contains(c) => {
-                let shift_chars = ")!@#$%^&*(";
-                if let Some(num) = shift_chars.find(c) {
-                    if num > 0 && num <= 9 {
-                        let slot_idx = num - 1;
-                        let max = app.spell_slots_max_for_slot(slot_idx);
-
-                        if max > 0 && app.spell_slots_used[slot_idx] > 0 {
-                            app.spell_slots_used[slot_idx] -= 1;
-                            persist_spell_slot(app, slot_idx);
-                        }
-                    }
-                }
-            }
-            // Concentrate on selected spell (z to toggle)
-            KeyCode::Char('z') => {
-                let filtered = app.char_spells_filtered();
-                let spell_id = filtered.get(app.selected_list_index).map(|s| s.spell_id);
-                if let Some(sid) = spell_id {
-                    if app.concentrating_on == Some(sid) {
-                        app.concentrating_on = None;
-                        app.status_msg = "Concentration dropped.".to_string();
-                    } else {
-                        app.concentrating_on = Some(sid);
-                        let name = app.spell_name(sid);
-                        app.status_msg = format!("Concentrating on {name}.");
-                    }
-                }
-            }
-            KeyCode::Up => {
-                if app.selected_list_index > 0 {
-                    app.selected_list_index -= 1;
-                }
-            }
-            KeyCode::Down => {
-                let filtered_count = app.char_spells_filtered().len();
-                if filtered_count > 0 && app.selected_list_index + 1 < filtered_count {
-                    app.selected_list_index += 1;
-                }
-            }
-            _ => {}
         }
+        // Concentrate on selected spell (z to toggle)
+        KeyCode::Char('z') => {
+            let filtered = app.char_spells_filtered();
+            let spell_id = filtered.get(app.selected_list_index).map(|s| s.spell_id);
+            if let Some(sid) = spell_id {
+                if app.concentrating_on == Some(sid) {
+                    app.concentrating_on = None;
+                    app.status_msg = "Concentration dropped.".to_string();
+                } else {
+                    app.concentrating_on = Some(sid);
+                    let name = app.spell_name(sid);
+                    app.status_msg = format!("Concentrating on {name}.");
+                }
+            }
+        }
+        KeyCode::Up => {
+            if app.selected_list_index > 0 {
+                app.selected_list_index -= 1;
+            }
+        }
+        KeyCode::Down => {
+            let filtered_count = app.char_spells_filtered().len();
+            if filtered_count > 0 && app.selected_list_index + 1 < filtered_count {
+                app.selected_list_index += 1;
+            }
+        }
+        _ => {}
+    }
 
     pub fn persist_spell_slot(app: &mut App, slot_idx: usize) {
         let id = match app.active_character.as_ref().map(|c| c.id) {
@@ -137,7 +150,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         }
     }
 
-    fn open_spell_detail_modal(app: &mut App,) {
+    fn open_spell_detail_modal(app: &mut App) {
         let filtered = app.char_spells_filtered();
         if filtered.is_empty() || app.selected_list_index >= filtered.len() {
             return;
@@ -287,12 +300,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
                 for entry in entries {
                     match entry {
                         serde_json::Value::String(s) => {
-                            parts.push(crate::ui::sheet::features::strip_tags(s));
+                            parts.push(crate::utils::clean_5etools_markup(s));
                         }
                         other => {
-                            let mut sub = Vec::new();
-                            crate::ui::sheet::features::extract_entry_text_pub(other, &mut sub);
-                            parts.extend(sub);
+                            parts.extend(crate::utils::clean_entry_to_lines(other));
                         }
                     }
                 }
@@ -302,12 +313,13 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
             if let Some(higher) = &spell.entries_higher_lvl {
                 if let Some(arr) = higher.as_array() {
                     for entry in arr {
-                        if let Some(entries_inner) = entry.get("entries").and_then(|e| e.as_array()) {
+                        if let Some(entries_inner) = entry.get("entries").and_then(|e| e.as_array())
+                        {
                             parts.push(String::new());
                             parts.push("At Higher Levels:".to_string());
                             for e in entries_inner {
                                 if let Some(s) = e.as_str() {
-                                    parts.push(crate::ui::sheet::features::strip_tags(s));
+                                    parts.push(crate::utils::clean_5etools_markup(s));
                                 }
                             }
                         }
@@ -320,5 +332,4 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
             app.spell_detail_modal = Some((name, desc));
         }
     }
-
 }

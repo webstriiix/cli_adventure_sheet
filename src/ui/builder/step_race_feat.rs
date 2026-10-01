@@ -115,7 +115,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             lines.push(Line::from(""));
         }
         // Render all entries recursively (handles strings, lists, sections)
-        for line in crate::utils::entries_to_lines(&feat.entries) {
+        for line in crate::utils::clean_entry_to_lines(&feat.entries) {
             lines.push(Line::from(format!("  {}", line)));
         }
         lines

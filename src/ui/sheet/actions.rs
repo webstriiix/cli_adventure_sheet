@@ -20,7 +20,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     render_nav_bar(app, frame, chunks[0]);
 
     let local_actions = app.derive_actions();
-    
+
     if let Some(ref actions) = app.char_actions {
         if app.actions_sub_tab == ActionsSubTab::LimitedUse {
             let mut limited = actions.limited_use.clone();
@@ -46,7 +46,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 ActionsSubTab::Attack => {
                     let mut attack = actions.attack.clone();
                     for la in local_actions {
-                         if !attack.iter().any(|a| a.name == la.name) {
+                        if !attack.iter().any(|a| a.name == la.name) {
                             attack.push(la);
                         }
                     }
@@ -62,7 +62,8 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         }
     } else {
         // Fallback to only local actions if server data is missing
-        if app.actions_sub_tab == ActionsSubTab::Attack || app.actions_sub_tab == ActionsSubTab::All {
+        if app.actions_sub_tab == ActionsSubTab::Attack || app.actions_sub_tab == ActionsSubTab::All
+        {
             render_action_list(app, &local_actions, frame, chunks[1]);
         } else {
             let msg = "  No actions in this category (Offline).";
@@ -72,7 +73,6 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             );
         }
     }
-
 }
 
 fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
@@ -128,9 +128,13 @@ fn render_action_list(app: &mut App, actions: &[ActionEntry], frame: &mut Frame,
             let mut lines = Vec::new();
 
             let name_style = if is_selected {
-                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
             };
 
             let mut header_spans = vec![
@@ -148,9 +152,15 @@ fn render_action_list(app: &mut App, actions: &[ActionEntry], frame: &mut Frame,
             lines.push(Line::from(header_spans));
 
             let mut props = Vec::new();
-            if let Some(r) = &action.range { props.push(format!("Range: {}", r)); }
-            if let Some(h) = &action.hit_bonus { props.push(format!("Hit/DC: {}", h)); }
-            if let Some(d) = &action.damage { props.push(format!("Damage: {}", d)); }
+            if let Some(r) = &action.range {
+                props.push(format!("Range: {}", r));
+            }
+            if let Some(h) = &action.hit_bonus {
+                props.push(format!("Hit/DC: {}", h));
+            }
+            if let Some(d) = &action.damage {
+                props.push(format!("Damage: {}", d));
+            }
 
             if !props.is_empty() {
                 lines.push(Line::from(Span::styled(
@@ -165,15 +175,25 @@ fn render_action_list(app: &mut App, actions: &[ActionEntry], frame: &mut Frame,
                     if desc_clean.starts_with('[') && desc_clean.ends_with(']') {
                         desc_clean = desc_clean[1..desc_clean.len() - 1].to_string();
                     }
-                    let cleaned = crate::ui::sheet::features::strip_tags(&desc_clean);
+                    let cleaned = crate::utils::clean_5etools_markup(&desc_clean);
                     let snippet: String = cleaned.chars().take(100).collect();
-                    let snippet = if cleaned.len() > 100 { format!("{}...", snippet) } else { snippet };
-                    lines.push(Line::from(Span::styled(format!("    {}", snippet), Style::default().fg(Color::Gray))));
+                    let snippet = if cleaned.len() > 100 {
+                        format!("{}...", snippet)
+                    } else {
+                        snippet
+                    };
+                    lines.push(Line::from(Span::styled(
+                        format!("    {}", snippet),
+                        Style::default().fg(Color::Gray),
+                    )));
                 }
             }
 
             if is_selected {
-                lines.push(Line::from(Span::styled("    Press Shift+K for full details", Style::default().fg(Color::DarkGray))));
+                lines.push(Line::from(Span::styled(
+                    "    Press Shift+K for full details",
+                    Style::default().fg(Color::DarkGray),
+                )));
             }
 
             lines.push(Line::from(""));
@@ -230,7 +250,7 @@ fn render_limited_use_list(app: &mut App, actions: &[ActionEntry], frame: &mut F
                 if d.starts_with('[') && d.ends_with(']') {
                     d = d[1..d.len() - 1].to_string();
                 }
-                let cleaned = crate::ui::sheet::features::strip_tags(&d);
+                let cleaned = crate::utils::clean_5etools_markup(&d);
                 let snippet: String = cleaned.chars().take(90).collect();
                 let snippet = if cleaned.len() > 90 {
                     format!("{}…", snippet)
