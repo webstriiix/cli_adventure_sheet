@@ -15,7 +15,7 @@ pub fn submit_character_from_builder(app: &mut App) {
         }
     };
 
-    // Calculate max HP: hit die + CON modifier
+    // Calculate max HP using dynamic D&D 5e formula
     let hit_die = app
         .classes
         .iter()
@@ -23,7 +23,7 @@ pub fn submit_character_from_builder(app: &mut App) {
         .map(|c| c.hit_die)
         .unwrap_or(8);
     let con_mod = (b.abilities[2] + b.bg_ability_bonuses[2] - 10).div_euclid(2);
-    let max_hp = (hit_die + con_mod).max(1);
+    let max_hp = crate::models::rules::calculate_max_hp(hit_die, con_mod, b.level);
 
     // Pack lore into notes since the API has no dedicated fields for it
     let notes = {
