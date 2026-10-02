@@ -136,6 +136,19 @@ pub fn ch_ability_score(ch: &Character, key: &str) -> i32 {
     }
 }
 
+/// Calculate maximum HP for a character given hit_die, con_mod, and level.
+/// Level 1: hit_die + con_mod (minimum 1)
+/// Level 2+: + (hit_die / 2 + 1 + con_mod).max(1) per additional level
+pub fn calculate_max_hp(hit_die: i32, con_mod: i32, level: i32) -> i32 {
+    let lvl = level.max(1);
+    let lvl1_hp = (hit_die + con_mod).max(1);
+    if lvl == 1 {
+        return lvl1_hp;
+    }
+    let per_level = (hit_die / 2 + 1 + con_mod).max(1);
+    lvl1_hp + per_level * (lvl - 1)
+}
+
 // ── Unit Tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]

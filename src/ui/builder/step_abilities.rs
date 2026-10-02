@@ -304,6 +304,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 app.builder.ability_scores = STANDARD_ARRAY;
             }
 
+            // SYNC: Copy ability_scores to abilities to avoid desynchronization in builder.rs
+            app.builder.abilities = app.builder.ability_scores;
+
             if !app.save_draft() {
                 return;
             }
