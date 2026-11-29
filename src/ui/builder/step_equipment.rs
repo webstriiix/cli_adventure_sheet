@@ -1,20 +1,18 @@
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
+use crate::theme;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
 };
 
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
-    let body = Layout::vertical([
-        Constraint::Percentage(60),
-        Constraint::Percentage(40),
-    ])
-    .split(area);
+    let body =
+        Layout::vertical([Constraint::Percentage(60), Constraint::Percentage(40)]).split(area);
 
     let top =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).split(body[0]);
@@ -27,14 +25,12 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     // ── Left panel: Option A — Starting Equipment ────────────────────────────
     let left_border = if option_a_selected {
         Style::default()
-            .fg(Color::Green)
+            .fg(theme::SUCCESS_COLOR)
             .add_modifier(Modifier::BOLD)
     } else if focus_a {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
+        theme::section_title()
     } else {
-        Style::default().fg(Color::DarkGray)
+        theme::muted_text()
     };
 
     let title_a = if option_a_selected {
@@ -52,9 +48,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             if line.starts_with("──") {
                 ListItem::new(Line::from(Span::styled(
                     line.clone(),
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
+                    theme::warning_text().add_modifier(Modifier::BOLD),
                 )))
             } else if line.is_empty() {
                 ListItem::new(Line::from(""))
@@ -62,9 +56,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 ListItem::new(Line::from(Span::styled(
                     line.clone(),
                     if option_a_selected {
-                        Style::default().fg(Color::Green)
+                        theme::success_text()
                     } else {
-                        Style::default().fg(Color::White)
+                        theme::normal_text()
                     },
                 )))
             }
@@ -74,7 +68,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let items_or_empty: Vec<ListItem> = if items.is_empty() {
         vec![ListItem::new(Line::from(Span::styled(
             "  (no equipment data — check class selection)",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         )))]
     } else {
         items
@@ -89,8 +83,8 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         )
         .highlight_style(
             Style::default()
-                .bg(Color::DarkGray)
-                .fg(Color::White)
+                .bg(theme::UNFOCUSED_COLOR)
+                .fg(theme::NORMAL_TEXT_COLOR)
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol(">> ");
@@ -104,14 +98,12 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     // ── Right panel: Option B — Starting Gold ────────────────────────────────
     let right_border = if option_b_selected {
         Style::default()
-            .fg(Color::Green)
+            .fg(theme::SUCCESS_COLOR)
             .add_modifier(Modifier::BOLD)
     } else if focus_b {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
+        theme::section_title()
     } else {
-        Style::default().fg(Color::DarkGray)
+        theme::muted_text()
     };
 
     let title_b = if option_b_selected {
@@ -171,40 +163,30 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let mut gold_lines: Vec<Line> = Vec::new();
     if class_gold > 0 {
         gold_lines.push(Line::from(vec![
-            Span::styled(
-                format!("  {} gold:  ", class_name),
-                Style::default().fg(Color::DarkGray),
-            ),
+            Span::styled(format!("  {} gold:  ", class_name), theme::muted_text()),
             Span::styled(
                 format!("{} GP", class_gold),
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
+                theme::warning_text().add_modifier(Modifier::BOLD),
             ),
         ]));
     }
     if bg_gold > 0 {
         gold_lines.push(Line::from(vec![
-            Span::styled(
-                format!("  {} gold:  ", bg_name),
-                Style::default().fg(Color::DarkGray),
-            ),
+            Span::styled(format!("  {} gold:  ", bg_name), theme::muted_text()),
             Span::styled(
                 format!("{} GP", bg_gold),
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
+                theme::warning_text().add_modifier(Modifier::BOLD),
             ),
         ]));
     }
     if total_gold > 0 && (class_gold > 0 || bg_gold > 0) {
         gold_lines.push(Line::from(""));
         gold_lines.push(Line::from(vec![
-            Span::styled("  Total:          ", Style::default().fg(Color::DarkGray)),
+            Span::styled("  Total:          ", theme::muted_text()),
             Span::styled(
                 format!("{} GP", total_gold),
                 Style::default()
-                    .fg(Color::Green)
+                    .fg(theme::SUCCESS_COLOR)
                     .add_modifier(Modifier::BOLD),
             ),
         ]));
@@ -213,14 +195,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     if gold_lines.is_empty() {
         gold_lines.push(Line::from(Span::styled(
             "  (no gold data available)",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         )));
     }
 
     gold_lines.push(Line::from(""));
     gold_lines.push(Line::from(Span::styled(
         "  Press → or Tab to select this option.",
-        Style::default().fg(Color::DarkGray),
+        theme::muted_text(),
     )));
 
     let gold_p = Paragraph::new(gold_lines)
@@ -261,62 +243,58 @@ fn render_character_summary(app: &App, frame: &mut Frame, area: Rect) {
         Some(0) => Span::styled(
             "Option A selected (Starting Equipment)",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme::SUCCESS_COLOR)
                 .add_modifier(Modifier::BOLD),
         ),
         Some(1) => Span::styled(
             "Option B selected (Starting Gold)",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         ),
         _ => Span::styled(
             "← → to choose equipment option, then Enter",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         ),
     };
 
     let lines = vec![
         Line::from(Span::styled(
             "── Character Summary ──",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from(vec![
-            Span::styled("Name:        ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Name:        ", theme::muted_text()),
             Span::styled(
-                app.builder.name.clone(),
+                app.builder.name.value().to_owned(),
                 Style::default()
-                    .fg(Color::White)
+                    .fg(theme::NORMAL_TEXT_COLOR)
                     .add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
-            Span::styled("Class:       ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Class:       ", theme::muted_text()),
             Span::styled(
                 format!("{} (Level {})", class_name, app.builder.level),
-                Style::default().fg(Color::Cyan),
+                theme::section_title(),
             ),
         ]),
         Line::from(vec![
-            Span::styled("Species:     ", Style::default().fg(Color::DarkGray)),
-            Span::styled(race_name, Style::default().fg(Color::Cyan)),
+            Span::styled("Species:     ", theme::muted_text()),
+            Span::styled(race_name, theme::section_title()),
         ]),
         Line::from(vec![
-            Span::styled("Background:  ", Style::default().fg(Color::DarkGray)),
-            Span::styled(bg_name, Style::default().fg(Color::Cyan)),
+            Span::styled("Background:  ", theme::muted_text()),
+            Span::styled(bg_name, theme::section_title()),
         ]),
         Line::from(vec![
-            Span::styled("Equipment:   ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Equipment:   ", theme::muted_text()),
             equip_status,
         ]),
         Line::from(""),
         Line::from(Span::styled(
             "Press Enter to Create Character!",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme::SUCCESS_COLOR)
                 .add_modifier(Modifier::BOLD),
         )),
     ];
@@ -326,7 +304,7 @@ fn render_character_summary(app: &App, frame: &mut Frame, area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .title(" Final Review ")
-                .border_style(Style::default().fg(Color::DarkGray)),
+                .border_style(theme::muted_text()),
         )
         .wrap(Wrap { trim: true });
     frame.render_widget(summary, area);
@@ -376,12 +354,14 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         // Enter on Option A pane selects Option A; Enter on B pane was already handled above
-        KeyCode::Char(' ') | KeyCode::Enter if app.builder.focus_index == 0 && key.code == KeyCode::Char(' ') => {
+        KeyCode::Char(' ') | KeyCode::Enter
+            if app.builder.focus_index == 0 && key.code == KeyCode::Char(' ') =>
+        {
             app.builder.equipment_option = Some(0);
         }
         KeyCode::Enter => {
             // Validate
-            if app.builder.name.trim().is_empty() {
+            if app.builder.name.value().trim().is_empty() {
                 app.status_msg = "Character name is required!".to_string();
                 app.builder.step = CharacterCreationStep::Background;
                 return;

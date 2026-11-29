@@ -6,12 +6,13 @@ use crate::app::App;
 use crate::models::RaceLineage;
 use crate::models::app_state::CharacterCreationStep;
 use crate::models::compendium::Race;
+use crate::theme;
 use crate::utils::clean_5etools_markup;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
 };
@@ -94,7 +95,7 @@ fn needs_keen_senses(race: &Race) -> bool {
                     .and_then(|from| from.as_array())
                     .map(|from| {
                         from.iter().any(|entry| {
-                            entry.as_str().map_or(false, |name| {
+                            entry.as_str().is_some_and(|name| {
                                 matches!(
                                     name.to_ascii_lowercase().as_str(),
                                     "insight" | "perception" | "survival"
@@ -112,7 +113,7 @@ fn needs_keen_senses(race: &Race) -> bool {
 
     race.skill_proficiencies
         .as_ref()
-        .map_or(false, contains_choice)
+        .is_some_and(contains_choice)
 }
 
 fn is_ability_code(value: &str) -> bool {
@@ -151,10 +152,7 @@ fn needs_spellcasting_ability(lineage: &RaceLineage) -> bool {
         }
     }
 
-    lineage
-        .ability_data
-        .as_ref()
-        .map_or(false, contains_ability)
+    lineage.ability_data.as_ref().is_some_and(contains_ability)
 }
 
 /// Recursively search for a `choose` string mentioning the `level=0` + `Wizard` filter.
@@ -190,7 +188,7 @@ fn needs_high_elf_cantrip(lineage: &RaceLineage) -> bool {
     }
 
     let spell = lineage.spell_data.as_ref();
-    spell.map_or(false, has_high_elf_wizard_cantrip_choice)
+    spell.is_some_and(has_high_elf_wizard_cantrip_choice)
 }
 
 fn current_lineage(app: &App) -> Option<&RaceLineage> {
@@ -207,6 +205,7 @@ fn current_race(app: &App) -> Option<&Race> {
 
 /// Internal picker modal state for Species step choices
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::enum_variant_names)]
 enum SpeciesSubMode {
     PickSpellcastingAbility,
     PickHighElfCantrip,
@@ -285,14 +284,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     render_builder_search_bar(
         frame,
         layout.left_search,
-        &app.builder.race_search,
+        app.builder.race_search.value(),
         search_focused,
         "Search Species (Tab)",
-        "(type to search...)",
+        "(type to search…)",
     );
 
     // Filtered race list
-    let query = app.builder.race_search.to_lowercase();
+    let query = app.builder.race_search.value().to_lowercase();
     let filtered_races: Vec<crate::models::compendium::Race> = app
         .races
         .iter()
@@ -316,17 +315,15 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .flat_map(|race| {
             let is_cur = Some(race.id) == app.builder.race_id;
             let name_style = if is_cur {
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                theme::section_title()
             } else {
-                Style::default().fg(Color::White)
+                theme::normal_text()
             };
 
             let src = crate::models::compendium::source_id_label(race.source_id);
             let race_item = ListItem::new(Line::from(vec![
                 Span::styled(race.name.clone(), name_style),
-                Span::styled(format!(" [{}]", src), Style::default().fg(Color::DarkGray)),
+                Span::styled(format!(" [{}]", src), theme::muted_text()),
             ]));
 
             // If this race is expanded, show subraces underneath
@@ -337,14 +334,12 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                     .map(|sr| {
                         let is_sel = Some(sr.id) == app.builder.subrace_id;
                         let sub_style = if is_sel {
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD)
+                            theme::warning_text().add_modifier(Modifier::BOLD)
                         } else {
-                            Style::default().fg(Color::Gray)
+                            theme::input_inactive()
                         };
                         ListItem::new(Line::from(vec![
-                            Span::styled("  ├─ ", Style::default().fg(Color::DarkGray)),
+                            Span::styled("  ├─ ", theme::muted_text()),
                             Span::styled(sr.name.clone(), sub_style),
                         ]))
                     })
@@ -361,14 +356,12 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                     .map(|l| {
                         let is_sel = Some(l.id) == app.builder.race_lineage_id;
                         let lin_style = if is_sel {
-                            Style::default()
-                                .fg(Color::Cyan)
-                                .add_modifier(Modifier::BOLD)
+                            theme::section_title()
                         } else {
-                            Style::default().fg(Color::LightCyan)
+                            Style::default().fg(theme::FOCUS_COLOR)
                         };
                         ListItem::new(Line::from(vec![
-                            Span::styled("  ├≡ ", Style::default().fg(Color::DarkGray)),
+                            Span::styled("  ├≡ ", theme::muted_text()),
                             Span::styled(l.lineage_name.clone(), lin_style),
                         ]))
                     })
@@ -425,11 +418,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 Line::from(vec![
                     Span::styled(
                         race.name.clone(),
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD),
+                        theme::warning_text().add_modifier(Modifier::BOLD),
                     ),
-                    Span::styled(format!("  [{}]", src), Style::default().fg(Color::DarkGray)),
+                    Span::styled(format!("  [{}]", src), theme::muted_text()),
                 ]),
                 Line::from(""),
             ];
@@ -457,205 +448,163 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             ]));
 
             // XPHB lineage detail
-            if let Some(lineage_id) = app.builder.race_lineage_id {
-                if let Some(lin) = app
+            if let Some(lineage_id) = app.builder.race_lineage_id
+                && let Some(lin) = app
                     .builder
                     .race_lineages
                     .iter()
                     .find(|l| l.id == lineage_id)
+            {
+                info_lines.push(Line::from(""));
+                info_lines.push(Line::from(vec![
+                    Span::styled(lin.lineage_name.clone(), theme::section_title()),
+                    Span::styled(format!("  ({})", lin.lineage_type), theme::muted_text()),
+                ]));
+                if let Some(desc) = &lin.description {
+                    let clean_desc = clean_5etools_markup(desc);
+                    if !clean_desc.trim().is_empty() {
+                        info_lines.push(Line::from(Span::styled(
+                            clean_desc,
+                            theme::input_inactive(),
+                        )));
+                    }
+                }
+                let spell = lin.spell_data.as_ref();
+                let cantrip = lin.level_1_benefit.as_deref().or_else(|| {
+                    spell
+                        .and_then(|s| s.get("cantrip"))
+                        .and_then(|v| v.as_str())
+                });
+                let l3 = lin.level_3_benefit.as_deref().or_else(|| {
+                    spell
+                        .and_then(|s| s.get("level_3_spell"))
+                        .and_then(|v| v.as_str())
+                });
+                let l5 = lin.level_5_benefit.as_deref().or_else(|| {
+                    spell
+                        .and_then(|s| s.get("level_5_spell"))
+                        .and_then(|v| v.as_str())
+                });
+                let benefit_row = |label: &str, val: Option<&str>| -> Option<Line> {
+                    val.map(|v| {
+                        let clean_v = clean_5etools_markup(v);
+                        Line::from(vec![
+                            Span::styled(
+                                format!("{}: ", label),
+                                Style::default().add_modifier(Modifier::BOLD),
+                            ),
+                            Span::raw(clean_v),
+                        ])
+                    })
+                };
+                if let Some(l) = benefit_row("Level 1 (Cantrip)", cantrip) {
+                    info_lines.push(l);
+                }
+                if let Some(l) = benefit_row("Level 3", l3) {
+                    info_lines.push(l);
+                }
+                if let Some(l) = benefit_row("Level 5", l5) {
+                    info_lines.push(l);
+                }
+                if let Some(ab) = &lin.ability_data
+                    && let Some(dt) = ab.get("damage_type").and_then(|v| v.as_str())
                 {
-                    info_lines.push(Line::from(""));
                     info_lines.push(Line::from(vec![
                         Span::styled(
-                            lin.lineage_name.clone(),
-                            Style::default()
-                                .fg(Color::Cyan)
-                                .add_modifier(Modifier::BOLD),
+                            "Damage Type: ",
+                            Style::default().add_modifier(Modifier::BOLD),
                         ),
-                        Span::styled(
-                            format!("  ({})", lin.lineage_type),
-                            Style::default().fg(Color::DarkGray),
-                        ),
+                        Span::raw(dt.to_string()),
                     ]));
-                    if let Some(desc) = &lin.description {
-                        let clean_desc = clean_5etools_markup(desc);
-                        if !clean_desc.trim().is_empty() {
-                            info_lines.push(Line::from(Span::styled(
-                                clean_desc,
-                                Style::default().fg(Color::Gray),
-                            )));
-                        }
-                    }
-                    let spell = lin.spell_data.as_ref();
-                    let cantrip = lin.level_1_benefit.as_deref().or_else(|| {
-                        spell
-                            .and_then(|s| s.get("cantrip"))
-                            .and_then(|v| v.as_str())
-                    });
-                    let l3 = lin.level_3_benefit.as_deref().or_else(|| {
-                        spell
-                            .and_then(|s| s.get("level_3_spell"))
-                            .and_then(|v| v.as_str())
-                    });
-                    let l5 = lin.level_5_benefit.as_deref().or_else(|| {
-                        spell
-                            .and_then(|s| s.get("level_5_spell"))
-                            .and_then(|v| v.as_str())
-                    });
-                    let benefit_row = |label: &str, val: Option<&str>| -> Option<Line> {
-                        val.map(|v| {
-                            let clean_v = clean_5etools_markup(v);
-                            Line::from(vec![
-                                Span::styled(
-                                    format!("{}: ", label),
-                                    Style::default().add_modifier(Modifier::BOLD),
-                                ),
-                                Span::raw(clean_v),
-                            ])
-                        })
-                    };
-                    if let Some(l) = benefit_row("Level 1 (Cantrip)", cantrip) {
-                        info_lines.push(l);
-                    }
-                    if let Some(l) = benefit_row("Level 3", l3) {
-                        info_lines.push(l);
-                    }
-                    if let Some(l) = benefit_row("Level 5", l5) {
-                        info_lines.push(l);
-                    }
-                    if let Some(ab) = &lin.ability_data {
-                        if let Some(dt) = ab.get("damage_type").and_then(|v| v.as_str()) {
-                            info_lines.push(Line::from(vec![
-                                Span::styled(
-                                    "Damage Type: ",
-                                    Style::default().add_modifier(Modifier::BOLD),
-                                ),
-                                Span::raw(dt.to_string()),
-                            ]));
-                        }
-                    }
+                }
 
-                    // NEW: Render pending lineage choices inline
-                    let pending = pending_choice_labels(app);
-                    if !pending.is_empty() {
-                        info_lines.push(Line::from(""));
-                        info_lines.push(Line::from(Span::styled(
-                            "── Your Lineage Choices ──",
-                            Style::default()
-                                .fg(Color::Cyan)
-                                .add_modifier(Modifier::BOLD),
-                        )));
-                        for (idx, (label, hint)) in pending.iter().enumerate() {
-                            let selected = get_focus(app) == RaceFocus::Info
-                                && idx == app.builder.lineage_choice_index;
-                            let marker = if selected { "▶ " } else { "  " };
-                            let style = if selected {
+                // NEW: Render pending lineage choices inline
+                let pending = pending_choice_labels(app);
+                if !pending.is_empty() {
+                    info_lines.push(Line::from(""));
+                    info_lines.push(Line::from(Span::styled(
+                        "── Your Lineage Choices ──",
+                        theme::section_title(),
+                    )));
+                    for (idx, (label, hint)) in pending.iter().enumerate() {
+                        let selected = get_focus(app) == RaceFocus::Info
+                            && idx == app.builder.lineage_choice_index;
+                        let marker = if selected { "▶ " } else { "  " };
+                        let style = if selected {
+                            theme::warning_text().add_modifier(Modifier::BOLD)
+                        } else {
+                            theme::normal_text()
+                        };
+                        info_lines.push(Line::from(vec![
+                            Span::styled(format!("{marker}{label}: "), style),
+                            Span::styled(format!("<{hint}>"), theme::muted_text()),
+                        ]));
+                    }
+                    if get_focus(app) == RaceFocus::Info {
+                        let expanded = app.builder.species_picker_expanded_choice_idx != usize::MAX;
+                        let hint = if expanded {
+                            "  Enter confirm   Esc/Tab closes the picker"
+                        } else {
+                            "  Enter to pick   ↑↓ to switch choice"
+                        };
+                        info_lines.push(Line::from(Span::styled(hint, theme::muted_text())));
+                    }
+                }
+
+                if app.builder.lineage_spellcasting_ability.is_some()
+                    || app.builder.lineage_chosen_cantrip.is_some()
+                    || app.builder.keen_senses_choice.is_some()
+                {
+                    info_lines.push(Line::from(""));
+                    info_lines.push(Line::from(Span::styled(
+                        "── Your Lineage & Trait Choices ──",
+                        theme::warning_text().add_modifier(Modifier::BOLD),
+                    )));
+                    if let Some(ability) = &app.builder.lineage_spellcasting_ability {
+                        info_lines.push(Line::from(vec![
+                            Span::styled(
+                                "  • Spellcasting Ability: ",
                                 Style::default()
-                                    .fg(Color::Yellow)
-                                    .add_modifier(Modifier::BOLD)
-                            } else {
-                                Style::default().fg(Color::White)
-                            };
-                            info_lines.push(Line::from(vec![
-                                Span::styled(format!("{marker}{label}: "), style),
-                                Span::styled(
-                                    format!("<{hint}>"),
-                                    Style::default().fg(Color::DarkGray),
-                                ),
-                            ]));
-                        }
-                        if get_focus(app) == RaceFocus::Info {
-                            let expanded =
-                                app.builder.species_picker_expanded_choice_idx != usize::MAX;
-                            let hint = if expanded {
-                                "  Enter confirm   Esc/Tab closes the picker"
-                            } else {
-                                "  Enter to pick   ↑↓ to switch choice"
-                            };
-                            info_lines.push(Line::from(Span::styled(
-                                hint,
-                                Style::default().fg(Color::DarkGray),
-                            )));
-                        }
+                                    .fg(theme::NORMAL_TEXT_COLOR)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::styled(ability_label(ability), theme::section_title()),
+                        ]));
                     }
-
-                    if app.builder.lineage_spellcasting_ability.is_some()
-                        || app.builder.lineage_chosen_cantrip.is_some()
-                        || app.builder.keen_senses_choice.is_some()
-                    {
-                        info_lines.push(Line::from(""));
-                        info_lines.push(Line::from(Span::styled(
-                            "── Your Lineage & Trait Choices ──",
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
-                        )));
-                        if let Some(ability) = &app.builder.lineage_spellcasting_ability {
-                            info_lines.push(Line::from(vec![
-                                Span::styled(
-                                    "  • Spellcasting Ability: ",
-                                    Style::default()
-                                        .fg(Color::White)
-                                        .add_modifier(Modifier::BOLD),
-                                ),
-                                Span::styled(
-                                    ability_label(ability),
-                                    Style::default()
-                                        .fg(Color::Cyan)
-                                        .add_modifier(Modifier::BOLD),
-                                ),
-                            ]));
-                        }
-                        if let Some(cantrip) = &app.builder.lineage_chosen_cantrip {
-                            info_lines.push(Line::from(vec![
-                                Span::styled(
-                                    "  • Wizard Cantrip: ",
-                                    Style::default()
-                                        .fg(Color::White)
-                                        .add_modifier(Modifier::BOLD),
-                                ),
-                                Span::styled(
-                                    cantrip.clone(),
-                                    Style::default()
-                                        .fg(Color::Cyan)
-                                        .add_modifier(Modifier::BOLD),
-                                ),
-                            ]));
-                        }
-                        if let Some(skill) = &app.builder.keen_senses_choice {
-                            info_lines.push(Line::from(vec![
-                                Span::styled(
-                                    "  • Keen Senses Skill: ",
-                                    Style::default()
-                                        .fg(Color::White)
-                                        .add_modifier(Modifier::BOLD),
-                                ),
-                                Span::styled(
-                                    skill_label(skill),
-                                    Style::default()
-                                        .fg(Color::Cyan)
-                                        .add_modifier(Modifier::BOLD),
-                                ),
-                            ]));
-                        }
+                    if let Some(cantrip) = &app.builder.lineage_chosen_cantrip {
+                        info_lines.push(Line::from(vec![
+                            Span::styled(
+                                "  • Wizard Cantrip: ",
+                                Style::default()
+                                    .fg(theme::NORMAL_TEXT_COLOR)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::styled(cantrip.clone(), theme::section_title()),
+                        ]));
+                    }
+                    if let Some(skill) = &app.builder.keen_senses_choice {
+                        info_lines.push(Line::from(vec![
+                            Span::styled(
+                                "  • Keen Senses Skill: ",
+                                Style::default()
+                                    .fg(theme::NORMAL_TEXT_COLOR)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::styled(skill_label(skill), theme::section_title()),
+                        ]));
                     }
                 }
             }
 
             // Subrace detail
-            if let Some(subrace_id) = app.builder.subrace_id {
-                if let Some(sr) = app.subraces.iter().find(|s| s.id == subrace_id) {
-                    info_lines.push(Line::from(""));
-                    info_lines.push(Line::from(vec![
-                        Span::styled(
-                            "Lineage: ",
-                            Style::default()
-                                .fg(Color::Cyan)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::styled(sr.name.clone(), Style::default().fg(Color::Yellow)),
-                    ]));
-                }
+            if let Some(subrace_id) = app.builder.subrace_id
+                && let Some(sr) = app.subraces.iter().find(|s| s.id == subrace_id)
+            {
+                info_lines.push(Line::from(""));
+                info_lines.push(Line::from(vec![
+                    Span::styled("Lineage: ", theme::section_title()),
+                    Span::styled(sr.name.clone(), theme::warning_text()),
+                ]));
             }
 
             let info_p = Paragraph::new(info_lines)
@@ -681,7 +630,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 .map(|t| {
                     Line::from(vec![Span::styled(
                         format!("  • {}", t),
-                        Style::default().fg(Color::Gray),
+                        theme::input_inactive(),
                     )])
                 })
                 .collect();
@@ -689,7 +638,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             let traits_panel = Paragraph::new(if tags.is_empty() {
                 vec![Line::from(Span::styled(
                     "No trait tags listed.",
-                    Style::default().fg(Color::DarkGray),
+                    theme::muted_text(),
                 ))]
             } else {
                 tags
@@ -698,20 +647,20 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 Block::default()
                     .borders(Borders::ALL)
                     .title(" Racial Traits ")
-                    .border_style(Style::default().fg(Color::DarkGray)),
+                    .border_style(theme::muted_text()),
             )
             .wrap(Wrap { trim: true });
             frame.render_widget(traits_panel, traits_area);
         }
     } else {
         let placeholder = Paragraph::new("← Select a species to preview traits")
-            .style(Style::default().fg(Color::DarkGray))
+            .style(theme::muted_text())
             .block(Block::default().borders(Borders::ALL));
         frame.render_widget(placeholder, body_right);
     }
 
     let help = help_text(app);
-    let help_p = Paragraph::new(help).style(Style::default().fg(Color::DarkGray));
+    let help_p = Paragraph::new(help).style(theme::muted_text());
     frame.render_widget(help_p, outer[1]);
 }
 
@@ -785,10 +734,10 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char(c) if focus == RaceFocus::Search => {
-            app.builder.race_search.push(c);
+            app.builder.race_search.insert(c);
             app.builder.list_state.select(Some(0));
             // Auto-select first result
-            let query = app.builder.race_search.to_lowercase();
+            let query = app.builder.race_search.value().to_lowercase();
             if let Some(first) = app
                 .races
                 .iter()
@@ -805,9 +754,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Backspace if focus == RaceFocus::Search => {
-            app.builder.race_search.pop();
+            app.builder.race_search.delete_before();
             app.builder.list_state.select(Some(0));
-            let query = app.builder.race_search.to_lowercase();
+            let query = app.builder.race_search.value().to_lowercase();
             if let Some(first) = app
                 .races
                 .iter()
@@ -950,7 +899,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         // Allow arrow keys even when search is focused (quality-of-life)
         KeyCode::Up => {
-            let query = app.builder.race_search.to_lowercase();
+            let query = app.builder.race_search.value().to_lowercase();
             let filtered: Vec<crate::models::compendium::Race> = app
                 .races
                 .iter()
@@ -962,7 +911,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             update_selection_from_list_filtered(app, &filtered);
         }
         KeyCode::Down => {
-            let query = app.builder.race_search.to_lowercase();
+            let query = app.builder.race_search.value().to_lowercase();
             let filtered: Vec<crate::models::compendium::Race> = app
                 .races
                 .iter()
@@ -1232,11 +1181,9 @@ fn render_species_detail_picker(app: &mut App, frame: &mut Frame, area: Rect) {
             ListItem::new(Line::from(Span::styled(
                 format!("{marker}{label}"),
                 if is_sel {
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD)
+                    theme::section_title()
                 } else {
-                    Style::default().fg(Color::White)
+                    theme::normal_text()
                 },
             )))
         })
@@ -1247,9 +1194,9 @@ fn render_species_detail_picker(app: &mut App, frame: &mut Frame, area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .title(picker_title(mode))
-                .border_style(Style::default().fg(Color::Cyan)),
+                .border_style(theme::section_title()),
         )
-        .highlight_style(Style::default().bg(Color::Cyan).fg(Color::Black));
+        .highlight_style(theme::list_highlight());
 
     frame.render_stateful_widget(list, area, &mut app.builder.lineage_list_state);
 }

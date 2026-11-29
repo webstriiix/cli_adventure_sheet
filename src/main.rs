@@ -1,8 +1,10 @@
 mod app;
 mod client;
 mod models;
+mod theme;
 mod ui;
 mod utils;
+mod widgets;
 
 use std::io;
 

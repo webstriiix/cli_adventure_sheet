@@ -56,11 +56,10 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
                     }
 
                     let mut loaded_draft = None;
-                    if let Some(ref notes) = character.notes {
-                        if let Ok(d) = serde_json::from_str::<crate::models::CharacterDraft>(notes)
-                        {
-                            loaded_draft = Some(d);
-                        }
+                    if let Some(ref notes) = character.notes
+                        && let Ok(d) = serde_json::from_str::<crate::models::CharacterDraft>(notes)
+                    {
+                        loaded_draft = Some(d);
                     }
 
                     app.builder = crate::models::app_state::BuilderState::default();
@@ -81,8 +80,8 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
                         app.builder.class_id = d.class_id;
                         app.builder.level = d.level;
                         app.builder.subclass_id = d.subclass_id;
-                        app.builder.name = d.name;
-                        app.builder.trait_text = d.personality;
+                        app.builder.name.set_value(&d.name);
+                        app.builder.trait_text.set_value(&d.personality);
                         app.builder.bg_id = d.background_id;
                         app.builder.background_feat_id = d.background_feat_id;
                         app.builder.race_id = d.species_id;

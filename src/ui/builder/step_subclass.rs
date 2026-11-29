@@ -1,3 +1,4 @@
+use crate::theme;
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -13,9 +14,7 @@ pub fn render(_app: &mut App, frame: &mut Frame) {
 
     let title = Paragraph::new(" Character Builder: Step 3 - Subclass ")
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
 

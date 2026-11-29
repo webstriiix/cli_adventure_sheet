@@ -1,3 +1,4 @@
+use crate::theme;
 use crate::app::App;
 use crate::models::app_state::{BuilderState, Screen, CharacterCreationStep};
 use crate::models::rules::ABILITY_NAMES;
@@ -23,9 +24,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     let title = Paragraph::new(" Character Builder: Final Summary ")
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
@@ -38,9 +37,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     let mut left_lines = Vec::new();
     left_lines.push(Line::from(vec![Span::styled(
         &app.builder.name,
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD),
+        theme::warning_text().add_modifier(Modifier::BOLD),
     )]));
     left_lines.push(Line::from(""));
 
@@ -204,9 +201,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         "Enter confirm & save   Esc back to details   Q quit to list".to_string()
     };
     let footer_color = if !app.status_msg.is_empty() {
-        Color::Red
+        theme::ERROR_COLOR
     } else {
-        Color::Yellow
+        theme::WARNING_COLOR
     };
     let help = Paragraph::new(footer_text).style(
         Style::default()

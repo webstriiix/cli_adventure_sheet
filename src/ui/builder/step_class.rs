@@ -1,5 +1,6 @@
 use crate::app::App;
 use crate::models::{DecisionStatus, app_state::CharacterCreationStep};
+use crate::theme;
 use crate::ui::builder::widgets::{
     list_highlight_style, render_builder_search_bar, render_detail_container,
     render_list_container, split_builder_layout,
@@ -8,7 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Paragraph},
 };
@@ -300,10 +301,10 @@ pub fn build_progression_rows(app: &App, class: &crate::models::Class) -> Vec<Pr
 
         // a) From class features
         for f in class_features.iter().filter(|f| !f.is_subclass_gate) {
-            if let Some(ct) = feature_choice_type(&f.name) {
-                if !slots.iter().any(|(l, t)| *l == f.level && *t == ct) {
-                    slots.push((f.level, ct));
-                }
+            if let Some(ct) = feature_choice_type(&f.name)
+                && !slots.iter().any(|(l, t)| *l == f.level && *t == ct)
+            {
+                slots.push((f.level, ct));
             }
         }
 
@@ -352,10 +353,10 @@ pub fn build_progression_rows(app: &App, class: &crate::models::Class) -> Vec<Pr
             // If a manifest/synthetic slot already covers this choice_type at
             // this level, skip the dead static label – the slot row below is
             // the canonical interactive replacement.
-            if let Some(ct) = feature_choice_type(&f.name) {
-                if covered.contains(ct) {
-                    continue;
-                }
+            if let Some(ct) = feature_choice_type(&f.name)
+                && covered.contains(ct)
+            {
+                continue;
             }
             let desc = f
                 .entries
@@ -555,14 +556,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     render_builder_search_bar(
         frame,
         layout.left_search,
-        &app.builder.class_search,
+        app.builder.class_search.value(),
         focus_left,
         "Search",
         "Search classes…",
     );
 
     // Build filtered class list (case-insensitive substring match on name)
-    let query = app.builder.class_search.to_lowercase();
+    let query = app.builder.class_search.value().to_lowercase();
     let filtered_classes: Vec<(usize, &crate::models::Class)> = app
         .classes
         .iter()
@@ -573,7 +574,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let items: Vec<ListItem> = if filtered_classes.is_empty() {
         vec![ListItem::new(Span::styled(
             "  No classes found",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         ))]
     } else {
         filtered_classes
@@ -581,18 +582,13 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             .map(|(_, c)| {
                 let is_selected = Some(c.id) == app.builder.class_id;
                 let style = if is_selected {
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD)
+                    theme::section_title()
                 } else {
-                    Style::default().fg(Color::White)
+                    theme::normal_text()
                 };
                 ListItem::new(Line::from(vec![
                     Span::styled(c.name.clone(), style),
-                    Span::styled(
-                        format!(" [{}]", c.source_slug),
-                        Style::default().fg(Color::DarkGray),
-                    ),
+                    Span::styled(format!(" [{}]", c.source_slug), theme::muted_text()),
                 ]))
             })
             .collect()
@@ -610,7 +606,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .builder
         .list_state
         .selected()
-        .map_or(true, |i| i >= filtered_len)
+        .is_none_or(|i| i >= filtered_len)
     {
         app.builder.list_state.select(Some(0));
     }
@@ -620,7 +616,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     // ── Right Pane: Traits panel + level header + progression tree ────────────
     // Resolve which class is currently highlighted, accounting for search filter.
     let selected_class: Option<crate::models::Class> = {
-        let q = app.builder.class_search.to_lowercase();
+        let q = app.builder.class_search.value().to_lowercase();
         let filtered: Vec<&crate::models::Class> = app
             .classes
             .iter()
@@ -664,20 +660,18 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     };
 
     let level_header = Paragraph::new(Line::from(vec![
-        Span::styled("Level: ", Style::default().fg(Color::DarkGray)),
+        Span::styled("Level: ", theme::muted_text()),
         Span::styled(
             format!("{}", app.builder.level),
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         ),
-        Span::styled("  (-/+ to change)", Style::default().fg(Color::DarkGray)),
-        Span::styled(subclass_indicator, Style::default().fg(Color::Cyan)),
+        Span::styled("  (-/+ to change)", theme::muted_text()),
+        Span::styled(subclass_indicator, theme::section_title()),
     ]))
     .block(
         Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::DarkGray)),
+            .border_style(theme::muted_text()),
     );
     frame.render_widget(level_header, right[1]);
 
@@ -734,7 +728,7 @@ fn render_core_traits_panel(
     let primary = class
         .spellcasting_ability
         .as_deref()
-        .map(|s| title_case(s))
+        .map(title_case)
         .unwrap_or_else(|| "—".to_string());
 
     // ── Skills summary: "Choose 2 from: Arcana, History, …" ─────────────────
@@ -766,7 +760,7 @@ fn render_core_traits_panel(
     let outer_block = Block::default()
         .borders(Borders::ALL)
         .title(format!(" {} — Class Traits ", class.name))
-        .border_style(Style::default().fg(Color::DarkGray));
+        .border_style(theme::muted_text());
     let inner = outer_block.inner(area);
     frame.render_widget(outer_block, area);
 
@@ -788,39 +782,31 @@ fn render_core_traits_panel(
     // Line 5: Skills summary (truncated to fit)
     let left_text = vec![
         Line::from(vec![
-            Span::styled("HP  Lvl 1: ", Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                hp_lvl1,
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled("HP  Lvl 1: ", theme::muted_text()),
+            Span::styled(hp_lvl1, theme::warning_text().add_modifier(Modifier::BOLD)),
         ]),
         Line::from(vec![
-            Span::styled("HP Higher: ", Style::default().fg(Color::DarkGray)),
-            Span::styled(hp_higher, Style::default().fg(Color::Yellow)),
+            Span::styled("HP Higher: ", theme::muted_text()),
+            Span::styled(hp_higher, theme::warning_text()),
         ]),
         Line::from(vec![
-            Span::styled("Saves:     ", Style::default().fg(Color::DarkGray)),
-            Span::styled(saves, Style::default().fg(Color::Cyan)),
+            Span::styled("Saves:     ", theme::muted_text()),
+            Span::styled(saves, theme::section_title()),
         ]),
         Line::from(vec![
-            Span::styled("Spellcast: ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Spellcast: ", theme::muted_text()),
             Span::styled(
                 if primary == "—" {
                     "—".to_string()
                 } else {
                     primary
                 },
-                Style::default().fg(Color::Magenta),
+                Style::default().fg(theme::SUBCLASS_TINT),
             ),
         ]),
         Line::from(vec![
-            Span::styled("Skills:    ", Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                truncate_str(&skills_summary, lw),
-                Style::default().fg(Color::White),
-            ),
+            Span::styled("Skills:    ", theme::muted_text()),
+            Span::styled(truncate_str(&skills_summary, lw), theme::normal_text()),
         ]),
     ];
 
@@ -832,24 +818,18 @@ fn render_core_traits_panel(
     // Line 5: Equipment hint
     let right_text = vec![
         Line::from(vec![
-            Span::styled("Armor:    ", Style::default().fg(Color::DarkGray)),
-            Span::styled(truncate_str(&armor, rw), Style::default().fg(Color::White)),
+            Span::styled("Armor:    ", theme::muted_text()),
+            Span::styled(truncate_str(&armor, rw), theme::normal_text()),
         ]),
         Line::from(vec![
-            Span::styled("Weapons:  ", Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                truncate_str(&weapons, rw),
-                Style::default().fg(Color::White),
-            ),
+            Span::styled("Weapons:  ", theme::muted_text()),
+            Span::styled(truncate_str(&weapons, rw), theme::normal_text()),
         ]),
         Line::from(Span::raw("")),
         Line::from(Span::raw("")),
         Line::from(vec![
-            Span::styled("Equipment: ", Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                truncate_str(&equip_hint, rw),
-                Style::default().fg(Color::DarkGray),
-            ),
+            Span::styled("Equipment: ", theme::muted_text()),
+            Span::styled(truncate_str(&equip_hint, rw), theme::muted_text()),
         ]),
     ];
 
@@ -871,13 +851,13 @@ fn render_progression_tree(
     if rows.is_empty() {
         let loading = Paragraph::new(Span::styled(
             "Loading class details & progression…",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         ))
         .block(
             Block::default()
                 .borders(Borders::ALL)
                 .title(" Progression Tree (1-20) ")
-                .border_style(Style::default().fg(Color::DarkGray)),
+                .border_style(theme::muted_text()),
         );
         frame.render_widget(loading, area);
         return;
@@ -888,7 +868,7 @@ fn render_progression_tree(
         app.builder.feature_cursor = rows.len().saturating_sub(1);
     }
 
-    let blink = app.builder.progression_blink_tick % 2 == 0;
+    let blink = app.builder.progression_blink_tick.is_multiple_of(2);
     let cur_level = app.builder.level;
 
     let tree_items: Vec<ListItem> = rows
@@ -904,29 +884,21 @@ fn render_progression_tree(
                 ProgressionRow::FeatureHeader { name, source, .. } => {
                     let level_str = format!("Lvl {:>2} │ ", level);
                     let (lvl_style, name_style) = if is_locked {
-                        (
-                            Style::default().fg(Color::DarkGray),
-                            Style::default().fg(Color::DarkGray),
-                        )
+                        (theme::muted_text(), theme::muted_text())
                     } else if is_current {
                         (
+                            theme::warning_text().add_modifier(Modifier::BOLD),
                             Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
-                            Style::default()
-                                .fg(Color::White)
+                                .fg(theme::NORMAL_TEXT_COLOR)
                                 .add_modifier(Modifier::BOLD),
                         )
                     } else {
                         let lvl_fg = if source == "subclass" {
-                            Color::Magenta
+                            theme::SUBCLASS_TINT
                         } else {
-                            Color::Cyan
+                            theme::FOCUS_COLOR
                         };
-                        (
-                            Style::default().fg(lvl_fg),
-                            Style::default().fg(Color::White),
-                        )
+                        (Style::default().fg(lvl_fg), theme::normal_text())
                     };
 
                     // Bake the cursor indicator directly into the item so
@@ -937,18 +909,16 @@ fn render_progression_tree(
                         "   "
                     };
                     let cursor_style = if is_cursor && is_focused {
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD)
+                        theme::warning_text().add_modifier(Modifier::BOLD)
                     } else {
-                        Style::default().fg(Color::DarkGray)
+                        theme::muted_text()
                     };
 
                     let badge = if source == "subclass" && !is_locked {
                         Span::styled(
                             " [SC]",
                             Style::default()
-                                .fg(Color::Magenta)
+                                .fg(theme::SUBCLASS_TINT)
                                 .add_modifier(Modifier::DIM),
                         )
                     } else {
@@ -963,7 +933,7 @@ fn render_progression_tree(
                     ]);
 
                     let row_style = if is_cursor && is_focused {
-                        Style::default().bg(Color::DarkGray)
+                        Style::default().bg(theme::UNFOCUSED_COLOR)
                     } else {
                         Style::default()
                     };
@@ -1011,24 +981,16 @@ fn render_progression_tree(
                     };
 
                     let (title_lvl_style, title_name_style) = if is_locked {
-                        (
-                            Style::default().fg(Color::DarkGray),
-                            Style::default().fg(Color::DarkGray),
-                        )
+                        (theme::muted_text(), theme::muted_text())
                     } else if is_current {
                         (
+                            theme::warning_text().add_modifier(Modifier::BOLD),
                             Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
-                            Style::default()
-                                .fg(Color::White)
+                                .fg(theme::NORMAL_TEXT_COLOR)
                                 .add_modifier(Modifier::BOLD),
                         )
                     } else {
-                        (
-                            Style::default().fg(Color::Cyan),
-                            Style::default().fg(Color::White),
-                        )
+                        (theme::section_title(), theme::normal_text())
                     };
 
                     // Same baked cursor indicator on the title line
@@ -1038,11 +1000,9 @@ fn render_progression_tree(
                         "   "
                     };
                     let cursor_style = if is_cursor && is_focused {
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD)
+                        theme::warning_text().add_modifier(Modifier::BOLD)
                     } else {
-                        Style::default().fg(Color::DarkGray)
+                        theme::muted_text()
                     };
 
                     let title_line = Line::from(vec![
@@ -1055,17 +1015,14 @@ fn render_progression_tree(
                     // Indented by the same width as the cursor prefix ("   ")
                     // so the ╰─ sits neatly under the level label.
                     let slot_span = if is_locked {
-                        Span::styled(
-                            "     ╰─ [ LOCKED ]".to_string(),
-                            Style::default().fg(Color::DarkGray),
-                        )
+                        Span::styled("     ╰─ [ LOCKED ]".to_string(), theme::muted_text())
                     } else {
                         match status {
                             DecisionStatus::Pending => {
                                 let fg = if blink {
-                                    Color::Yellow
+                                    theme::WARNING_COLOR
                                 } else {
-                                    Color::DarkGray
+                                    theme::UNFOCUSED_COLOR
                                 };
                                 Span::styled(
                                     format!("     ╰─ [ SELECT {} ]", label_type),
@@ -1077,9 +1034,7 @@ fn render_progression_tree(
                                     "     ╰─ [ SELECT MORE ({}/{}) ]",
                                     current_count, required_count
                                 ),
-                                Style::default()
-                                    .fg(Color::Cyan)
-                                    .add_modifier(Modifier::BOLD),
+                                theme::section_title(),
                             ),
                             DecisionStatus::Complete => {
                                 let desc_str = if descriptions.is_empty() {
@@ -1089,7 +1044,7 @@ fn render_progression_tree(
                                 };
                                 Span::styled(
                                     format!("     ╰─ [ {} ]", desc_str),
-                                    Style::default().fg(Color::Green),
+                                    theme::success_text(),
                                 )
                             }
                         }
@@ -1098,7 +1053,7 @@ fn render_progression_tree(
                     let slot_line = Line::from(vec![slot_span]);
 
                     let row_style = if is_cursor && is_focused {
-                        Style::default().bg(Color::DarkGray)
+                        Style::default().bg(theme::UNFOCUSED_COLOR)
                     } else {
                         Style::default()
                     };
@@ -1109,11 +1064,9 @@ fn render_progression_tree(
         .collect();
 
     let border_style = if is_focused {
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD)
+        theme::warning_text().add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(Color::DarkGray)
+        theme::muted_text()
     };
 
     app.builder
@@ -1129,7 +1082,7 @@ fn render_progression_tree(
                 )
                 .border_style(border_style),
         )
-        .highlight_style(Style::default().bg(Color::DarkGray));
+        .highlight_style(Style::default().bg(theme::UNFOCUSED_COLOR));
     // highlight_symbol intentionally omitted — the ">>" cursor marker is baked
     // directly into each ListItem so 2-line DecisionSlot items don't cause
     // visual jumping when navigating.
@@ -1140,7 +1093,7 @@ fn render_progression_tree(
 // ── Decision helpers ──────────────────────────────────────────────────────────
 
 pub fn has_unfulfilled_choices(app: &App) -> bool {
-    let q = app.builder.class_search.to_lowercase();
+    let q = app.builder.class_search.value().to_lowercase();
     let filtered: Vec<&crate::models::Class> = app
         .classes
         .iter()
@@ -1154,23 +1107,21 @@ pub fn has_unfulfilled_choices(app: &App) -> bool {
     if let Some(class) = maybe_class {
         let rows = build_progression_rows(app, &class);
         for r in &rows {
-            if r.level() <= app.builder.level {
-                if let ProgressionRow::DecisionSlot {
+            if r.level() <= app.builder.level
+                && let ProgressionRow::DecisionSlot {
                     status,
                     choice_type,
                     ..
                 } = r
+            {
+                // Skill proficiency slots are always at level 1; always check them.
+                let is_skill = choice_type.starts_with("skill_proficiency:");
+                if (is_skill
+                    || *status == DecisionStatus::Pending
+                    || *status == DecisionStatus::Partial)
+                    && *status != DecisionStatus::Complete
                 {
-                    // Skill proficiency slots are always at level 1; always check them.
-                    let is_skill = choice_type.starts_with("skill_proficiency:");
-                    if is_skill
-                        || *status == DecisionStatus::Pending
-                        || *status == DecisionStatus::Partial
-                    {
-                        if *status != DecisionStatus::Complete {
-                            return true;
-                        }
-                    }
+                    return true;
                 }
             }
         }
@@ -1185,7 +1136,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
     app.builder.progression_blink_tick = app.builder.progression_blink_tick.wrapping_add(1);
 
     let rows_count = {
-        let q = app.builder.class_search.to_lowercase();
+        let q = app.builder.class_search.value().to_lowercase();
         let filtered: Vec<&crate::models::Class> = app
             .classes
             .iter()
@@ -1204,7 +1155,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
 
     // ── Ctrl+K: feature detail modal ──────────────────────────────────────────
     if key.code == KeyCode::Char('k') && key.modifiers.contains(KeyModifiers::CONTROL) {
-        let q = app.builder.class_search.to_lowercase();
+        let q = app.builder.class_search.value().to_lowercase();
         let filtered: Vec<&crate::models::Class> = app
             .classes
             .iter()
@@ -1279,7 +1230,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         // Navigation
         KeyCode::Up => {
             if app.builder.focus_index == 0 {
-                let q = app.builder.class_search.to_lowercase();
+                let q = app.builder.class_search.value().to_lowercase();
                 let filtered_len = app
                     .classes
                     .iter()
@@ -1299,7 +1250,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Down => {
             if app.builder.focus_index == 0 {
-                let q = app.builder.class_search.to_lowercase();
+                let q = app.builder.class_search.value().to_lowercase();
                 let filtered_len = app
                     .classes
                     .iter()
@@ -1400,7 +1351,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 app.status_msg = "Please complete all choices for your current level.".to_string();
                 return;
             }
-            let q = app.builder.class_search.to_lowercase();
+            let q = app.builder.class_search.value().to_lowercase();
             let filtered: Vec<&crate::models::Class> = app
                 .classes
                 .iter()
@@ -1428,56 +1379,56 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter => {
             if app.builder.focus_index == 0 {
                 // Confirm the highlighted class from the *filtered* list
-                let q = app.builder.class_search.to_lowercase();
+                let q = app.builder.class_search.value().to_lowercase();
                 let filtered: Vec<(usize, &crate::models::Class)> = app
                     .classes
                     .iter()
                     .enumerate()
                     .filter(|(_, c)| q.is_empty() || c.name.to_lowercase().contains(&q))
                     .collect();
-                if let Some(filter_idx) = app.builder.list_state.selected() {
-                    if let Some((_, class)) = filtered.get(filter_idx) {
-                        let class_id = class.id;
-                        let caster = class.caster_progression.clone();
+                if let Some(filter_idx) = app.builder.list_state.selected()
+                    && let Some((_, class)) = filtered.get(filter_idx)
+                {
+                    let class_id = class.id;
+                    let caster = class.caster_progression.clone();
 
-                        if app
+                    if app
+                        .class_detail
+                        .as_ref()
+                        .map(|d| d.class.id != class_id)
+                        .unwrap_or(true)
+                    {
+                        load_class_detail_for_filtered(app);
+                    }
+
+                    app.builder.class_id = Some(class_id);
+                    app.builder.spellcasting_type = caster
+                        .filter(|p| !p.is_empty() && p != "none")
+                        .unwrap_or_else(|| "none".to_string());
+
+                    if app.save_draft() {
+                        refresh_progression_manifest(app);
+                    }
+
+                    let unlock = subclass_unlock_level(app);
+                    if app.builder.level >= unlock && app.builder.subclass_id.is_none() {
+                        let has_sc = app
                             .class_detail
                             .as_ref()
-                            .map(|d| d.class.id != class_id)
-                            .unwrap_or(true)
-                        {
-                            load_class_detail_for_filtered(app);
+                            .map(|d| !d.subclasses.is_empty())
+                            .unwrap_or(false);
+                        if has_sc {
+                            app.builder.show_subclass_modal = true;
+                            app.builder.subclass_list_state.select(Some(0));
+                            return;
                         }
-
-                        app.builder.class_id = Some(class_id);
-                        app.builder.spellcasting_type = caster
-                            .filter(|p| !p.is_empty() && p != "none")
-                            .unwrap_or_else(|| "none".to_string());
-
-                        if app.save_draft() {
-                            refresh_progression_manifest(app);
-                        }
-
-                        let unlock = subclass_unlock_level(app);
-                        if app.builder.level >= unlock && app.builder.subclass_id.is_none() {
-                            let has_sc = app
-                                .class_detail
-                                .as_ref()
-                                .map(|d| !d.subclasses.is_empty())
-                                .unwrap_or(false);
-                            if has_sc {
-                                app.builder.show_subclass_modal = true;
-                                app.builder.subclass_list_state.select(Some(0));
-                                return;
-                            }
-                        }
-
-                        app.builder.focus_index = 1;
                     }
+
+                    app.builder.focus_index = 1;
                 }
             } else {
                 // Activate focused slot in progression tree (use filtered class lookup)
-                let q = app.builder.class_search.to_lowercase();
+                let q = app.builder.class_search.value().to_lowercase();
                 let filtered: Vec<&crate::models::Class> = app
                     .classes
                     .iter()
@@ -1561,7 +1512,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
 
         // Search: Backspace removes last char when left pane focused
         KeyCode::Backspace if app.builder.focus_index == 0 => {
-            app.builder.class_search.pop();
+            app.builder.class_search.delete_before();
             // Reset to top of filtered list; do NOT load class detail here —
             // wait for the user to move the cursor or press Enter.
             app.builder.list_state.select(Some(0));
@@ -1571,14 +1522,14 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         // We deliberately do NOT call load_class_detail_for_filtered here —
         // every keystroke would fire a blocking network request causing visible lag.
         // Detail is loaded only when the selection moves (Up/Down) or on Enter.
-        KeyCode::Char(c) if app.builder.focus_index == 0 => {
-            if !key.modifiers.contains(KeyModifiers::CONTROL)
-                && !key.modifiers.contains(KeyModifiers::ALT)
-            {
-                app.builder.class_search.push(c);
-                app.builder.list_state.select(Some(0));
-                // No network call here — intentional.
-            }
+        KeyCode::Char(c)
+            if app.builder.focus_index == 0
+                && !key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT) =>
+        {
+            app.builder.class_search.insert(c);
+            app.builder.list_state.select(Some(0));
+            // No network call here — intentional.
         }
 
         _ => {}
@@ -1598,7 +1549,7 @@ fn load_class_detail_for_filtered(app: &mut App) {
 /// Public version of the above — called from other steps when navigating
 /// back to the Class step so the correct class detail is loaded immediately.
 pub fn load_class_detail_for_current(app: &mut App) {
-    let q = app.builder.class_search.to_lowercase();
+    let q = app.builder.class_search.value().to_lowercase();
     // Collect target data first to avoid holding a shared borrow on app.classes
     // while we mutably borrow the rest of app below.
     let target: Option<(i32, String, String)> = {

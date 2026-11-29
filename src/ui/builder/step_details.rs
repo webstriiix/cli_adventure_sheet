@@ -1,3 +1,5 @@
+use crate::theme;
+use crate::widgets::text_input::TextInputState;
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -70,9 +72,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     let title = Paragraph::new(" Character Builder: Step 7 — Character Details ")
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
@@ -95,7 +95,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     } else {
         "Tab/↑↓ navigate fields  Type to enter  Enter next/submit  Esc back"
     };
-    let footer = Paragraph::new(help).style(Style::default().fg(Color::DarkGray));
+    let footer = Paragraph::new(help).style(theme::muted_text());
     frame.render_widget(footer, outer[2]);
 }
 
@@ -122,14 +122,12 @@ fn render_basic_fields(app: &App, frame: &mut Frame, area: ratatui::layout::Rect
     for (i, (label, val, idx)) in fields.iter().enumerate() {
         let focused = app.builder.focus_index == *idx;
         let border_style = if focused {
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            theme::section_title()
         } else {
-            Style::default().fg(Color::DarkGray)
+            theme::muted_text()
         };
         let display = if focused {
-            format!("{}█", val)
+            val.display_with_cursor()
         } else if val.is_empty() {
             if *idx == F_NAME {
                 "⚠ Required".to_string()
@@ -137,7 +135,7 @@ fn render_basic_fields(app: &App, frame: &mut Frame, area: ratatui::layout::Rect
                 "—".to_string()
             }
         } else {
-            (*val).clone()
+            val.value().to_owned()
         };
         let p = Paragraph::new(display)
             .block(
@@ -147,9 +145,9 @@ fn render_basic_fields(app: &App, frame: &mut Frame, area: ratatui::layout::Rect
                     .border_style(border_style),
             )
             .style(if focused {
-                Style::default().fg(Color::White)
+                theme::normal_text()
             } else {
-                Style::default().fg(Color::Gray)
+                theme::input_inactive()
             });
         if i < rows.len() - 1 {
             frame.render_widget(p, rows[i]);
@@ -160,9 +158,9 @@ fn render_basic_fields(app: &App, frame: &mut Frame, area: ratatui::layout::Rect
 fn render_alignment_picker(app: &mut App, frame: &mut Frame, area: ratatui::layout::Rect) {
     let focused = app.builder.focus_index == F_ALIGNMENT;
     let border_color = if focused {
-        Color::Cyan
+        theme::FOCUS_COLOR
     } else {
-        Color::DarkGray
+        theme::UNFOCUSED_COLOR
     };
 
     // Parse current alignment to find selected index
@@ -182,8 +180,8 @@ fn render_alignment_picker(app: &mut App, frame: &mut Frame, area: ratatui::layo
         .iter()
         .map(|(name, desc)| {
             ListItem::new(vec![
-                Line::from(Span::styled(*name, Style::default().fg(Color::White))),
-                Line::from(Span::styled(*desc, Style::default().fg(Color::DarkGray))),
+                Line::from(Span::styled(*name, theme::normal_text())),
+                Line::from(Span::styled(*desc, theme::muted_text())),
             ])
         })
         .collect();
@@ -196,9 +194,7 @@ fn render_alignment_picker(app: &mut App, frame: &mut Frame, area: ratatui::layo
                 .border_style(Style::default().fg(border_color)),
         )
         .highlight_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         )
         .highlight_symbol(if focused { "> " } else { "  " });
 
@@ -233,27 +229,25 @@ fn render_personality_fields(app: &App, frame: &mut Frame, area: ratatui::layout
     for (i, (label, val, idx, hint)) in fields.iter().enumerate() {
         let focused = app.builder.focus_index == *idx;
         let border_style = if focused {
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            theme::section_title()
         } else {
-            Style::default().fg(Color::DarkGray)
+            theme::muted_text()
         };
 
         let display = if focused {
-            format!("{}█", val)
+            val.display_with_cursor()
         } else if val.is_empty() {
             format!("(e.g. {})", hint)
         } else {
-            (*val).clone()
+            val.value().to_owned()
         };
 
         let text_style = if val.is_empty() && !focused {
-            Style::default().fg(Color::DarkGray)
+            theme::muted_text()
         } else if focused {
-            Style::default().fg(Color::White)
+            theme::normal_text()
         } else {
-            Style::default().fg(Color::Gray)
+            theme::input_inactive()
         };
 
         let p = Paragraph::new(display)
@@ -399,10 +393,25 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Backspace => {
-            get_focused_field(app).pop();
+            get_focused_field(app).delete_before();
+        }
+        KeyCode::Delete => {
+            get_focused_field(app).delete_at();
+        }
+        KeyCode::Left => {
+            get_focused_field(app).move_left();
+        }
+        KeyCode::Right => {
+            get_focused_field(app).move_right();
+        }
+        KeyCode::Home => {
+            get_focused_field(app).move_home();
+        }
+        KeyCode::End => {
+            get_focused_field(app).move_end();
         }
         KeyCode::Char(c) => {
-            get_focused_field(app).push(c);
+            get_focused_field(app).insert(c);
         }
         KeyCode::Enter => {
             if app.builder.focus_index < FIELD_COUNT - 1 {
@@ -417,7 +426,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
 }
 
 fn advance_to_summary(app: &mut App) {
-    if app.builder.name.trim().is_empty() {
+    if app.builder.name.value().trim().is_empty() {
         app.status_msg = "Character Name is required!".to_string();
         app.builder.focus_index = F_NAME;
         return;
@@ -427,14 +436,13 @@ fn advance_to_summary(app: &mut App) {
     app.status_msg.clear();
 }
 
-fn get_focused_field(app: &mut App) -> &mut String {
+fn get_focused_field(app: &mut App) -> &mut TextInputState {
     match app.builder.focus_index {
         F_NAME => &mut app.builder.name,
         F_AGE => &mut app.builder.age,
         F_HEIGHT => &mut app.builder.height,
         F_WEIGHT => &mut app.builder.weight,
         F_APPEARANCE => &mut app.builder.appearance,
-        F_ALIGNMENT => &mut app.builder.alignment,
         F_TRAIT => &mut app.builder.trait_text,
         F_IDEAL => &mut app.builder.ideal,
         F_BOND => &mut app.builder.bond,

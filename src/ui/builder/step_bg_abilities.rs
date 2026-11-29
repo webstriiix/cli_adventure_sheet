@@ -1,3 +1,4 @@
+use crate::theme;
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -41,9 +42,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     );
     let title = Paragraph::new(title_text)
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
@@ -51,9 +50,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     let mut lines = vec![
         Line::from(Span::styled(
             "  Select Ability Bonus",
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )),
         Line::from(""),
     ];
@@ -62,11 +59,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         for (i, opt) in c.options.iter().enumerate() {
             let weight = c.weights[i];
             let style = if i == app.builder.bg_ability_focus {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
+                theme::warning_text().add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::White)
+                theme::normal_text()
             };
 
             lines.push(Line::from(Span::styled(
@@ -88,7 +83,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         "  Press Enter to confirm",
-        Style::default().fg(Color::Green),
+        theme::success_text(),
     )));
 
     let body_p = Paragraph::new(lines)
@@ -101,7 +96,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     frame.render_widget(body_p, outer[1]);
 
     let help = Paragraph::new("Tab cycle options   Enter confirm   Esc back")
-        .style(Style::default().fg(Color::DarkGray));
+        .style(theme::muted_text());
     frame.render_widget(help, outer[2]);
 }
 

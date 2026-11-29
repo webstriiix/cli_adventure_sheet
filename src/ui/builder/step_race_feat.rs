@@ -1,3 +1,4 @@
+use crate::theme;
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
 use crate::models::compendium::source_id_label;
@@ -22,9 +23,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     let title = Paragraph::new(" Character Builder: Human – Versatile (Origin Feat) ")
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
@@ -40,14 +39,14 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     ])
     .split(body[0]);
 
-    let search_label = Paragraph::new("  Search:").style(Style::default().fg(Color::DarkGray));
+    let search_label = Paragraph::new("  Search:").style(theme::muted_text());
     frame.render_widget(search_label, search_chunks[0]);
 
-    let search_input = Paragraph::new(format!("  {}▌", app.builder.feat_picker_search))
-        .style(Style::default().fg(Color::Yellow));
+    let search_input = Paragraph::new(app.builder.feat_picker_search.display_with_cursor_prefixed())
+        .style(theme::warning_text());
     frame.render_widget(search_input, search_chunks[1]);
 
-    let search = app.builder.feat_picker_search.to_lowercase();
+    let search = app.builder.feat_picker_search.value().to_lowercase();
     // Origin feats: no prerequisites
     let filtered: Vec<_> = app
         .all_feats
@@ -66,7 +65,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                 Span::raw(" "),
                 Span::styled(
                     format!("[{}]", source_id_label(f.source_id)),
-                    Style::default().fg(Color::DarkGray),
+                    theme::muted_text(),
                 ),
             ]))
         })
@@ -80,9 +79,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                 .title(" Choose Origin Feat (no prerequisites) "),
         )
         .highlight_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         )
         .highlight_symbol(" > ");
 
@@ -95,14 +92,12 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             Line::from(vec![
                 Span::styled(
                     feat.name.clone(),
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
+                    theme::warning_text().add_modifier(Modifier::BOLD),
                 ),
                 Span::raw(" "),
                 Span::styled(
                     format!("[{}]", source_id_label(feat.source_id)),
-                    Style::default().fg(Color::DarkGray),
+                    theme::muted_text(),
                 ),
             ]),
             Line::from(""),
@@ -110,7 +105,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         if feat.prerequisite.is_some() {
             lines.push(Line::from(Span::styled(
                 "* Has prerequisites",
-                Style::default().fg(Color::Red),
+                theme::error_text(),
             )));
             lines.push(Line::from(""));
         }
@@ -122,7 +117,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     } else {
         vec![Line::from(Span::styled(
             "No feats found",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         ))]
     };
 
@@ -147,12 +142,12 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     } else {
         "↑↓ select  Enter confirm  Tab skip (no Versatile feat)  Esc back".to_string()
     };
-    let help = Paragraph::new(chosen_text).style(Style::default().fg(Color::DarkGray));
+    let help = Paragraph::new(chosen_text).style(theme::muted_text());
     frame.render_widget(help, outer[2]);
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
-    let search = app.builder.feat_picker_search.to_lowercase();
+    let search = app.builder.feat_picker_search.value().to_lowercase();
     let count = app
         .all_feats
         .iter()
@@ -180,11 +175,11 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char(c) => {
-            app.builder.feat_picker_search.push(c);
+            app.builder.feat_picker_search.insert(c);
             app.builder.feat_picker_index = 0;
         }
         KeyCode::Backspace => {
-            app.builder.feat_picker_search.pop();
+            app.builder.feat_picker_search.delete_before();
             app.builder.feat_picker_index = 0;
         }
         KeyCode::Tab => {
@@ -198,7 +193,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter => {
             // Confirm selection - filter same as render
             let feat_id = {
-                let s = app.builder.feat_picker_search.to_lowercase();
+                let s = app.builder.feat_picker_search.value().to_lowercase();
                 app.all_feats
                     .iter()
                     .filter(|f| {

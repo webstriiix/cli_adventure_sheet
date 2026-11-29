@@ -4,25 +4,58 @@
 //! layout math and border styling in every step, which made the steps drift
 //! apart visually. These helpers centralise the parts that are genuinely
 //! identical so each step only supplies its own content and focus flag.
+//!
+//! All colours are delegated to `crate::theme` — do not use `Color::*` or
+//! `Style::default().fg(…)` inline in this file.
 
+use crate::theme;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
 };
 
-/// The active-focus border style shared by every builder panel.
+// ── Re-export accent colours so callers don't need to import both modules ──────
+
+pub use crate::theme::{LEFT_ACCENT, RIGHT_ACCENT};
+
+// ── Border helpers ────────────────────────────────────────────────────────────
+
+/// Border style for a pane that toggles between focus and unfocused state.
+/// Delegates to `theme::pane_border`.
+///
+/// Kept for backwards compatibility — new code should call
+/// `theme::pane_border` directly.
+#[allow(dead_code)]
 pub fn focus_border(is_focused: bool) -> Style {
-    if is_focused {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    }
+    theme::pane_border(is_focused)
 }
+
+/// Border style using a caller-supplied accent colour when focused.
+/// Kept for backwards compatibility — prefer `theme::pane_border_accent`.
+pub fn pane_border(is_focused: bool, accent: ratatui::style::Color) -> Style {
+    theme::pane_border_accent(is_focused, accent)
+}
+
+// ── List highlight ────────────────────────────────────────────────────────────
+
+/// Highlight style for the selected row inside a picker list.
+pub fn list_highlight_style() -> Style {
+    theme::list_highlight()
+}
+
+/// Highlight style using a caller-supplied accent background.
+/// Kept for backwards compatibility.
+pub fn list_highlight_style_accent(accent: ratatui::style::Color) -> Style {
+    Style::default()
+        .bg(accent)
+        .fg(theme::SELECTED_ROW_FG)
+        .add_modifier(Modifier::BOLD)
+}
+
+// ── Standard two-column builder layout ───────────────────────────────────────
 
 /// The three regions produced by [`split_builder_layout`].
 #[derive(Debug, Clone, Copy)]
@@ -59,8 +92,13 @@ pub fn split_builder_layout(area: Rect, left_pct: u16) -> BuilderSplitLayout {
     }
 }
 
+// ── Search bar ────────────────────────────────────────────────────────────────
+
 /// Render the standard search input with a focus border, block cursor and
 /// placeholder text.
+///
+/// `query` is `&str` — callers with a `TextInputState` should pass
+/// `state.value()`.
 pub fn render_builder_search_bar(
     frame: &mut Frame,
     area: Rect,
@@ -82,16 +120,18 @@ pub fn render_builder_search_bar(
             Block::default()
                 .borders(Borders::ALL)
                 .title(format!(" {title} "))
-                .border_style(focus_border(is_focused)),
+                .border_style(theme::pane_border(is_focused)),
         )
         .style(if is_focused {
-            Style::default().fg(Color::White)
+            theme::input_active()
         } else {
-            Style::default().fg(Color::DarkGray)
+            theme::muted_text()
         });
 
     frame.render_widget(p, area);
 }
+
+// ── Detail / list containers ──────────────────────────────────────────────────
 
 /// Build the framed block used by the right-hand detail pane.
 ///
@@ -106,16 +146,13 @@ pub fn render_detail_container<'a>(
         Style::default().add_modifier(Modifier::BOLD),
     )];
     if let Some(src) = source_badge {
-        title_spans.push(Span::styled(
-            format!("[{src}] "),
-            Style::default().fg(Color::DarkGray),
-        ));
+        title_spans.push(Span::styled(format!("[{src}] "), theme::muted_text()));
     }
 
     Block::default()
         .borders(Borders::ALL)
         .title(Line::from(title_spans))
-        .border_style(focus_border(is_focused))
+        .border_style(theme::pane_border(is_focused))
 }
 
 /// Build the framed block used by the left-hand picker list.
@@ -123,13 +160,5 @@ pub fn render_list_container<'a>(title: &'a str, is_focused: bool) -> Block<'a> 
     Block::default()
         .borders(Borders::ALL)
         .title(format!(" {title} "))
-        .border_style(focus_border(is_focused))
-}
-
-/// The highlight style applied to the currently selected list row.
-pub fn list_highlight_style() -> Style {
-    Style::default()
-        .bg(Color::Cyan)
-        .fg(Color::Black)
-        .add_modifier(Modifier::BOLD)
+        .border_style(theme::pane_border(is_focused))
 }

@@ -1,3 +1,4 @@
+use crate::theme;
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -43,9 +44,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     let title = Paragraph::new(" Character Builder: Human – Skillful ")
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
@@ -81,14 +80,14 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             let is_replacement = already.contains(&lower) || feat_skills.contains(&lower);
 
             let (marker, color, suffix) = if lower == picked {
-                ("✓ ", Color::Green, "")
+                ("✓ ", theme::SUCCESS_COLOR, "")
             } else if is_replacement {
                 // Class or Feat already has this skill → offer a replacement
-                ("⚠ ", Color::Yellow, " (Already known — pick a replacement)")
+                ("⚠ ", theme::WARNING_COLOR, " (Already known — pick a replacement)")
             } else if already.contains(&lower) {
-                ("• ", Color::DarkGray, "")
+                ("• ", theme::UNFOCUSED_COLOR, "")
             } else {
-                ("  ", Color::White, "")
+                ("  ", theme::NORMAL_TEXT_COLOR, "")
             };
             ListItem::new(format!("{}{}{}", marker, skill, suffix))
                 .style(Style::default().fg(color))
@@ -103,9 +102,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                 .title(" Skillful – Bonus Skill Proficiency "),
         )
         .highlight_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         )
         .highlight_symbol(" > ");
 
@@ -120,16 +117,14 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     let desc_lines = vec![
         Line::from(Span::styled(
             "Skillful",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from("You gain proficiency in one skill of your choice."),
         Line::from(""),
         Line::from(Span::styled(
             "This is a trait of the Human species (XPHB).",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         )),
         Line::from(""),
         if !picked.is_empty() {
@@ -139,13 +134,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                     app.builder.race_skill_choice.as_deref().unwrap_or("")
                 ),
                 Style::default()
-                    .fg(Color::Green)
+                    .fg(theme::SUCCESS_COLOR)
                     .add_modifier(Modifier::BOLD),
             ))
         } else {
             Line::from(Span::styled(
                 "No skill chosen yet.",
-                Style::default().fg(Color::DarkGray),
+                theme::muted_text(),
             ))
         },
     ];
@@ -157,7 +152,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     frame.render_widget(detail, body[1]);
 
     let help = Paragraph::new("↑↓ select   Enter confirm   Tab skip   Esc back to race")
-        .style(Style::default().fg(Color::DarkGray));
+        .style(theme::muted_text());
     frame.render_widget(help, outer[2]);
 }
 

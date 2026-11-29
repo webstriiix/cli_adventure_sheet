@@ -1,10 +1,11 @@
 use crate::app::App;
 use crate::models::app_state::{AbilityMethod, CharacterCreationStep};
+use crate::theme;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Cell, Paragraph, Row, Table},
 };
@@ -71,23 +72,18 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 label.to_string()
             },
             if is_active {
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                theme::section_title()
             } else {
-                Style::default().fg(Color::DarkGray)
+                theme::muted_text()
             },
         ));
     }
-    method_spans.push(Span::styled(
-        "  (Tab to switch)",
-        Style::default().fg(Color::DarkGray),
-    ));
+    method_spans.push(Span::styled("  (Tab to switch)", theme::muted_text()));
     let method_p = Paragraph::new(Line::from(method_spans)).block(
         Block::default()
             .borders(Borders::ALL)
             .title(" Ability Score Method ")
-            .border_style(Style::default().fg(Color::DarkGray)),
+            .border_style(theme::muted_text()),
     );
     frame.render_widget(method_p, body[0]);
 
@@ -119,26 +115,10 @@ fn render_ability_table(app: &mut App, frame: &mut Frame, area: Rect) {
     };
 
     let header = Row::new(vec![
-        Cell::from("Ability").style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Cell::from("Score").style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Cell::from("Mod").style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Cell::from("Cost").style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Cell::from("Ability").style(theme::section_title()),
+        Cell::from("Score").style(theme::section_title()),
+        Cell::from("Mod").style(theme::section_title()),
+        Cell::from("Cost").style(theme::section_title()),
     ]);
 
     let rows: Vec<Row> = ABILITIES
@@ -160,11 +140,11 @@ fn render_ability_table(app: &mut App, frame: &mut Frame, area: Rect) {
 
             let style = if is_selected {
                 Style::default()
-                    .bg(Color::DarkGray)
-                    .fg(Color::Yellow)
+                    .bg(theme::UNFOCUSED_COLOR)
+                    .fg(theme::WARNING_COLOR)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::Gray)
+                theme::input_inactive()
             };
 
             Row::new(vec![
@@ -191,7 +171,7 @@ fn render_ability_table(app: &mut App, frame: &mut Frame, area: Rect) {
         Block::default()
             .borders(Borders::ALL)
             .title(format!(" Ability Scores — {} ", method_hint))
-            .border_style(Style::default().fg(Color::DarkGray)),
+            .border_style(theme::muted_text()),
     );
     frame.render_widget(table, area);
 }
@@ -201,9 +181,7 @@ fn render_summary(app: &App, frame: &mut Frame, area: Rect) {
     let mut lines = vec![
         Line::from(Span::styled(
             "Score Summary",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
     ];
@@ -215,17 +193,14 @@ fn render_summary(app: &App, frame: &mut Frame, area: Rect) {
             app.builder.ability_scores[i]
         };
         lines.push(Line::from(vec![
-            Span::styled(format!("{:>3}: ", ab), Style::default().fg(Color::DarkGray)),
+            Span::styled(format!("{:>3}: ", ab), theme::muted_text()),
             Span::styled(
                 format!("{:>2} ", score),
                 Style::default()
-                    .fg(Color::White)
+                    .fg(theme::NORMAL_TEXT_COLOR)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(
-                format!("({})", mod_str(score)),
-                Style::default().fg(Color::Cyan),
-            ),
+            Span::styled(format!("({})", mod_str(score)), theme::section_title()),
         ]));
     }
 
@@ -233,14 +208,14 @@ fn render_summary(app: &App, frame: &mut Frame, area: Rect) {
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         "Press Enter to continue",
-        Style::default().fg(Color::DarkGray),
+        theme::muted_text(),
     )));
 
     let p = Paragraph::new(lines).block(
         Block::default()
             .borders(Borders::ALL)
             .title(" Preview ")
-            .border_style(Style::default().fg(Color::DarkGray)),
+            .border_style(theme::muted_text()),
     );
     frame.render_widget(p, area);
 }
