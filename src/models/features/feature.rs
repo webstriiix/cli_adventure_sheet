@@ -31,8 +31,8 @@ pub enum Feature {
     /// from a specific school with level restrictions.
     Spells {
         choose: u8,
-        school: Option<String>,      // Optional spell school filter (e.g., "evocation")
-        max_level: Option<u8>,       // Optional maximum spell level
-        class: Option<String>,       // Optional class filter (e.g., "wizard")
+        school: Option<String>, // Optional spell school filter (e.g., "evocation")
+        max_level: Option<u8>,  // Optional maximum spell level
+        class: Option<String>,  // Optional class filter (e.g., "wizard")
     },
 }

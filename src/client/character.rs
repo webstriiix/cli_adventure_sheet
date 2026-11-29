@@ -192,12 +192,11 @@ impl ApiClient {
                     .auth_get(&format!("/characters/{character_id}/spell-slots/{level}"))
                     .send()
                     .await?;
-                if r.status().is_success() {
-                    if let Ok(slot) = self.handle_response::<CharacterSpellSlot>(r).await {
-                        if slot.expended > 0 {
-                            slots.push(slot);
-                        }
-                    }
+                if r.status().is_success()
+                    && let Ok(slot) = self.handle_response::<CharacterSpellSlot>(r).await
+                    && slot.expended > 0
+                {
+                    slots.push(slot);
                 }
             }
             return Ok(slots);

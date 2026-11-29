@@ -10,10 +10,10 @@ use crate::app::App;
 
 const CURRENCY_NAMES: [&str; 5] = ["PP", "GP", "EP", "SP", "CP"];
 const CURRENCY_COLORS: [Color; 5] = [
-    Color::LightBlue,  // PP - platinum
-    Color::Yellow,     // GP - gold
-    Color::Gray,       // EP - electrum
-    Color::White,      // SP - silver
+    Color::LightBlue,         // PP - platinum
+    Color::Yellow,            // GP - gold
+    Color::Gray,              // EP - electrum
+    Color::White,             // SP - silver
     Color::Rgb(205, 127, 50), // CP - copper
 ];
 
@@ -71,11 +71,26 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     if !app.sidebar_focused {
         let hint = Line::from(vec![
             Span::raw("  "),
-            Span::styled("c", Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "c",
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(" cycle  ", Style::default().fg(Color::DarkGray)),
-            Span::styled("[/]", Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "[/]",
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(" +/-1  ", Style::default().fg(Color::DarkGray)),
-            Span::styled("{/}", Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "{/}",
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(" +/-10", Style::default().fg(Color::DarkGray)),
         ]);
         frame.render_widget(Paragraph::new(hint), chunks[1]);

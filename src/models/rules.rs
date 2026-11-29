@@ -2,6 +2,7 @@ use crate::models::character::Character;
 
 pub const ABILITY_NAMES: [&str; 6] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
 
+#[allow(dead_code)] // kept as the canonical XPHB standard array reference
 pub const STANDARD_ARRAY: [i32; 6] = [15, 14, 13, 12, 10, 8];
 
 // D&D 5e XP thresholds for levels 1-20

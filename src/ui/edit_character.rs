@@ -585,15 +585,9 @@ fn render_level_up_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
 
                 lines.push(Line::from(vec![
                     Span::raw("  +1 to: "),
-                    Span::styled(
-                        format!("{:<3}", ABILITY_NAMES[app.asi_ability_a]),
-                        style_a,
-                    ),
+                    Span::styled(format!("{:<3}", ABILITY_NAMES[app.asi_ability_a]), style_a),
                     Span::raw("   +1 to: "),
-                    Span::styled(
-                        format!("{:<3}", ABILITY_NAMES[app.asi_ability_b]),
-                        style_b,
-                    ),
+                    Span::styled(format!("{:<3}", ABILITY_NAMES[app.asi_ability_b]), style_b),
                 ]));
                 lines.push(Line::from("  (Use Tab/Shift+Tab and ↑↓ to change)"));
                 lines.push(Line::from(""));

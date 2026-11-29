@@ -79,6 +79,7 @@ pub struct SubclassWithFeatures {
 impl SubclassFeature {
     /// Convert to `ClassFeature`, combining `header` and `entries` so that
     /// description_text() works correctly in the Ctrl+K detail modal.
+    #[allow(dead_code)] // kept for future sheet integration
     pub fn to_class_feature(&self) -> ClassFeature {
         ClassFeature {
             id: self.id,
@@ -212,8 +213,17 @@ pub struct Background {
     /// True if this background grants a fixed bonus feat at character creation (all XPHB backgrounds).
     #[serde(default)]
     pub grants_bonus_feat: bool,
+    /// Optional explicit feat ID granted by this background (e.g. Sage -> Magic Initiate Wizard).
+    #[serde(default)]
+    pub granted_feat_id: Option<i32>,
     #[serde(default)]
     pub ability_bonuses: Option<Vec<JsonValue>>,
+    /// URL for the background image (e.g. "backgrounds/XPHB/Sage.webp")
+    #[serde(default)]
+    pub image_url: Option<String>,
+    /// Narrative fluff text for the hero lore card
+    #[serde(default)]
+    pub fluff_text: Option<String>,
 }
 
 // ── Spell ──
@@ -324,7 +334,8 @@ const _KNOWN_SKILLS: &[&str] = &[
 impl Class {
     /// Parses `skill_choices` (5e-tools JSON) into a human-readable summary.
     /// Supports both 2014 (PHB) and 2024 (XPHB) schema variations.
-    /// Example output: "Choose 2 from: Arcana, History, …"
+    /// Example output: "Choose 2 from: Arcana, History, ..."
+    #[allow(dead_code)] // kept for future tooling
     pub fn skill_choices_summary(&self) -> String {
         let arr = match self.skill_choices.as_array() {
             Some(a) if !a.is_empty() => a,
@@ -395,6 +406,7 @@ impl Class {
     }
 
     /// Formats `starting_equipment` JSON into a compact summary line.
+    #[allow(dead_code)] // kept for future tooling
     pub fn starting_equipment_summary(&self) -> String {
         let val = &self.starting_equipment;
 
@@ -441,12 +453,14 @@ impl Class {
 
 impl ClassFeature {
     /// Returns `true` if `current_level` meets or exceeds this feature's required level.
+    #[allow(dead_code)] // kept for future sheet feature rendering
     pub fn is_unlocked(&self, current_level: i32) -> bool {
         current_level >= self.level
     }
 
     /// Render all entries into a flat plain-text description suitable for the
     /// Ctrl+K detail modal.
+    #[allow(dead_code)] // kept for future sheet feature rendering
     pub fn description_text(&self) -> String {
         match &self.entries {
             Some(arr) => json_array_to_text(arr),
@@ -456,6 +470,7 @@ impl ClassFeature {
 
     /// How many interactive choice slots this feature exposes at character creation.
     /// Returns 0 for static features that need no player input.
+    #[allow(dead_code)] // kept for future sheet feature rendering
     pub fn slot_count(&self) -> usize {
         match self.interpret() {
             crate::models::features::Feature::WeaponMastery { choose } => choose as usize,
@@ -470,6 +485,7 @@ impl ClassFeature {
 
     /// A short label for what kind of thing gets picked in each slot.
     /// Used as the modal title prefix.
+    #[allow(dead_code)] // kept for future sheet feature rendering
     pub fn choice_kind(&self) -> &'static str {
         match self.interpret() {
             crate::models::features::Feature::WeaponMastery { .. } => "Weapon Mastery",
@@ -494,20 +510,20 @@ impl Feat {
                         return lvl as i32;
                     }
                     // Check the nested schema {"level": {"level": 19}}
-                    if let Some(obj) = req.get("level").and_then(|v| v.as_object()) {
-                        if let Some(lvl) = obj.get("level").and_then(|v| v.as_i64()) {
-                            return lvl as i32;
-                        }
+                    if let Some(obj) = req.get("level").and_then(|v| v.as_object())
+                        && let Some(lvl) = obj.get("level").and_then(|v| v.as_i64())
+                    {
+                        return lvl as i32;
                     }
                 }
             } else if let Some(obj) = reqs.as_object() {
                 if let Some(lvl) = obj.get("level").and_then(|v| v.as_i64()) {
                     return lvl as i32;
                 }
-                if let Some(inner) = obj.get("level").and_then(|v| v.as_object()) {
-                    if let Some(lvl) = inner.get("level").and_then(|v| v.as_i64()) {
-                        return lvl as i32;
-                    }
+                if let Some(inner) = obj.get("level").and_then(|v| v.as_object())
+                    && let Some(lvl) = inner.get("level").and_then(|v| v.as_i64())
+                {
+                    return lvl as i32;
                 }
             }
         }
@@ -515,10 +531,10 @@ impl Feat {
     }
 
     pub fn source_slug_str(&self) -> &str {
-        if let Some(ref slug) = self.source_slug {
-            if !slug.is_empty() {
-                return slug.as_str();
-            }
+        if let Some(ref slug) = self.source_slug
+            && !slug.is_empty()
+        {
+            return slug.as_str();
         }
         source_id_label(self.source_id)
     }

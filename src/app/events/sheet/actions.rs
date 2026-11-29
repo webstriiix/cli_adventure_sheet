@@ -3,7 +3,6 @@ use crate::models::app_state::ActionsSubTab;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Compute the list length for the current actions sub-tab (cached).
-
 fn actions_list_len(app: &mut App) -> usize {
     // Derive actions first, then use the cached reference
     if app.cached_actions.is_none() {

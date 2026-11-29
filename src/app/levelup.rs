@@ -33,7 +33,11 @@ impl App {
 
         // Whether the character already has a subclass — use char_classes (authoritative)
         // rather than char_subclass_name which can be stale from the local cache.
-        let has_subclass = self.char_classes.first().and_then(|cc| cc.subclass_id).is_some();
+        let has_subclass = self
+            .char_classes
+            .first()
+            .and_then(|cc| cc.subclass_id)
+            .is_some();
 
         // Check each level between old+1 and new_level (inclusive)
         for lvl in (old_level + 1)..=(new_level) {
@@ -63,15 +67,22 @@ impl App {
 
         let prompt = self.level_up_queue.remove(0);
         match prompt {
-            LevelUpPrompt::SubclassChoice { class_id, class_name } => {
+            LevelUpPrompt::SubclassChoice {
+                class_id,
+                class_name,
+            } => {
                 self.status_msg = format!("Level up! Choose a subclass for {}.", class_name);
                 // Fetch class detail if not cached for this class
-                let needs_fetch = self.class_detail.as_ref()
+                let needs_fetch = self
+                    .class_detail
+                    .as_ref()
                     .map(|d| d.class.id != class_id)
                     .unwrap_or(true);
 
                 if needs_fetch {
-                    let source_slug = self.classes.iter()
+                    let source_slug = self
+                        .classes
+                        .iter()
                         .find(|c| c.id == class_id)
                         .map(|c| c.source_slug.clone())
                         .unwrap_or_default();

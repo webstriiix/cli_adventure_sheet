@@ -14,13 +14,13 @@
 use ratatui::widgets::{ListState, TableState};
 use uuid::Uuid;
 
+use crate::app::{AsiMode, FeaturesSubTab, LevelUpPrompt};
 use crate::models::{
     app_state::{
         ActionsSubTab, AuthMode, EditSection, MulticlassSection, PickerMode, Screen, SheetTab,
     },
     compendium::ClassDetailResponse,
 };
-use crate::app::{AsiMode, FeaturesSubTab, LevelUpPrompt};
 
 // ── UiState ───────────────────────────────────────────────────────────────────
 

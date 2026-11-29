@@ -9,7 +9,9 @@ use ratatui::{
 };
 
 // ── Spell level tab labels ─────────────────────────────────────────────────
-const LEVEL_TABS: &[&str] = &["All", "- 0 -", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"];
+const LEVEL_TABS: &[&str] = &[
+    "All", "- 0 -", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th",
+];
 
 // ── Main render entry ──────────────────────────────────────────────────────
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
@@ -28,18 +30,22 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let tabs_height = 1u16;
     let header_total = stats_height + slots_height + tabs_height;
 
-    let chunks = Layout::vertical([
-        Constraint::Length(header_total),
-        Constraint::Min(0),
-    ])
-    .split(area);
+    let chunks =
+        Layout::vertical([Constraint::Length(header_total), Constraint::Min(0)]).split(area);
 
     render_header(app, frame, chunks[0], &caster_prog, level, is_caster);
     render_spell_list(app, frame, chunks[1]);
 }
 
 // ── Header: stats + slots + tabs ───────────────────────────────────────────
-fn render_header(app: &App, frame: &mut Frame, area: Rect, caster_prog: &str, level: i32, is_caster: bool) {
+fn render_header(
+    app: &App,
+    frame: &mut Frame,
+    area: Rect,
+    caster_prog: &str,
+    level: i32,
+    is_caster: bool,
+) {
     let stats_height = 4u16;
     let slots_height = if is_caster { 2u16 } else { 0 };
     let tabs_height = 1u16;
@@ -71,11 +77,16 @@ fn render_stats(app: &App, frame: &mut Frame, area: Rect) {
 
     let border_style = Style::default().fg(Color::DarkGray);
     let label_style = Style::default().fg(Color::DarkGray);
-    let value_style = Style::default().fg(Color::White).add_modifier(Modifier::BOLD);
+    let value_style = Style::default()
+        .fg(Color::White)
+        .add_modifier(Modifier::BOLD);
 
     // Build box data: (title, value_string) for each stat
     // Combine multi-class values with " / "
-    let mod_values: Vec<String> = classes.iter().map(|(_, m, _, _)| crate::models::rules::format_modifier(*m)).collect();
+    let mod_values: Vec<String> = classes
+        .iter()
+        .map(|(_, m, _, _)| crate::models::rules::format_modifier(*m))
+        .collect();
     let atk_values: Vec<String> = classes.iter().map(|(_, _, a, _)| a.to_string()).collect();
     let dc_values: Vec<String> = classes.iter().map(|(_, _, _, d)| d.to_string()).collect();
 
@@ -142,9 +153,12 @@ fn render_slots(app: &App, frame: &mut Frame, area: Rect, _caster_prog: &str, _l
     let used_style = Style::default().fg(Color::Red).add_modifier(Modifier::BOLD);
     let avail_style = Style::default().fg(Color::Cyan);
 
-    let mut spans: Vec<Span> = vec![
-        Span::styled("  Spell Slots  ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-    ];
+    let mut spans: Vec<Span> = vec![Span::styled(
+        "  Spell Slots  ",
+        Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD),
+    )];
 
     for slot_idx in 0..9 {
         let max = app.spell_slots_max_for_slot(slot_idx);
@@ -164,11 +178,7 @@ fn render_slots(app: &App, frame: &mut Frame, area: Rect, _caster_prog: &str, _l
         spans.push(Span::raw("  "));
     }
 
-    let rows = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .split(area);
+    let rows = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(area);
 
     frame.render_widget(Paragraph::new(Line::from(spans)), rows[0]);
     // rows[1] is spacer
@@ -179,9 +189,17 @@ fn render_level_tabs(app: &App, frame: &mut Frame, area: Rect) {
     let mut spans: Vec<Span> = vec![Span::raw("  ")];
 
     // Only show tabs up to the max level the character has spells for
-    let max_spell_level = app.char_spells.iter().filter_map(|cs| {
-        app.all_spells.iter().find(|s| s.id == cs.spell_id).map(|s| s.level)
-    }).max().unwrap_or(0);
+    let max_spell_level = app
+        .char_spells
+        .iter()
+        .filter_map(|cs| {
+            app.all_spells
+                .iter()
+                .find(|s| s.id == cs.spell_id)
+                .map(|s| s.level)
+        })
+        .max()
+        .unwrap_or(0);
 
     let max_tab = std::cmp::min((max_spell_level + 1) as usize + 1, LEVEL_TABS.len());
     let max_tab = std::cmp::max(max_tab, 2); // Always show at least "All" and "- 0 -"
@@ -227,7 +245,11 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
         .filter_map(|cs| {
             let spell = app.all_spells.iter().find(|s| s.id == cs.spell_id)?;
             let is_conc = app.concentrating_on == Some(cs.spell_id);
-            let source = app.spell_sources.get(&spell.id).cloned().unwrap_or_else(|| "Spellbook".to_string());
+            let source = app
+                .spell_sources
+                .get(&spell.id)
+                .cloned()
+                .unwrap_or_else(|| "Spellbook".to_string());
             Some((spell.level, spell, cs.is_prepared, is_conc, source))
         })
         .collect();
@@ -242,14 +264,26 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
     // spell_index_to_table_row[i] = table row index for the i-th filtered spell
     let mut spell_index_to_table_row: Vec<usize> = Vec::new();
 
-    for (_spell_idx, (lvl, spell, is_prepared, is_conc, source)) in spell_entries.iter().enumerate() {
+    for (lvl, spell, is_prepared, is_conc, source) in spell_entries.iter() {
         // Insert level group header if level changed
         if current_level != Some(*lvl) {
             current_level = Some(*lvl);
             rows.push(
-                Row::new(vec![level_group_label(*lvl), String::new(), String::new(), String::new(), String::new(), String::new(), String::new()])
-                    .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
-                    .bottom_margin(0),
+                Row::new(vec![
+                    level_group_label(*lvl),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ])
+                .style(
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .bottom_margin(0),
             );
             // Column headers for this group
             rows.push(
@@ -262,7 +296,11 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
                     "Source".to_string(),
                     "Notes".to_string(),
                 ])
-                .style(Style::default().fg(Color::DarkGray).add_modifier(Modifier::BOLD)),
+                .style(
+                    Style::default()
+                        .fg(Color::DarkGray)
+                        .add_modifier(Modifier::BOLD),
+                ),
             );
         }
 
@@ -273,7 +311,9 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
         let time = format_casting_time(spell);
         let range = format_range(spell);
         let hit_dc = if spell.school == "V" || spell.school == "E" {
-            spell_atk.map(|a| crate::models::rules::format_modifier(a)).unwrap_or_else(|| "--".to_string())
+            spell_atk
+                .map(crate::models::rules::format_modifier)
+                .unwrap_or_else(|| "--".to_string())
         } else {
             "--".to_string()
         };
@@ -289,19 +329,27 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
         };
 
         rows.push(
-            Row::new(vec![name, time, range, hit_dc, effect, source.clone(), notes])
-                .style(Style::default().fg(base_color)),
+            Row::new(vec![
+                name,
+                time,
+                range,
+                hit_dc,
+                effect,
+                source.clone(),
+                notes,
+            ])
+            .style(Style::default().fg(base_color)),
         );
     }
 
     let widths = [
-        Constraint::Min(18),       // Name
-        Constraint::Length(6),     // Time
-        Constraint::Length(8),     // Range
-        Constraint::Length(8),     // Hit / DC
-        Constraint::Length(10),    // Effect
-        Constraint::Length(12),    // Source
-        Constraint::Min(12),       // Notes
+        Constraint::Min(18),    // Name
+        Constraint::Length(6),  // Time
+        Constraint::Length(8),  // Range
+        Constraint::Length(8),  // Hit / DC
+        Constraint::Length(10), // Effect
+        Constraint::Length(12), // Source
+        Constraint::Min(12),    // Notes
     ];
 
     let mut table = Table::new(rows, widths);
@@ -338,46 +386,49 @@ fn level_group_label(level: i32) -> String {
 
 // ── Helper: format casting time ────────────────────────────────────────────
 fn format_casting_time(spell: &Spell) -> String {
-    if let Some(ct) = &spell.casting_time {
-        if let Some(first) = ct.first() {
-            let num = first.get("number").and_then(|n| n.as_i64()).unwrap_or(1);
-            let unit = first.get("unit").and_then(|u| u.as_str()).unwrap_or("action");
-            return match unit {
-                "action" => format!("{}A", num),
-                "bonus" => format!("{}BA", num),
-                "reaction" => format!("{}R", num),
-                "minute" => format!("{}m", num),
-                "hour" => format!("{}h", num),
-                other => format!("{}{}", num, other),
-            };
-        }
+    if let Some(ct) = &spell.casting_time
+        && let Some(first) = ct.first()
+    {
+        let num = first.get("number").and_then(|n| n.as_i64()).unwrap_or(1);
+        let unit = first
+            .get("unit")
+            .and_then(|u| u.as_str())
+            .unwrap_or("action");
+        return match unit {
+            "action" => format!("{}A", num),
+            "bonus" => format!("{}BA", num),
+            "reaction" => format!("{}R", num),
+            "minute" => format!("{}m", num),
+            "hour" => format!("{}h", num),
+            other => format!("{}{}", num, other),
+        };
     }
     "1A".to_string()
 }
 
 // ── Helper: format range ───────────────────────────────────────────────────
 fn format_range(spell: &Spell) -> String {
-    if let Some(range) = &spell.range {
-        if let Some(rtype) = range.get("type").and_then(|t| t.as_str()) {
-            match rtype {
-                "point" => {
-                    if let Some(dist) = range.get("distance") {
-                        let amount = dist.get("amount").and_then(|a| a.as_i64());
-                        let dtype = dist.get("type").and_then(|t| t.as_str()).unwrap_or("");
-                        return match (amount, dtype) {
-                            (Some(a), "feet") => format!("{}ft.", a),
-                            (Some(a), "miles") => format!("{}mi.", a),
-                            (None, "touch") => "Touch".to_string(),
-                            (None, "self") => "Self".to_string(),
-                            (Some(a), t) => format!("{}{}", a, t),
-                            _ => dtype.to_string(),
-                        };
-                    }
+    if let Some(range) = &spell.range
+        && let Some(rtype) = range.get("type").and_then(|t| t.as_str())
+    {
+        match rtype {
+            "point" => {
+                if let Some(dist) = range.get("distance") {
+                    let amount = dist.get("amount").and_then(|a| a.as_i64());
+                    let dtype = dist.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                    return match (amount, dtype) {
+                        (Some(a), "feet") => format!("{}ft.", a),
+                        (Some(a), "miles") => format!("{}mi.", a),
+                        (None, "touch") => "Touch".to_string(),
+                        (None, "self") => "Self".to_string(),
+                        (Some(a), t) => format!("{}{}", a, t),
+                        _ => dtype.to_string(),
+                    };
                 }
-                "special" => return "Special".to_string(),
-                "self" => return "Self".to_string(),
-                _ => {}
             }
+            "special" => return "Special".to_string(),
+            "self" => return "Self".to_string(),
+            _ => {}
         }
     }
     "Self".to_string()
@@ -388,35 +439,36 @@ fn format_notes(spell: &Spell) -> String {
     let mut parts: Vec<String> = Vec::new();
 
     // Duration prefix
-    if let Some(dur) = &spell.duration {
-        if let Some(first) = dur.first() {
-            let dtype = first.get("type").and_then(|t| t.as_str()).unwrap_or("");
-            match dtype {
-                "timed" => {
-                    let amount = first
-                        .get("duration")
-                        .and_then(|d| d.get("amount"))
-                        .and_then(|a| a.as_i64())
-                        .unwrap_or(0);
-                    let unit = first
-                        .get("duration")
-                        .and_then(|d| d.get("type"))
-                        .and_then(|t| t.as_str())
-                        .unwrap_or("");
-                    let unit_short = match unit {
-                        "round" => "Rnd",
-                        "minute" => "m",
-                        "hour" => "h",
-                        "day" => "d",
-                        other => other,
-                    };
-                    if first.get("concentration").and_then(|c| c.as_bool()).unwrap_or(false) {
-                        parts.push(format!("C: {}{}", amount, unit_short));
-                    } else {
-                        parts.push(format!("D: {}{}", amount, unit_short));
-                    }
-                }
-                _ => {}
+    if let Some(dur) = &spell.duration
+        && let Some(first) = dur.first()
+    {
+        let dtype = first.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        if dtype == "timed" {
+            let amount = first
+                .get("duration")
+                .and_then(|d| d.get("amount"))
+                .and_then(|a| a.as_i64())
+                .unwrap_or(0);
+            let unit = first
+                .get("duration")
+                .and_then(|d| d.get("type"))
+                .and_then(|t| t.as_str())
+                .unwrap_or("");
+            let unit_short = match unit {
+                "round" => "Rnd",
+                "minute" => "m",
+                "hour" => "h",
+                "day" => "d",
+                other => other,
+            };
+            if first
+                .get("concentration")
+                .and_then(|c| c.as_bool())
+                .unwrap_or(false)
+            {
+                parts.push(format!("C: {}{}", amount, unit_short));
+            } else {
+                parts.push(format!("D: {}{}", amount, unit_short));
             }
         }
     }

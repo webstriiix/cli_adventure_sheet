@@ -2,92 +2,98 @@ use crate::app::App;
 use crate::models::{UpdateCharacterRequest, app_state::PickerMode};
 use crossterm::event::{KeyCode, KeyEvent};
 
-
-    pub fn handle_inventory_key(app: &mut App, key: KeyEvent) {
-        if app.inventory_item_detail_modal.is_some() {
-            match key.code {
-                KeyCode::Up => {
-                    if app.content_scroll > 0 {
-                        app.content_scroll -= 1;
-                    }
-                }
-                KeyCode::Down => {
-                    app.content_scroll += 1;
-                }
-                _ => {
-                    app.inventory_item_detail_modal = None;
-                }
-            }
-            return;
-        }
+pub fn handle_inventory_key(app: &mut App, key: KeyEvent) {
+    if app.inventory_item_detail_modal.is_some() {
         match key.code {
-            KeyCode::Esc | KeyCode::Left => app.sidebar_focused = true,
-            KeyCode::Char('q') => app.should_quit = true,
-            KeyCode::Char('a') => {
-                // Open item picker
-                app.picker_mode = PickerMode::ItemPicker;
-                app.picker_search.clear();
-                app.picker_selected = 0;
-                app.status_msg.clear();
-            }
-            KeyCode::Char('d') => {
-                // Delete selected inventory item
-                app.remove_selected_inventory_item();
-            }
-            KeyCode::Char('e') => app.toggle_inventory_equipped(),
-            KeyCode::Char('t') => app.toggle_inventory_attuned(),
-            KeyCode::Char('+') => app.update_inventory_quantity(1),
-            KeyCode::Char('-') => app.update_inventory_quantity(-1),
-            // Currency management:
-            //   'c'       — cycle selected currency (PP → GP → EP → SP → CP)
-            //   ']' / '[' — increase / decrease selected currency by 1
-            //   '}' / '{' — increase / decrease selected currency by 10
-            KeyCode::Char('c') => {
-                app.currency_selected = (app.currency_selected + 1) % 5;
-                let names = ["PP", "GP", "EP", "SP", "CP"];
-                app.status_msg = format!("Currency: {}", names[app.currency_selected]);
-            }
-            KeyCode::Char(']') => adjust_currency(app, 1),
-            KeyCode::Char('[') => adjust_currency(app, -1),
-            KeyCode::Char('}') => adjust_currency(app, 10),
-            KeyCode::Char('{') => adjust_currency(app, -10),
             KeyCode::Up => {
-                if app.selected_list_index > 0 {
-                    app.selected_list_index -= 1;
+                if app.content_scroll > 0 {
+                    app.content_scroll -= 1;
                 }
             }
             KeyCode::Down => {
-                if !app.char_inventory.is_empty()
-                    && app.selected_list_index + 1 < app.char_inventory.len()
-                {
-                    app.selected_list_index += 1;
-                }
+                app.content_scroll += 1;
             }
-            KeyCode::Char('K') => {
-                // Shift+K — toggle item detail modal
-                let idx = app.selected_list_index;
-                if idx < app.char_inventory.len() {
-                    let inv_item = &app.char_inventory[idx];
-                    if app.inventory_item_detail_modal.is_some() {
-                        app.inventory_item_detail_modal = None;
-                    } else if let Some(item) = app.all_items.iter().find(|i| i.id == inv_item.item_id) {
-                        let name = item.name.clone();
-                        let desc = get_item_description(item);
-                        app.content_scroll = 0;
-                        app.inventory_item_detail_modal = Some((name, desc));
-                    }
-                }
+            _ => {
+                app.inventory_item_detail_modal = None;
             }
-            _ => {}
         }
+        return;
+    }
+    match key.code {
+        KeyCode::Esc | KeyCode::Left => app.sidebar_focused = true,
+        KeyCode::Char('q') => app.should_quit = true,
+        KeyCode::Char('a') => {
+            // Open item picker
+            app.picker_mode = PickerMode::ItemPicker;
+            app.picker_search.clear();
+            app.picker_selected = 0;
+            app.status_msg.clear();
+        }
+        KeyCode::Char('d') => {
+            // Delete selected inventory item
+            app.remove_selected_inventory_item();
+        }
+        KeyCode::Char('e') => app.toggle_inventory_equipped(),
+        KeyCode::Char('t') => app.toggle_inventory_attuned(),
+        KeyCode::Char('+') => app.update_inventory_quantity(1),
+        KeyCode::Char('-') => app.update_inventory_quantity(-1),
+        // Currency management:
+        //   'c'       — cycle selected currency (PP → GP → EP → SP → CP)
+        //   ']' / '[' — increase / decrease selected currency by 1
+        //   '}' / '{' — increase / decrease selected currency by 10
+        KeyCode::Char('c') => {
+            app.currency_selected = (app.currency_selected + 1) % 5;
+            let names = ["PP", "GP", "EP", "SP", "CP"];
+            app.status_msg = format!("Currency: {}", names[app.currency_selected]);
+        }
+        KeyCode::Char(']') => adjust_currency(app, 1),
+        KeyCode::Char('[') => adjust_currency(app, -1),
+        KeyCode::Char('}') => adjust_currency(app, 10),
+        KeyCode::Char('{') => adjust_currency(app, -10),
+        KeyCode::Up => {
+            if app.selected_list_index > 0 {
+                app.selected_list_index -= 1;
+            }
+        }
+        KeyCode::Down => {
+            if !app.char_inventory.is_empty()
+                && app.selected_list_index + 1 < app.char_inventory.len()
+            {
+                app.selected_list_index += 1;
+            }
+        }
+        KeyCode::Char('K') => {
+            // Shift+K — toggle item detail modal
+            let idx = app.selected_list_index;
+            if idx < app.char_inventory.len() {
+                let inv_item = &app.char_inventory[idx];
+                if app.inventory_item_detail_modal.is_some() {
+                    app.inventory_item_detail_modal = None;
+                } else if let Some(item) = app.all_items.iter().find(|i| i.id == inv_item.item_id) {
+                    let name = item.name.clone();
+                    let desc = get_item_description(item);
+                    app.content_scroll = 0;
+                    app.inventory_item_detail_modal = Some((name, desc));
+                }
+            }
+        }
+        _ => {}
+    }
 
     fn get_item_description(item: &crate::models::compendium::Item) -> String {
         let mut parts = Vec::new();
 
         let itype = item.item_type.as_deref().unwrap_or("misc");
         let rarity = item.rarity.as_deref().unwrap_or("none");
-        let magic_tag = if item.is_magic.unwrap_or(false) { " ✦ Magic" } else { "" };
-        parts.push(format!("Type: {}  |  Rarity: {}{}", itype, rarity, magic_tag));
+        let magic_tag = if item.is_magic.unwrap_or(false) {
+            " ✦ Magic"
+        } else {
+            ""
+        };
+        parts.push(format!(
+            "Type: {}  |  Rarity: {}{}",
+            itype, rarity, magic_tag
+        ));
 
         let weight_str = item
             .weight
@@ -103,16 +109,16 @@ use crossterm::event::{KeyCode, KeyEvent};
         parts.push(format!("Weight: {}  |  Value: {}", weight_str, value_str));
 
         // Properties with full descriptions
-        if let Some(props) = &item.properties {
-            if !props.is_empty() {
-                parts.push(String::new());
-                parts.push("Properties:".to_string());
-                for prop in props {
-                    let code = crate::utils::weapon_properties::parse_property_code(prop);
-                    let name = crate::utils::weapon_properties::property_name(code);
-                    let desc = crate::utils::weapon_properties::property_description(code);
-                    parts.push(format!("{}. {}", name, desc));
-                }
+        if let Some(props) = &item.properties
+            && !props.is_empty()
+        {
+            parts.push(String::new());
+            parts.push("Properties:".to_string());
+            for prop in props {
+                let code = crate::utils::weapon_properties::parse_property_code(prop);
+                let name = crate::utils::weapon_properties::property_name(code);
+                let desc = crate::utils::weapon_properties::property_description(code);
+                parts.push(format!("{}. {}", name, desc));
             }
         }
 
@@ -162,12 +168,12 @@ use crossterm::event::{KeyCode, KeyEvent};
             parts.push("⚔ Must be equipped to use".to_string());
         }
 
-        if let Some(entries) = &item.entries {
-            if let Some(arr) = entries.as_array() {
-                for entry in arr {
-                    if let Some(s) = entry.as_str() {
-                        parts.push(s.to_string());
-                    }
+        if let Some(entries) = &item.entries
+            && let Some(arr) = entries.as_array()
+        {
+            for entry in arr {
+                if let Some(s) = entry.as_str() {
+                    parts.push(s.to_string());
                 }
             }
         }
@@ -213,5 +219,4 @@ use crossterm::event::{KeyCode, KeyEvent};
             }
         }
     }
-
 }

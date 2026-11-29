@@ -76,7 +76,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 }
 
 fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
-    let tabs = vec![
+    let tabs = [
         (ActionsSubTab::All, " All "),
         (ActionsSubTab::Attack, " Attack "),
         (ActionsSubTab::Action, " Action "),
@@ -169,24 +169,25 @@ fn render_action_list(app: &mut App, actions: &[ActionEntry], frame: &mut Frame,
                 )));
             }
 
-            if let Some(desc) = &action.description {
-                if !desc.is_empty() && desc != "null" {
-                    let mut desc_clean = desc.replace("\\n", " ").replace("\"", "");
-                    if desc_clean.starts_with('[') && desc_clean.ends_with(']') {
-                        desc_clean = desc_clean[1..desc_clean.len() - 1].to_string();
-                    }
-                    let cleaned = crate::utils::clean_5etools_markup(&desc_clean);
-                    let snippet: String = cleaned.chars().take(100).collect();
-                    let snippet = if cleaned.len() > 100 {
-                        format!("{}...", snippet)
-                    } else {
-                        snippet
-                    };
-                    lines.push(Line::from(Span::styled(
-                        format!("    {}", snippet),
-                        Style::default().fg(Color::Gray),
-                    )));
+            if let Some(desc) = &action.description
+                && !desc.is_empty()
+                && desc != "null"
+            {
+                let mut desc_clean = desc.replace("\\n", " ").replace("\"", "");
+                if desc_clean.starts_with('[') && desc_clean.ends_with(']') {
+                    desc_clean = desc_clean[1..desc_clean.len() - 1].to_string();
                 }
+                let cleaned = crate::utils::clean_5etools_markup(&desc_clean);
+                let snippet: String = cleaned.chars().take(100).collect();
+                let snippet = if cleaned.len() > 100 {
+                    format!("{}...", snippet)
+                } else {
+                    snippet
+                };
+                lines.push(Line::from(Span::styled(
+                    format!("    {}", snippet),
+                    Style::default().fg(Color::Gray),
+                )));
             }
 
             if is_selected {

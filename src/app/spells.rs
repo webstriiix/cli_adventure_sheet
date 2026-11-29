@@ -12,10 +12,10 @@ impl App {
             .iter()
             .filter_map(|cs| {
                 let spell = self.all_spells.iter().find(|s| s.id == cs.spell_id)?;
-                if let Some(lvl) = filter {
-                    if spell.level != lvl {
-                        return None;
-                    }
+                if let Some(lvl) = filter
+                    && spell.level != lvl
+                {
+                    return None;
                 }
                 Some((spell.level, spell.name.clone(), cs))
             })

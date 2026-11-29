@@ -1,9 +1,12 @@
+mod admin;
 mod auth;
 mod character;
 mod compendium;
-mod admin;
+pub mod image_cache;
 
+use crate::client::image_cache::ImageCache;
 use crate::models::ApiErrorResponse;
+use image::DynamicImage;
 
 const DEFAULT_BASE_URL: &str = match option_env!("API_URL") {
     Some(url) => url,
@@ -26,6 +29,8 @@ pub struct ApiClient {
     http: reqwest::Client,
     base_url: String,
     token: Option<String>,
+    #[allow(dead_code)] // reserved for future image rendering
+    pub image_cache: ImageCache,
 }
 
 impl ApiClient {
@@ -34,6 +39,7 @@ impl ApiClient {
             http: reqwest::Client::new(),
             base_url: DEFAULT_BASE_URL.to_string(),
             token: None,
+            image_cache: ImageCache::new(),
         }
     }
 
@@ -139,14 +145,15 @@ impl ApiClient {
             }
         } else {
             // Read body text for diagnostics and log it.
-            let body_text = match response.text().await {
-                Ok(t) => t,
-                Err(_) => String::new(),
-            };
+            let body_text = response.text().await.unwrap_or_default();
             // Log to api_error.log for debugging server validation errors
             {
                 use std::io::Write;
-                if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open("api_error.log") {
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("api_error.log")
+                {
                     let preview = if body_text.len() > 1000 {
                         format!("{}... ({} bytes)", &body_text[..1000], body_text.len())
                     } else {
@@ -174,13 +181,14 @@ impl ApiClient {
             Ok(())
         } else {
             // Read body text and log for diagnostics
-            let body_text = match response.text().await {
-                Ok(t) => t,
-                Err(_) => String::new(),
-            };
+            let body_text = response.text().await.unwrap_or_default();
             {
                 use std::io::Write;
-                if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open("api_error.log") {
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("api_error.log")
+                {
                     let preview = if body_text.len() > 1000 {
                         format!("{}... ({} bytes)", &body_text[..1000], body_text.len())
                     } else {
@@ -198,6 +206,19 @@ impl ApiClient {
                 message,
             })
         }
+    }
+
+    #[allow(dead_code)] // reserved for future image rendering
+    pub async fn fetch_image(&self, image_path: &str) -> Result<DynamicImage, ApiError> {
+        // Image endpoint uses server root (e.g., http://localhost:3000/images/...) rather than /api/v1
+        let url = format!(
+            "http://localhost:3000/images/{}",
+            image_path.trim_start_matches('/')
+        );
+        let response = self.http.get(&url).send().await?;
+        let bytes = response.bytes().await?;
+        let img = image::load_from_memory(&bytes).map_err(|e| ApiError::Parse(e.to_string()))?;
+        Ok(img)
     }
 
     pub async fn check_health(&self) -> bool {

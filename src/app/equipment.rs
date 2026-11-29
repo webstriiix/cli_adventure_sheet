@@ -200,17 +200,17 @@ impl App {
         }
 
         // Nested choice object with "choose" key — show as a generic label
-        if let Some(choose) = entry.get("choose") {
-            if let Some(from_arr) = choose.get("from").and_then(|v| v.as_array()) {
-                let choices: Vec<String> = from_arr
-                    .iter()
-                    .filter_map(|v| v.as_str())
-                    .map(|s| Self::capitalize(&Self::strip_source_suffix(s)))
-                    .collect();
-                if !choices.is_empty() {
-                    let count = choose.get("count").and_then(|v| v.as_i64()).unwrap_or(1);
-                    return Some(format!("Choose {} of: {}", count, choices.join(", ")));
-                }
+        if let Some(choose) = entry.get("choose")
+            && let Some(from_arr) = choose.get("from").and_then(|v| v.as_array())
+        {
+            let choices: Vec<String> = from_arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| Self::capitalize(&Self::strip_source_suffix(s)))
+                .collect();
+            if !choices.is_empty() {
+                let count = choose.get("count").and_then(|v| v.as_i64()).unwrap_or(1);
+                return Some(format!("Choose {} of: {}", count, choices.join(", ")));
             }
         }
 

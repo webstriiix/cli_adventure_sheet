@@ -93,15 +93,16 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
         // Recovering spell slots: shift+1-9 using characters
         KeyCode::Char(c) if "!@#$%^&*()".contains(c) => {
             let shift_chars = ")!@#$%^&*(";
-            if let Some(num) = shift_chars.find(c) {
-                if num > 0 && num <= 9 {
-                    let slot_idx = num - 1;
-                    let max = app.spell_slots_max_for_slot(slot_idx);
+            if let Some(num) = shift_chars.find(c)
+                && num > 0
+                && num <= 9
+            {
+                let slot_idx = num - 1;
+                let max = app.spell_slots_max_for_slot(slot_idx);
 
-                    if max > 0 && app.spell_slots_used[slot_idx] > 0 {
-                        app.spell_slots_used[slot_idx] -= 1;
-                        persist_spell_slot(app, slot_idx);
-                    }
+                if max > 0 && app.spell_slots_used[slot_idx] > 0 {
+                    app.spell_slots_used[slot_idx] -= 1;
+                    persist_spell_slot(app, slot_idx);
                 }
             }
         }
@@ -187,10 +188,10 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
             if let Some(ct) = &spell.casting_time {
                 let ct_str: Vec<String> = ct
                     .iter()
-                    .filter_map(|v| {
+                    .map(|v| {
                         let num = v.get("number").and_then(|n| n.as_i64()).unwrap_or(1);
                         let unit = v.get("unit").and_then(|u| u.as_str()).unwrap_or("action");
-                        Some(format!("{} {}", num, unit))
+                        format!("{} {}", num, unit)
                     })
                     .collect();
                 if !ct_str.is_empty() {
@@ -244,10 +245,10 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
             if let Some(dur) = &spell.duration {
                 let dur_str: Vec<String> = dur
                     .iter()
-                    .filter_map(|v| {
+                    .map(|v| {
                         let dtype = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
                         match dtype {
-                            "instant" => Some("Instantaneous".to_string()),
+                            "instant" => "Instantaneous".to_string(),
                             "timed" => {
                                 let amount = v
                                     .get("duration")
@@ -268,11 +269,11 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
                                 } else {
                                     ""
                                 };
-                                Some(format!("{}{} {}", conc, amount, unit))
+                                format!("{}{} {}", conc, amount, unit)
                             }
-                            "permanent" => Some("Until dispelled".to_string()),
-                            "special" => Some("Special".to_string()),
-                            _ => Some(dtype.to_string()),
+                            "permanent" => "Until dispelled".to_string(),
+                            "special" => "Special".to_string(),
+                            _ => dtype.to_string(),
                         }
                     })
                     .collect();
@@ -310,17 +311,16 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
             }
 
             // Higher level entries
-            if let Some(higher) = &spell.entries_higher_lvl {
-                if let Some(arr) = higher.as_array() {
-                    for entry in arr {
-                        if let Some(entries_inner) = entry.get("entries").and_then(|e| e.as_array())
-                        {
-                            parts.push(String::new());
-                            parts.push("At Higher Levels:".to_string());
-                            for e in entries_inner {
-                                if let Some(s) = e.as_str() {
-                                    parts.push(crate::utils::clean_5etools_markup(s));
-                                }
+            if let Some(higher) = &spell.entries_higher_lvl
+                && let Some(arr) = higher.as_array()
+            {
+                for entry in arr {
+                    if let Some(entries_inner) = entry.get("entries").and_then(|e| e.as_array()) {
+                        parts.push(String::new());
+                        parts.push("At Higher Levels:".to_string());
+                        for e in entries_inner {
+                            if let Some(s) = e.as_str() {
+                                parts.push(crate::utils::clean_5etools_markup(s));
                             }
                         }
                     }

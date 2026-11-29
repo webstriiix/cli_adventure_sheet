@@ -794,21 +794,21 @@ fn render_list_picker(app: &mut App, frame: &mut Frame, area: Rect, is_items: bo
             }
 
             // Properties
-            if let Some(props) = &item.properties {
-                if !props.is_empty() {
-                    lines.push(Line::from(vec![Span::styled(
-                        "Properties: ",
-                        Style::default().add_modifier(Modifier::BOLD),
-                    )]));
+            if let Some(props) = &item.properties
+                && !props.is_empty()
+            {
+                lines.push(Line::from(vec![Span::styled(
+                    "Properties: ",
+                    Style::default().add_modifier(Modifier::BOLD),
+                )]));
 
-                    // Display formatted property descriptions
-                    let prop_lines = crate::utils::weapon_properties::format_all_properties(props);
-                    for prop_line in prop_lines {
-                        if prop_line.is_empty() {
-                            lines.push(Line::from(""));
-                        } else {
-                            lines.push(Line::from(format!("  {}", prop_line)));
-                        }
+                // Display formatted property descriptions
+                let prop_lines = crate::utils::weapon_properties::format_all_properties(props);
+                for prop_line in prop_lines {
+                    if prop_line.is_empty() {
+                        lines.push(Line::from(""));
+                    } else {
+                        lines.push(Line::from(format!("  {}", prop_line)));
                     }
                 }
             }
@@ -856,20 +856,20 @@ fn render_list_picker(app: &mut App, frame: &mut Frame, area: Rect, is_items: bo
             }
 
             // Description entries
-            if let Some(entries) = &item.entries.clone() {
-                if let Some(arr) = entries.as_array() {
-                    lines.push(Line::from(vec![Span::styled(
-                        "Description:",
-                        Style::default().add_modifier(Modifier::BOLD),
-                    )]));
-                    for entry in arr {
-                        let text = match entry {
-                            serde_json::Value::String(s) => s.clone(),
-                            other => other.to_string(),
-                        };
-                        // Wrap long lines by word
-                        lines.push(Line::from(format!(" {}", text)));
-                    }
+            if let Some(entries) = &item.entries.clone()
+                && let Some(arr) = entries.as_array()
+            {
+                lines.push(Line::from(vec![Span::styled(
+                    "Description:",
+                    Style::default().add_modifier(Modifier::BOLD),
+                )]));
+                for entry in arr {
+                    let text = match entry {
+                        serde_json::Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    };
+                    // Wrap long lines by word
+                    lines.push(Line::from(format!(" {}", text)));
                 }
             }
         } else {

@@ -61,11 +61,9 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                     app.edit_buffers[idx].pop();
                 }
             }
-            KeyCode::Char(c) => {
-                if app.edit_field_index < 13 {
-                    let idx = app.edit_field_index;
-                    app.edit_buffers[idx].push(c);
-                }
+            KeyCode::Char(c) if app.edit_field_index < 13 => {
+                let idx = app.edit_field_index;
+                app.edit_buffers[idx].push(c);
             }
             _ => {}
         }
@@ -727,14 +725,14 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                             app.picker_search.clear();
                             app.picker_selected = 0;
                             // Fetch available feats if not loaded
-                            if app.all_feats.is_empty() {
-                                if let Some(char_id) = app.active_character.as_ref().map(|c| c.id) {
-                                    let rt = app.rt.clone();
-                                    if let Ok(feats) =
-                                        rt.block_on(app.client.get_available_feats(char_id))
-                                    {
-                                        app.all_feats = feats;
-                                    }
+                            if app.all_feats.is_empty()
+                                && let Some(char_id) = app.active_character.as_ref().map(|c| c.id)
+                            {
+                                let rt = app.rt.clone();
+                                if let Ok(feats) =
+                                    rt.block_on(app.client.get_available_feats(char_id))
+                                {
+                                    app.all_feats = feats;
                                 }
                             }
                             if app.all_feats.is_empty() {

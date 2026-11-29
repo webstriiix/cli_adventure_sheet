@@ -62,13 +62,16 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                     ch.name.clone()
                 };
 
-                let mut spans = vec![
-                    Span::styled(display_name, Style::default().fg(Color::White)),
-                ];
+                let mut spans = vec![Span::styled(
+                    display_name,
+                    Style::default().fg(Color::White),
+                )];
                 if is_draft {
                     spans.push(Span::styled(
                         " [Draft]",
-                        Style::default().fg(Color::LightYellow).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(Color::LightYellow)
+                            .add_modifier(Modifier::BOLD),
                     ));
                 }
                 spans.push(Span::styled(
@@ -141,7 +144,10 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             .unwrap_or("this character");
 
         let popup_area = centered_popup(area, 50, 5);
-        let msg = format!(" Delete \"{}\"? (Y to confirm, any other key cancels) ", char_name);
+        let msg = format!(
+            " Delete \"{}\"? (Y to confirm, any other key cancels) ",
+            char_name
+        );
         let popup = Paragraph::new(msg)
             .style(Style::default().fg(Color::White))
             .block(
@@ -155,7 +161,11 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     }
 }
 
-fn centered_popup(area: ratatui::layout::Rect, width_pct: u16, height: u16) -> ratatui::layout::Rect {
+fn centered_popup(
+    area: ratatui::layout::Rect,
+    width_pct: u16,
+    height: u16,
+) -> ratatui::layout::Rect {
     let popup_w = area.width * width_pct / 100;
     let popup_x = area.x + (area.width.saturating_sub(popup_w)) / 2;
     let popup_y = area.y + (area.height.saturating_sub(height)) / 2;
