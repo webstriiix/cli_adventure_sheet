@@ -1,3 +1,4 @@
+use crate::theme;
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -21,9 +22,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     let title = Paragraph::new(" Character Builder: Step 7 - Spells ")
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
@@ -50,12 +49,12 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             Line::from("Press [Enter] to skip to the next step."),
         ])
         .block(Block::default().borders(Borders::ALL).title(" Spells "))
-        .style(Style::default().fg(Color::DarkGray))
+        .style(theme::muted_text())
         .wrap(Wrap { trim: true });
         frame.render_widget(msg, body[0]);
 
         let help = Paragraph::new("Enter confirm   Esc back to equipment")
-            .style(Style::default().fg(Color::DarkGray));
+            .style(theme::muted_text());
         frame.render_widget(help, outer[2]);
         return;
     }
@@ -112,7 +111,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     info_lines.push(Line::from(""));
     info_lines.push(Line::from(vec![
         Span::styled("Prepared Spells: ", Style::default().add_modifier(Modifier::BOLD)),
-        Span::styled(format!("{}/{}", app.builder.known_spells.len(), max_prepared), Style::default().fg(if app.builder.known_spells.len() == max_prepared as usize { Color::Green } else { Color::Yellow })),
+        Span::styled(format!("{}/{}", app.builder.known_spells.len(), max_prepared), Style::default().fg(if app.builder.known_spells.len() == max_prepared as usize { theme::SUCCESS_COLOR } else { theme::WARNING_COLOR })),
     ]));
 
     let info_p = Paragraph::new(info_lines)
@@ -126,7 +125,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     frame.render_widget(info_p, body[0]);
 
     // Spell Picker
-    let search = app.builder.feat_picker_search.to_lowercase();
+    let search = app.builder.feat_picker_search.value().to_lowercase();
     let always_prepared = app.always_prepared_spell_ids();
     
     // Filter spells: Level 1 and matching class
@@ -162,11 +161,11 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         
         let prefix = if selected { "✓ " } else { "  " };
         let style = if current {
-            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+            theme::warning_text().add_modifier(Modifier::BOLD)
         } else if selected {
-            Style::default().fg(Color::Green)
+            theme::success_text()
         } else {
-            Style::default().fg(Color::White)
+            theme::normal_text()
         };
         
         ListItem::new(format!("{}{}", prefix, s.name)).style(style)
@@ -181,7 +180,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     
     // Help bar update
     let help_text = format!("Space toggle  Enter confirm ({}/{})", app.builder.known_spells.len(), max_prepared);
-    let help = Paragraph::new(help_text).style(Style::default().fg(Color::DarkGray));
+    let help = Paragraph::new(help_text).style(theme::muted_text());
     frame.render_widget(help, outer[2]);
 }
 
@@ -210,7 +209,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
     }
 
     // Filter spells logic (same as render)
-    let search = app.builder.feat_picker_search.to_lowercase();
+    let search = app.builder.feat_picker_search.value().to_lowercase();
     let class_name = app.builder.class_id.and_then(|id| app.classes.iter().find(|c| c.id == id).map(|c| c.name.clone())).unwrap_or_default();
     let always_prepared = app.always_prepared_spell_ids();
     
@@ -248,11 +247,11 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char(c) if c != ' ' => {
-            app.builder.feat_picker_search.push(c);
+            app.builder.feat_picker_search.insert(c);
             app.builder.feat_picker_index = 0;
         }
         KeyCode::Backspace => {
-            app.builder.feat_picker_search.pop();
+            app.builder.feat_picker_search.delete_before();
             app.builder.feat_picker_index = 0;
         }
         KeyCode::Char(' ') => {

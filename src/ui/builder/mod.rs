@@ -1,8 +1,9 @@
+use crate::theme;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap},
 };
@@ -15,6 +16,7 @@ pub mod step_background;
 pub mod step_class;
 pub mod step_equipment;
 pub mod step_languages;
+pub mod step_name;
 pub mod step_race;
 pub mod widgets;
 
@@ -30,44 +32,35 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     // Stepper header
     let steps = [
-        "1. Class",
-        "2. Background",
-        "3. Species",
-        "4. Languages",
-        "5. Abilities",
-        "6. Equipment",
+        "1. Name",
+        "2. Class",
+        "3. Background",
+        "4. Species",
+        "5. Languages",
+        "6. Abilities",
+        "7. Equipment",
     ];
     let cur_idx = match app.builder.step {
-        CharacterCreationStep::Class => 0,
-        CharacterCreationStep::Background => 1,
-        CharacterCreationStep::Species => 2,
-        CharacterCreationStep::Languages => 3,
-        CharacterCreationStep::Abilities => 4,
-        CharacterCreationStep::Equipment => 5,
+        CharacterCreationStep::Name => 0,
+        CharacterCreationStep::Class => 1,
+        CharacterCreationStep::Background => 2,
+        CharacterCreationStep::Species => 3,
+        CharacterCreationStep::Languages => 4,
+        CharacterCreationStep::Abilities => 5,
+        CharacterCreationStep::Equipment => 6,
     };
 
     let mut spans = Vec::new();
     for (i, label) in steps.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::styled(" ── ", Style::default().fg(Color::DarkGray)));
+            spans.push(Span::styled(" ── ", theme::muted_text()));
         }
         if i == cur_idx {
-            spans.push(Span::styled(
-                format!("[{}]", label),
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ));
+            spans.push(Span::styled(format!("[{}]", label), theme::section_title()));
         } else if i < cur_idx {
-            spans.push(Span::styled(
-                format!("{}✓", label),
-                Style::default().fg(Color::Green),
-            ));
+            spans.push(Span::styled(format!("{}✓", label), theme::success_text()));
         } else {
-            spans.push(Span::styled(
-                label.to_string(),
-                Style::default().fg(Color::DarkGray),
-            ));
+            spans.push(Span::styled(label.to_string(), theme::muted_text()));
         }
     }
 
@@ -76,12 +69,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         .block(
             Block::default()
                 .borders(Borders::BOTTOM)
-                .border_style(Style::default().fg(Color::DarkGray)),
+                .border_style(theme::muted_text()),
         );
     frame.render_widget(stepper_p, outer[0]);
 
     // Step content
     match app.builder.step {
+        CharacterCreationStep::Name => step_name::render(app, frame, outer[1]),
         CharacterCreationStep::Class => step_class::render(app, frame, outer[1]),
         CharacterCreationStep::Background => step_background::render(app, frame, outer[1]),
         CharacterCreationStep::Species => step_race::render(app, frame, outer[1]),
@@ -131,6 +125,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         "Esc / Enter close modal   ↑↓ scroll"
     } else {
         match app.builder.step {
+            CharacterCreationStep::Name => {
+                "↓ navigate / Type name   Enter validate & proceed   Esc back"
+            }
             CharacterCreationStep::Class => {
                 "←→ switch pane   ↑↓/JK navigate   +/- level   Enter select slot   Ctrl+K detail   Tab proceed"
             }
@@ -148,14 +145,11 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         }
     };
 
-    let mut footer_lines = vec![Line::from(Span::styled(
-        help_text,
-        Style::default().fg(Color::DarkGray),
-    ))];
+    let mut footer_lines = vec![Line::from(Span::styled(help_text, theme::muted_text()))];
     if !app.status_msg.is_empty() {
         footer_lines.push(Line::from(Span::styled(
             app.status_msg.as_str(),
-            Style::default().fg(Color::LightYellow),
+            theme::warning_text(),
         )));
     }
     frame.render_widget(Paragraph::new(footer_lines), outer[2]);
@@ -188,12 +182,27 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
     }
 
     match app.builder.step {
-        CharacterCreationStep::Class => step_class::handle_key(app, key),
-        CharacterCreationStep::Background => step_background::handle_key(app, key),
-        CharacterCreationStep::Species => step_race::handle_key(app, key),
-        CharacterCreationStep::Abilities => step_abilities::handle_key(app, key),
-        CharacterCreationStep::Equipment => step_equipment::handle_key(app, key),
-        CharacterCreationStep::Languages => step_languages::handle_key(app, key),
+        CharacterCreationStep::Name => {
+            step_name::handle_key(app, key);
+        }
+        CharacterCreationStep::Class => {
+            step_class::handle_key(app, key);
+        }
+        CharacterCreationStep::Background => {
+            step_background::handle_key(app, key);
+        }
+        CharacterCreationStep::Species => {
+            step_race::handle_key(app, key);
+        }
+        CharacterCreationStep::Abilities => {
+            step_abilities::handle_key(app, key);
+        }
+        CharacterCreationStep::Equipment => {
+            step_equipment::handle_key(app, key);
+        }
+        CharacterCreationStep::Languages => {
+            step_languages::handle_key(app, key);
+        }
     }
 }
 
@@ -235,13 +244,10 @@ fn render_subclass_modal(app: &mut App, frame: &mut Frame, area: Rect) {
                 Span::styled(
                     sc.name.clone(),
                     Style::default()
-                        .fg(Color::White)
+                        .fg(theme::NORMAL_TEXT_COLOR)
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(
-                    format!("  ({})", sc.short_name),
-                    Style::default().fg(Color::DarkGray),
-                ),
+                Span::styled(format!("  ({})", sc.short_name), theme::muted_text()),
             ]))
         })
         .collect();
@@ -252,18 +258,9 @@ fn render_subclass_modal(app: &mut App, frame: &mut Frame, area: Rect) {
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .border_style(
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ),
+                .border_style(theme::section_title()),
         )
-        .highlight_style(
-            Style::default()
-                .bg(Color::Cyan)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD))
         .highlight_symbol(">> ");
 
     frame.render_stateful_widget(list, popup_area, &mut app.builder.subclass_list_state);
@@ -323,7 +320,7 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Clear, popup_area);
 
     let lvl = app.builder.progression_slot_level.unwrap_or(1);
-    let filtered = get_valid_asi_feats(&app.all_feats, lvl, &app.builder.feat_picker_search);
+    let filtered = get_valid_asi_feats(&app.all_feats, lvl, app.builder.feat_picker_search.value());
 
     // Clamp cursor to the filtered result set.
     let len = filtered.len();
@@ -344,12 +341,9 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
             let is_cur = i == cursor;
             let prefix = if is_cur { ">> " } else { "   " };
             let style = if is_cur {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                theme::list_highlight().add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::White)
+                theme::normal_text()
             };
             let source_label = f.source_slug_str();
             let display_name =
@@ -359,33 +353,25 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
                     format!("{} [{}]", f.name, source_label.to_uppercase())
                 };
             ListItem::new(Line::from(vec![
-                Span::styled(prefix, Style::default().fg(Color::Cyan)),
+                Span::styled(prefix, theme::section_title()),
                 Span::styled(display_name, style),
             ]))
         })
         .collect();
 
     let title = format!(
-        " Choose Origin Feat — {} feat(s) — Search: {}▌ ",
-        len, app.builder.feat_picker_search
+        " Choose Origin Feat — {} feat(s) — Search: {} ",
+        len,
+        app.builder.feat_picker_search.display_with_cursor()
     );
     let list = List::new(items)
         .block(
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .border_style(
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ),
+                .border_style(theme::section_title()),
         )
-        .highlight_style(
-            Style::default()
-                .bg(Color::Cyan)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        );
+        .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD));
 
     frame.render_stateful_widget(list, popup_area, &mut app.builder.feat_list_state);
 }
@@ -393,7 +379,7 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
 fn handle_feat_modal_key(app: &mut App, key: KeyEvent) {
     let lvl = app.builder.progression_slot_level.unwrap_or(1);
     let feats = get_origin_feats(app);
-    let filtered = get_valid_asi_feats(&feats, lvl, &app.builder.feat_picker_search);
+    let filtered = get_valid_asi_feats(&feats, lvl, app.builder.feat_picker_search.value());
     let len = filtered.len();
 
     match key.code {
@@ -427,11 +413,11 @@ fn handle_feat_modal_key(app: &mut App, key: KeyEvent) {
             app.builder.feat_list_state.select(None);
         }
         KeyCode::Backspace => {
-            app.builder.feat_picker_search.pop();
+            app.builder.feat_picker_search.delete_before();
             app.builder.feat_list_state.select(Some(0));
         }
         KeyCode::Char(c) => {
-            app.builder.feat_picker_search.push(c);
+            app.builder.feat_picker_search.insert(c);
             app.builder.feat_list_state.select(Some(0));
         }
         _ => {}
@@ -448,7 +434,7 @@ fn handle_feat_modal_key(app: &mut App, key: KeyEvent) {
 /// Collect the skill option list for the currently highlighted class.
 /// Returns (choose_count, allowed_skill_names).
 fn get_class_skill_options(app: &App) -> (usize, Vec<String>) {
-    let q = app.builder.class_search.to_lowercase();
+    let q = app.builder.class_search.value().to_lowercase();
     let maybe_class: Option<crate::models::Class> = {
         let filtered: Vec<&crate::models::Class> = app
             .classes
@@ -495,9 +481,7 @@ fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         set
     };
 
-    let search = app.builder.skill_choice_search.to_lowercase();
-
-    // Build the filtered+annotated list: (display_name, is_taken, is_reserved)
+    let search = app.builder.skill_choice_search.value().to_lowercase();
     let visible: Vec<(String, bool, bool)> = all_options
         .iter()
         .filter(|s| search.is_empty() || s.to_lowercase().contains(&search))
@@ -541,53 +525,34 @@ fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
             if *is_taken {
                 // Already chosen in another slot — dim, unselectable visually
                 ListItem::new(Line::from(vec![
-                    Span::styled(prefix, Style::default().fg(Color::DarkGray)),
-                    Span::styled(
-                        format!("{} (already chosen)", name),
-                        Style::default().fg(Color::DarkGray),
-                    ),
+                    Span::styled(prefix, theme::muted_text()),
+                    Span::styled(format!("{} (already chosen)", name), theme::muted_text()),
                 ]))
             } else if *is_reserved {
                 // Already from Species/BG — show replacement indicator
-                let (pre, color, suffix) = if is_cursor {
-                    (
-                        "⚠ ",
-                        Color::Yellow,
-                        " (Already from Species/BG — Replacement)",
-                    )
-                } else {
-                    (
-                        "⚠ ",
-                        Color::Yellow,
-                        " (Already from Species/BG — Replacement)",
-                    )
-                };
+                let (pre, color, suffix) = (
+                    "⚠ ",
+                    theme::WARNING_COLOR,
+                    " (Already from Species/BG — Replacement)",
+                );
                 ListItem::new(Line::from(vec![
-                    Span::styled(prefix, Style::default().fg(Color::DarkGray)),
+                    Span::styled(prefix, theme::muted_text()),
                     Span::styled(pre, Style::default().fg(color)),
                     Span::styled(name.clone(), Style::default().fg(color)),
-                    Span::styled(suffix, Style::default().fg(Color::DarkGray)),
+                    Span::styled(suffix, theme::muted_text()),
                 ]))
             } else if is_cursor {
                 ListItem::new(Line::from(vec![
-                    Span::styled(
-                        prefix,
-                        Style::default()
-                            .fg(Color::Cyan)
-                            .add_modifier(Modifier::BOLD),
-                    ),
+                    Span::styled(prefix, theme::section_title()),
                     Span::styled(
                         name.clone(),
-                        Style::default()
-                            .fg(Color::Black)
-                            .bg(Color::Cyan)
-                            .add_modifier(Modifier::BOLD),
+                        theme::list_highlight().add_modifier(Modifier::BOLD),
                     ),
                 ]))
             } else {
                 ListItem::new(Line::from(vec![
-                    Span::styled(prefix, Style::default().fg(Color::DarkGray)),
-                    Span::styled(name.clone(), Style::default().fg(Color::White)),
+                    Span::styled(prefix, theme::muted_text()),
+                    Span::styled(name.clone(), theme::normal_text()),
                 ]))
             }
         })
@@ -598,13 +563,9 @@ fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .border_style(
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ),
+                .border_style(theme::section_title()),
         )
-        .highlight_style(Style::default().bg(Color::Cyan).fg(Color::Black));
+        .highlight_style(theme::list_highlight());
 
     frame.render_stateful_widget(list, popup_area, &mut app.builder.skill_choice_list_state);
 }
@@ -638,7 +599,7 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
         set
     };
 
-    let search = app.builder.skill_choice_search.to_lowercase();
+    let search = app.builder.skill_choice_search.value().to_lowercase();
     let visible: Vec<(String, bool, bool)> = all_options
         .iter()
         .filter(|s| search.is_empty() || s.to_lowercase().contains(&search))
@@ -672,7 +633,7 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
         }
 
         KeyCode::Backspace => {
-            app.builder.skill_choice_search.pop();
+            app.builder.skill_choice_search.delete_before();
             app.builder.skill_choice_cursor = 0;
         }
 
@@ -680,7 +641,7 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
             if !key.modifiers.contains(KeyModifiers::CONTROL)
                 && !key.modifiers.contains(KeyModifiers::ALT) =>
         {
-            app.builder.skill_choice_search.push(c);
+            app.builder.skill_choice_search.insert(c);
             app.builder.skill_choice_cursor = 0;
         }
 
@@ -748,11 +709,7 @@ fn render_asi_mode_stage(app: &App, frame: &mut Frame, area: Rect, lvl: i32) {
     let block = Block::default()
         .title(format!(" ASI / Feat Choice — Level {} ", lvl))
         .borders(Borders::ALL)
-        .border_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        );
+        .border_style(theme::warning_text().add_modifier(Modifier::BOLD));
     let inner = block.inner(popup_area);
     frame.render_widget(block, popup_area);
 
@@ -766,28 +723,22 @@ fn render_asi_mode_stage(app: &App, frame: &mut Frame, area: Rect, lvl: i32) {
     .split(inner);
 
     frame.render_widget(
-        Paragraph::new(Span::styled(
-            "  Choose one:",
-            Style::default().fg(Color::DarkGray),
-        )),
+        Paragraph::new(Span::styled("  Choose one:", theme::muted_text())),
         rows[0],
     );
 
     let (a_style, b_style) = if app.builder.asi_mode_cursor == 0 {
         (
             Style::default()
-                .fg(Color::Black)
-                .bg(Color::Yellow)
+                .fg(theme::SELECTED_ROW_FG)
+                .bg(theme::WARNING_COLOR)
                 .add_modifier(Modifier::BOLD),
-            Style::default().fg(Color::White),
+            theme::normal_text(),
         )
     } else {
         (
-            Style::default().fg(Color::White),
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::normal_text(),
+            theme::list_highlight().add_modifier(Modifier::BOLD),
         )
     };
 
@@ -796,7 +747,7 @@ fn render_asi_mode_stage(app: &App, frame: &mut Frame, area: Rect, lvl: i32) {
             Line::from(Span::styled(" [ A ]  Ability Score Improvement ", a_style)),
             Line::from(Span::styled(
                 "        +2 to one stat, or +1 to two stats",
-                Style::default().fg(Color::DarkGray),
+                theme::muted_text(),
             )),
         ]),
         rows[2],
@@ -806,7 +757,7 @@ fn render_asi_mode_stage(app: &App, frame: &mut Frame, area: Rect, lvl: i32) {
             Line::from(Span::styled(" [ B ]  Choose a General Feat ", b_style)),
             Line::from(Span::styled(
                 "        Pick any feat you qualify for",
-                Style::default().fg(Color::DarkGray),
+                theme::muted_text(),
             )),
         ]),
         rows[4],
@@ -842,11 +793,7 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
     let block = Block::default()
         .title(format!(" Ability Score Improvement — Level {} ", lvl))
         .borders(Borders::ALL)
-        .border_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        );
+        .border_style(theme::warning_text().add_modifier(Modifier::BOLD));
     let inner = block.inner(popup_area);
     frame.render_widget(block, popup_area);
 
@@ -874,14 +821,14 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
     frame.render_widget(
         Paragraph::new(Span::styled(
             "  Select two stat slots (same stat = +2, different = +1/+1):",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         )),
         sections[0],
     );
     frame.render_widget(
         Paragraph::new(Span::styled(
             format!("  Total bonus: {}", bonus_hint),
-            Style::default().fg(Color::Cyan),
+            theme::section_title(),
         )),
         sections[1],
     );
@@ -899,20 +846,20 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
         };
         let style = if is_active {
             Style::default()
-                .fg(Color::Black)
-                .bg(Color::Yellow)
+                .fg(theme::SELECTED_ROW_FG)
+                .bg(theme::WARNING_COLOR)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::White)
+            theme::normal_text()
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(label, style))).block(
                 Block::default()
                     .borders(Borders::ALL)
                     .border_style(if is_active {
-                        Style::default().fg(Color::Yellow)
+                        theme::warning_text()
                     } else {
-                        Style::default().fg(Color::DarkGray)
+                        theme::muted_text()
                     }),
             ),
             section,
@@ -932,10 +879,10 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
                     "   "
                 };
                 ListItem::new(Line::from(vec![
-                    Span::styled(cursor, Style::default().fg(Color::Yellow)),
+                    Span::styled(cursor, theme::warning_text()),
                     Span::styled(
                         format!("{:<14} ({})", name, scores[i]),
-                        Style::default().fg(Color::White),
+                        theme::normal_text(),
                     ),
                 ]))
             })
@@ -945,13 +892,13 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
                 Block::default()
                     .borders(Borders::ALL)
                     .title(" Pick Stat ")
-                    .border_style(
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD),
-                    ),
+                    .border_style(theme::warning_text().add_modifier(Modifier::BOLD)),
             )
-            .highlight_style(Style::default().bg(Color::Yellow).fg(Color::Black));
+            .highlight_style(
+                Style::default()
+                    .bg(theme::WARNING_COLOR)
+                    .fg(theme::SELECTED_ROW_FG),
+            );
         frame.render_widget(picker, picker_area);
     }
 }
@@ -1001,7 +948,7 @@ fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32)
     let popup_area = centered_popup(area, 65, 22);
     frame.render_widget(Clear, popup_area);
 
-    let search = &app.builder.asi_feat_search;
+    let search = app.builder.asi_feat_search.value();
     let filtered = get_valid_asi_feats(&app.all_feats, lvl, search);
 
     let len = filtered.len();
@@ -1019,12 +966,9 @@ fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32)
             let is_cur = i == cursor;
             let prefix = if is_cur { ">> " } else { "   " };
             let style = if is_cur {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                theme::list_highlight().add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::White)
+                theme::normal_text()
             };
             let source_label = f.source_slug_str();
             let display_name =
@@ -1035,7 +979,7 @@ fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32)
                 };
 
             ListItem::new(Line::from(vec![
-                Span::styled(prefix, Style::default().fg(Color::Cyan)),
+                Span::styled(prefix, theme::section_title()),
                 Span::styled(display_name, style),
             ]))
         })
@@ -1049,7 +993,9 @@ fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32)
 
     let title = format!(
         " Choose Feat — Level {}   {}   Search: {}▌ ",
-        lvl, count_hint, app.builder.asi_feat_search,
+        lvl,
+        count_hint,
+        app.builder.asi_feat_search.value(),
     );
 
     let list = List::new(items)
@@ -1057,15 +1003,11 @@ fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32)
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .border_style(
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ),
+                .border_style(theme::section_title()),
         )
         // highlight_style applies to the selected item's background via ListState;
         // the baked prefix gives a clear visual indicator on top of that.
-        .highlight_style(Style::default().bg(Color::Cyan).fg(Color::Black));
+        .highlight_style(theme::list_highlight());
 
     frame.render_stateful_widget(list, popup_area, &mut app.builder.feat_list_state);
 }
@@ -1198,7 +1140,7 @@ fn handle_asi_feat_key(app: &mut App, key: KeyEvent) {
     use crossterm::event::KeyModifiers;
 
     let lvl = app.builder.progression_slot_level.unwrap_or(4);
-    let search = &app.builder.asi_feat_search;
+    let search = app.builder.asi_feat_search.value();
     let filtered_len = get_valid_asi_feats(&app.all_feats, lvl, search).len();
 
     match key.code {
@@ -1220,14 +1162,14 @@ fn handle_asi_feat_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Backspace => {
-            app.builder.asi_feat_search.pop();
+            app.builder.asi_feat_search.delete_before();
             app.builder.asi_feat_cursor = 0;
         }
         KeyCode::Char(c)
             if !key.modifiers.contains(KeyModifiers::CONTROL)
                 && !key.modifiers.contains(KeyModifiers::ALT) =>
         {
-            app.builder.asi_feat_search.push(c);
+            app.builder.asi_feat_search.insert(c);
             app.builder.asi_feat_cursor = 0;
         }
         KeyCode::Enter => {
@@ -1275,18 +1217,17 @@ fn submit_asi_stats(app: &mut App) {
     app.builder.asi_choices.insert(lvl, label.clone());
 
     // Update local progression manifest if present
-    if let Some(ref mut manifest) = app.builder.progression_manifest {
-        if let Some(dp) = manifest
+    if let Some(ref mut manifest) = app.builder.progression_manifest
+        && let Some(dp) = manifest
             .decision_points
             .iter_mut()
             .find(|dp| dp.level == lvl && dp.choice_type == "asi")
-        {
-            dp.status = crate::models::DecisionStatus::Complete;
-            dp.current_choices = vec![crate::models::DecisionPointChoice {
-                id: "asi".to_string(),
-                description: label.clone(),
-            }];
-        }
+    {
+        dp.status = crate::models::DecisionStatus::Complete;
+        dp.current_choices = vec![crate::models::DecisionPointChoice {
+            id: "asi".to_string(),
+            description: label.clone(),
+        }];
     }
 
     let char_id = app
@@ -1332,7 +1273,8 @@ fn submit_asi_feat(app: &mut App) {
     use crate::models::app_state::AsiModalStage;
 
     let lvl = app.builder.progression_slot_level.unwrap_or(4);
-    let search = &app.builder.asi_feat_search;
+    let search_val = app.builder.asi_feat_search.value().to_owned();
+    let search = search_val.as_str();
     let filtered = get_valid_asi_feats(&app.all_feats, lvl, search);
 
     let cursor = app
@@ -1353,18 +1295,17 @@ fn submit_asi_feat(app: &mut App) {
     app.builder.asi_choices.insert(lvl, feat.name.clone());
 
     // Update local progression manifest if present
-    if let Some(ref mut manifest) = app.builder.progression_manifest {
-        if let Some(dp) = manifest
+    if let Some(ref mut manifest) = app.builder.progression_manifest
+        && let Some(dp) = manifest
             .decision_points
             .iter_mut()
             .find(|dp| dp.level == lvl && dp.choice_type == "asi")
-        {
-            dp.status = crate::models::DecisionStatus::Complete;
-            dp.current_choices = vec![crate::models::DecisionPointChoice {
-                id: feat.id.to_string(),
-                description: feat.name.clone(),
-            }];
-        }
+    {
+        dp.status = crate::models::DecisionStatus::Complete;
+        dp.current_choices = vec![crate::models::DecisionPointChoice {
+            id: feat.id.to_string(),
+            description: feat.name.clone(),
+        }];
     }
 
     let char_id = app
@@ -1423,13 +1364,10 @@ fn render_progression_wm_modal(app: &mut App, frame: &mut Frame, area: Rect) {
                 Span::styled(
                     w.name.clone(),
                     Style::default()
-                        .fg(Color::White)
+                        .fg(theme::NORMAL_TEXT_COLOR)
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(
-                    format!("  [{}]", mastery_prop),
-                    Style::default().fg(Color::Cyan),
-                ),
+                Span::styled(format!("  [{}]", mastery_prop), theme::section_title()),
             ]))
         })
         .collect();
@@ -1440,18 +1378,9 @@ fn render_progression_wm_modal(app: &mut App, frame: &mut Frame, area: Rect) {
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .border_style(
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ),
+                .border_style(theme::section_title()),
         )
-        .highlight_style(
-            Style::default()
-                .bg(Color::Cyan)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD))
         .highlight_symbol(">> ");
 
     frame.render_stateful_widget(list, popup_area, &mut app.builder.feat_list_state);
@@ -1489,19 +1418,18 @@ fn handle_progression_wm_modal_key(app: &mut App, key: KeyEvent) {
                     app.builder.weapon_mastery_choices.push(wname.clone());
                 }
                 let lvl = app.builder.progression_slot_level.unwrap_or(1);
-                if let Some(ref mut manifest) = app.builder.progression_manifest {
-                    if let Some(dp) = manifest
+                if let Some(ref mut manifest) = app.builder.progression_manifest
+                    && let Some(dp) = manifest
                         .decision_points
                         .iter_mut()
                         .find(|dp| dp.level == lvl && dp.choice_type == "weapon_mastery")
-                    {
-                        dp.status = crate::models::DecisionStatus::Complete;
-                        if !dp.current_choices.iter().any(|c| c.description == wname) {
-                            dp.current_choices.push(crate::models::DecisionPointChoice {
-                                id: wname.clone(),
-                                description: wname.clone(),
-                            });
-                        }
+                {
+                    dp.status = crate::models::DecisionStatus::Complete;
+                    if !dp.current_choices.iter().any(|c| c.description == wname) {
+                        dp.current_choices.push(crate::models::DecisionPointChoice {
+                            id: wname.clone(),
+                            description: wname.clone(),
+                        });
                     }
                 }
                 app.status_msg = format!("Weapon Mastery '{}' selected.", wname);
@@ -1525,11 +1453,7 @@ fn render_feature_detail_modal(app: &mut App, frame: &mut Frame, area: Rect) {
                 Block::default()
                     .title(format!(" {} ", title))
                     .borders(Borders::ALL)
-                    .border_style(
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD),
-                    ),
+                    .border_style(theme::warning_text().add_modifier(Modifier::BOLD)),
             )
             .wrap(Wrap { trim: true })
             .scroll((app.builder.feature_modal_scroll, 0));

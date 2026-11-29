@@ -398,10 +398,10 @@ impl App {
                     if let Some(n) = val.as_i64() {
                         return n as i32;
                     }
-                    if let Some(obj) = val.as_object() {
-                        if let Some(ac) = obj.get("ac").and_then(|v| v.as_i64()) {
-                            return ac as i32;
-                        }
+                    if let Some(obj) = val.as_object()
+                        && let Some(ac) = obj.get("ac").and_then(|v| v.as_i64())
+                    {
+                        return ac as i32;
                     }
                     0
                 };
@@ -475,18 +475,16 @@ impl App {
                         item.name
                     );
 
-                    if let Some(props) = &item.properties {
-                        if !props.is_empty() {
-                            desc.push_str("\n\nProperties:\n");
-                            for prop in props {
-                                let code =
-                                    crate::utils::weapon_properties::parse_property_code(prop);
-                                let prop_name =
-                                    crate::utils::weapon_properties::property_name(code);
-                                let prop_desc =
-                                    crate::utils::weapon_properties::property_description(code);
-                                desc.push_str(&format!("{}. {}\n", prop_name, prop_desc));
-                            }
+                    if let Some(props) = &item.properties
+                        && !props.is_empty()
+                    {
+                        desc.push_str("\n\nProperties:\n");
+                        for prop in props {
+                            let code = crate::utils::weapon_properties::parse_property_code(prop);
+                            let prop_name = crate::utils::weapon_properties::property_name(code);
+                            let prop_desc =
+                                crate::utils::weapon_properties::property_description(code);
+                            desc.push_str(&format!("{}. {}\n", prop_name, prop_desc));
                         }
                     }
 
@@ -661,18 +659,18 @@ impl App {
     /// The ability that governs spellcasting for the character's class.
     pub fn spellcasting_ability(&self) -> Option<&'static str> {
         // First try to look up from the actual class data
-        if let Some(class) = self.classes.iter().find(|cl| cl.id == self.active_class_id) {
-            if let Some(ability) = &class.spellcasting_ability {
-                return Some(match ability.to_lowercase().as_str() {
-                    "strength" => "str",
-                    "dexterity" => "dex",
-                    "constitution" => "con",
-                    "intelligence" => "int",
-                    "wisdom" => "wis",
-                    "charisma" => "cha",
-                    _ => "cha",
-                });
-            }
+        if let Some(class) = self.classes.iter().find(|cl| cl.id == self.active_class_id)
+            && let Some(ability) = &class.spellcasting_ability
+        {
+            return Some(match ability.to_lowercase().as_str() {
+                "strength" => "str",
+                "dexterity" => "dex",
+                "constitution" => "con",
+                "intelligence" => "int",
+                "wisdom" => "wis",
+                "charisma" => "cha",
+                _ => "cha",
+            });
         }
         // Fallback based on class name
         match self.char_class_name.to_lowercase().as_str() {
@@ -714,40 +712,40 @@ impl App {
         // For each class entry in char_classes
         for cc in &self.char_classes {
             // Find class name and spellcasting ability from compendium
-            if let Some(class_data) = self.classes.iter().find(|c| c.id == cc.class_id) {
-                if let Some(ability_name) = &class_data.spellcasting_ability {
-                    let ability_key = match ability_name.to_lowercase().as_str() {
-                        "strength" => "str",
-                        "dexterity" => "dex",
-                        "constitution" => "con",
-                        "intelligence" => "int",
-                        "wisdom" => "wis",
-                        "charisma" => "cha",
-                        _ => "cha",
-                    };
-                    let score = crate::models::rules::ch_ability_score(character, ability_key);
-                    let modifier = crate::models::rules::ability_modifier(score);
-                    let char_level = crate::models::rules::level_from_xp(character.experience_pts);
-                    let prof = crate::models::rules::proficiency_bonus(char_level);
+            if let Some(class_data) = self.classes.iter().find(|c| c.id == cc.class_id)
+                && let Some(ability_name) = &class_data.spellcasting_ability
+            {
+                let ability_key = match ability_name.to_lowercase().as_str() {
+                    "strength" => "str",
+                    "dexterity" => "dex",
+                    "constitution" => "con",
+                    "intelligence" => "int",
+                    "wisdom" => "wis",
+                    "charisma" => "cha",
+                    _ => "cha",
+                };
+                let score = crate::models::rules::ch_ability_score(character, ability_key);
+                let modifier = crate::models::rules::ability_modifier(score);
+                let char_level = crate::models::rules::level_from_xp(character.experience_pts);
+                let prof = crate::models::rules::proficiency_bonus(char_level);
 
-                    results.push((
-                        class_data.name.clone(),
-                        modifier,
-                        prof + modifier,
-                        8 + prof + modifier,
-                    ));
-                }
+                results.push((
+                    class_data.name.clone(),
+                    modifier,
+                    prof + modifier,
+                    8 + prof + modifier,
+                ));
             }
         }
 
         // If empty, fall back to single-class method
-        if results.is_empty() {
-            if let (Some(atk), Some(dc)) = (self.spell_attack_bonus(), self.spell_save_dc()) {
-                let ability = self.spellcasting_ability().unwrap_or("");
-                let score = crate::models::rules::ch_ability_score(character, ability);
-                let modifier = crate::models::rules::ability_modifier(score);
-                results.push((self.char_class_name.clone(), modifier, atk, dc));
-            }
+        if results.is_empty()
+            && let (Some(atk), Some(dc)) = (self.spell_attack_bonus(), self.spell_save_dc())
+        {
+            let ability = self.spellcasting_ability().unwrap_or("");
+            let score = crate::models::rules::ch_ability_score(character, ability);
+            let modifier = crate::models::rules::ability_modifier(score);
+            results.push((self.char_class_name.clone(), modifier, atk, dc));
         }
 
         results
@@ -766,10 +764,10 @@ impl App {
             if let Some(n) = r.speed.as_i64() {
                 return n as i32;
             }
-            if let Some(obj) = r.speed.as_object() {
-                if let Some(walk) = obj.get("walk").and_then(|v| v.as_i64()) {
-                    return walk as i32;
-                }
+            if let Some(obj) = r.speed.as_object()
+                && let Some(walk) = obj.get("walk").and_then(|v| v.as_i64())
+            {
+                return walk as i32;
             }
         }
         30 // fallback
@@ -872,10 +870,9 @@ impl App {
                 if let Some(spell) = self.all_spells.iter().find(|s| {
                     let s_name = s.name.to_lowercase();
                     s_name == target_name || s_name.starts_with(&format!("{} ", target_name))
-                }) {
-                    if !to_add.iter().any(|(id, _)| *id == spell.id) {
-                        to_add.push((spell.id, self.char_class_name.clone()));
-                    }
+                }) && !to_add.iter().any(|(id, _)| *id == spell.id)
+                {
+                    to_add.push((spell.id, self.char_class_name.clone()));
                 }
             }
         }
@@ -968,10 +965,9 @@ impl App {
                         if let Some(spell) = all_spells
                             .iter()
                             .find(|s| s.name.eq_ignore_ascii_case(spell_name))
+                            && !out.iter().any(|(id, _)| *id == spell.id)
                         {
-                            if !out.iter().any(|(id, _)| *id == spell.id) {
-                                out.push((spell.id, source_name.to_string()));
-                            }
+                            out.push((spell.id, source_name.to_string()));
                         }
                     }
                 }
@@ -1032,50 +1028,47 @@ impl App {
         out: &mut Vec<Vec<(String, String)>>,
     ) {
         for entry in entries {
-            match entry {
-                serde_json::Value::Object(obj) => {
-                    if obj.get("type").and_then(|t| t.as_str()) == Some("table") {
-                        if let Some(rows) = obj.get("rows").and_then(|r| r.as_array()) {
-                            let mut pairs = Vec::new();
-                            for row in rows {
-                                if let Some(arr) = row.as_array() {
-                                    if arr.len() >= 2 {
-                                        let level_s = arr[0].as_str().unwrap_or("");
-                                        let spells_val = &arr[1];
-                                        let spells_s = match spells_val {
-                                            serde_json::Value::String(s) => s.clone(),
-                                            serde_json::Value::Array(a) => a
-                                                .iter()
-                                                .filter_map(|v| v.as_str())
-                                                .collect::<Vec<_>>()
-                                                .join("•"),
-                                            _ => String::new(),
-                                        };
-                                        if !level_s.is_empty() && !spells_s.is_empty() {
-                                            pairs.push((level_s.to_string(), spells_s));
-                                        }
-                                    }
-                                }
-                            }
-                            if !pairs.is_empty() {
-                                out.push(pairs);
+            if let serde_json::Value::Object(obj) = entry {
+                if obj.get("type").and_then(|t| t.as_str()) == Some("table")
+                    && let Some(rows) = obj.get("rows").and_then(|r| r.as_array())
+                {
+                    let mut pairs = Vec::new();
+                    for row in rows {
+                        if let Some(arr) = row.as_array()
+                            && arr.len() >= 2
+                        {
+                            let level_s = arr[0].as_str().unwrap_or("");
+                            let spells_val = &arr[1];
+                            let spells_s = match spells_val {
+                                serde_json::Value::String(s) => s.clone(),
+                                serde_json::Value::Array(a) => a
+                                    .iter()
+                                    .filter_map(|v| v.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join("•"),
+                                _ => String::new(),
+                            };
+                            if !level_s.is_empty() && !spells_s.is_empty() {
+                                pairs.push((level_s.to_string(), spells_s));
                             }
                         }
                     }
-                    // Recurse into sub-entries (5etools often nests: entries → entries → table)
-                    if let Some(sub) = obj.get("entries") {
-                        if let Some(arr) = sub.as_array() {
-                            Self::collect_tables_from_entries(arr, out);
-                        }
-                    }
-                    // Also check for items (type: "list" often has refs to spells)
-                    if let Some(items) = obj.get("items") {
-                        if let Some(arr) = items.as_array() {
-                            Self::collect_tables_from_entries(arr, out);
-                        }
+                    if !pairs.is_empty() {
+                        out.push(pairs);
                     }
                 }
-                _ => {}
+                // Recurse into sub-entries (5etools often nests: entries → entries → table)
+                if let Some(sub) = obj.get("entries")
+                    && let Some(arr) = sub.as_array()
+                {
+                    Self::collect_tables_from_entries(arr, out);
+                }
+                // Also check for items (type: "list" often has refs to spells)
+                if let Some(items) = obj.get("items")
+                    && let Some(arr) = items.as_array()
+                {
+                    Self::collect_tables_from_entries(arr, out);
+                }
             }
         }
     }
@@ -1087,7 +1080,7 @@ impl App {
         source_name: &str,
         out: &mut Vec<(i32, String)>,
     ) {
-        for part in raw.split(|c| c == ',' || c == '•') {
+        for part in raw.split([',', '•']) {
             let spell_name = part.trim().split('|').next().unwrap_or(part.trim()).trim();
             if spell_name.is_empty() {
                 continue;
@@ -1095,10 +1088,9 @@ impl App {
             if let Some(spell) = all_spells
                 .iter()
                 .find(|s| s.name.eq_ignore_ascii_case(spell_name))
+                && !out.iter().any(|(id, _)| *id == spell.id)
             {
-                if !out.iter().any(|(id, _)| *id == spell.id) {
-                    out.push((spell.id, source_name.to_string()));
-                }
+                out.push((spell.id, source_name.to_string()));
             }
         }
     }
@@ -1117,7 +1109,7 @@ impl App {
 
     pub fn filtered_mastery_weapons(&self) -> Vec<&Item> {
         let search = if self.screen == Screen::CharacterBuilder {
-            self.builder.feat_picker_search.to_lowercase()
+            self.builder.feat_picker_search.value().to_lowercase()
         } else {
             self.picker_search.to_lowercase()
         };
@@ -1172,10 +1164,9 @@ impl App {
                 };
                 if let Ok(updated) =
                     rt.block_on(self.client.patch_proficiency(char_id, prof.id, &req))
+                    && let Some(p) = self.char_proficiencies.iter_mut().find(|p| p.id == prof.id)
                 {
-                    if let Some(p) = self.char_proficiencies.iter_mut().find(|p| p.id == prof.id) {
-                        p.proficiency_type = updated.proficiency_type;
-                    }
+                    p.proficiency_type = updated.proficiency_type;
                 }
             }
             Some(prof) => {
@@ -1246,8 +1237,46 @@ impl App {
         add_skills(self.builder.skill_choices.clone(), "class");
 
         // 2. Background (fixed skills, not chosen by the user — still included in the list)
-        // TODO: implement parsing background skills from bg_id if present
-        // if let Some(bg_id) = self.builder.bg_id { ... }
+        if let Some(bg_id) = self.builder.bg_id
+            && let Some(bg) = self.backgrounds.iter().find(|b| b.id == bg_id)
+        {
+            // Extract skills from background using the same logic as format_mechanic_list
+            let mut bg_skills = Vec::new();
+            if let Some(list) = &bg.skill_proficiencies {
+                for val in list {
+                    match val {
+                        serde_json::Value::String(s) => {
+                            bg_skills.push(s.to_string());
+                        }
+                        serde_json::Value::Object(map) => {
+                            for (k, v) in map {
+                                if let Some(true) = v.as_bool() {
+                                    bg_skills.push(k.to_string());
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            // Normalize skill names for consistent comparison
+            let normalized_bg_skills: Vec<String> = bg_skills
+                .iter()
+                .map(|s| {
+                    let mut chars = s.chars();
+                    match chars.next() {
+                        None => String::new(),
+                        Some(f) => {
+                            let mut result = f.to_uppercase().collect::<String>();
+                            result.push_str(&chars.as_str()[1..]);
+                            result
+                        }
+                    }
+                })
+                .collect();
+
+            add_skills(normalized_bg_skills, "background");
+        }
 
         // 3. Species (Human Skillful, dll)
         if let Some(ref race_skill) = self.builder.race_skill_choice {
@@ -1304,6 +1333,7 @@ impl App {
     pub fn save_draft(&mut self) -> bool {
         let draft = crate::models::CharacterDraft {
             current_step: match self.builder.step {
+                CharacterCreationStep::Name => 0,
                 CharacterCreationStep::Class => 1,
                 CharacterCreationStep::Background => 2,
                 CharacterCreationStep::Species => 3,
@@ -1314,8 +1344,8 @@ impl App {
             class_id: self.builder.class_id,
             level: self.builder.level,
             subclass_id: self.builder.subclass_id,
-            name: self.builder.name.clone(),
-            personality: self.builder.trait_text.clone(),
+            name: self.builder.name.value().to_owned(),
+            personality: self.builder.trait_text.value().to_owned(),
             background_id: self.builder.bg_id,
             background_feat_id: self.builder.background_feat_id,
             species_id: self.builder.race_id,
@@ -1325,10 +1355,10 @@ impl App {
         };
 
         let draft_json = serde_json::to_string(&draft).unwrap_or_default();
-        let draft_name = if self.builder.name.trim().is_empty() {
+        let draft_name = if self.builder.name.value().trim().is_empty() {
             "[DRAFT] Untitled".to_string()
         } else {
-            format!("[DRAFT] {}", self.builder.name.trim())
+            format!("[DRAFT] {}", self.builder.name.value().trim())
         };
 
         let rt = self.rt.clone();

@@ -1,4 +1,5 @@
 use crate::models::features::Feature;
+use crate::widgets::text_input::TextInputState;
 use ratatui::widgets::{ListState, TableState};
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +14,7 @@ pub enum Screen {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CharacterCreationStep {
+    Name,
     Class,
     Background,
     Species,
@@ -37,6 +39,7 @@ pub struct BgAbilityChoice {
 /// State for the choice-picker modal opened when the user presses Enter on a
 /// feature slot in the Class Manager feature list.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // fields populated for future feature-choice modal wiring
 pub struct FeatureChoiceModal {
     /// The `ClassFeature.id` this modal is choosing for.
     pub feature_id: i32,
@@ -52,25 +55,34 @@ pub struct FeatureChoiceModal {
     pub cursor: usize,
 }
 
+// Several BuilderState fields are written by orphaned sub-step modules
+// (step_summary, step_details, step_spells, …) that are not yet declared in
+// `ui/builder/mod.rs`.  They are kept because the builder rework (Phase 1b+)
+// will wire those steps back in.  `dead_code` is silenced at the struct level
+// until then.
+#[allow(dead_code)]
 pub struct BuilderState {
     pub step: CharacterCreationStep,
-    pub name: String,
+    pub name: TextInputState,
     pub race_id: Option<i32>,
     /// The class that has been **confirmed** (Tab/confirm) and will be saved.
     pub class_id: Option<i32>,
     /// The class currently **highlighted for preview** (Enter in the list).
     /// The right pane renders this class's details; it becomes `class_id` on Tab-confirm.
+    #[allow(dead_code)] // preview highlight wired in the picker rework
     pub previewed_class_id: Option<i32>,
     pub subclass_id: Option<i32>,
     pub bg_id: Option<i32>,
-    pub bonus_feat_id: Option<i32>, // race/species bonus feat (Versatile)
+    #[allow(dead_code)] // race/species bonus feat (Versatile) — wired in species picker rework
+    pub bonus_feat_id: Option<i32>,
     pub background_feat_id: Option<i32>, // background bonus feat
     pub race_skill_choice: Option<String>, // Human Skillful: bonus skill proficiency
-    pub feat_picker_search: String,
+    pub feat_picker_search: TextInputState,
     pub feat_picker_index: usize,
-    pub class_search: String,
-    pub background_search: String,
-    pub race_search: String,
+    #[allow(dead_code)] // class-step search: wired in the shared-picker rework
+    pub class_search: TextInputState,
+    pub background_search: TextInputState,
+    pub race_search: TextInputState,
 
     // Feature interpreter — stores the structured feature currently driving an
     // "extra" builder step (FeatWeaponMastery / FeatSkillChoice).
@@ -94,21 +106,23 @@ pub struct BuilderState {
 
     // Proficiencies & Choices
     pub skill_choices: Vec<String>,
+    pub background_skill_replacements: Vec<String>, // Skills chosen to replace duplicate background skills
+    pub show_background_skill_replacement: bool, // Whether to show replacement modal when conflict detected
 
     // Equipment & Spells
     pub equipment_option: Option<usize>, // 0 for starting equip, 1 for gold
     pub known_spells: Vec<i32>,
 
     // Details
-    pub age: String,
-    pub height: String,
-    pub weight: String,
-    pub appearance: String, // eye, hair, skin
-    pub alignment: String,
-    pub trait_text: String,
-    pub ideal: String,
-    pub bond: String,
-    pub flaw: String,
+    pub age: TextInputState,
+    pub height: TextInputState,
+    pub weight: TextInputState,
+    pub appearance: TextInputState, // eye, hair, skin
+    pub alignment: String,          // kept as String: driven by list picker, not typed
+    pub trait_text: TextInputState,
+    pub ideal: TextInputState,
+    pub bond: TextInputState,
+    pub flaw: TextInputState,
 
     // Orchestration & Limits
     pub skip_subclass: bool,
@@ -180,7 +194,7 @@ pub struct BuilderState {
     /// Skill choice modal state
     pub show_skill_choice_modal: bool,
     pub skill_choice_list_state: ListState,
-    pub skill_choice_search: String,
+    pub skill_choice_search: TextInputState,
     pub skill_choice_cursor: usize,
     pub skill_choice_slot: usize, // Which skill slot (0-indexed)
 
@@ -206,9 +220,19 @@ pub struct BuilderState {
     /// Cursor within the 6-stat picker list.
     pub asi_stat_picker_cursor: usize,
     /// Search string for the feat picker inside the ASI modal.
-    pub asi_feat_search: String,
+    pub asi_feat_search: TextInputState,
     /// Cursor within the filtered feat list in the ASI modal.
     pub asi_feat_cursor: usize,
+    /// Scroll state for the background detail panel
+    pub bg_detail_scroll: u16,
+    /// Scroll state for the background skill picker
+    pub bg_skill_scroll: u16,
+    /// Background skill picker cursor
+    pub bg_skill_cursor: usize,
+    // UI state for background skill replacement modal
+    pub background_skill_replacement_modal_open: bool,
+    pub background_skill_replacement_search: TextInputState,
+    pub background_skill_replacement_cursor: usize,
 }
 
 /// Tracks which stage the multi-step ASI / Feat modal is on.
@@ -227,7 +251,7 @@ impl Default for BuilderState {
     fn default() -> Self {
         Self {
             step: CharacterCreationStep::Class,
-            name: String::new(),
+            name: TextInputState::new(60),
             race_id: None,
             class_id: None,
             previewed_class_id: None,
@@ -236,11 +260,11 @@ impl Default for BuilderState {
             bonus_feat_id: None,
             background_feat_id: None,
             race_skill_choice: None,
-            feat_picker_search: String::new(),
+            feat_picker_search: TextInputState::new(0),
             feat_picker_index: 0,
-            class_search: String::new(),
-            background_search: String::new(),
-            race_search: String::new(),
+            class_search: TextInputState::new(0),
+            background_search: TextInputState::new(0),
+            race_search: TextInputState::new(0),
             builder_pending_feature: None,
             weapon_mastery_choices: Vec::new(),
             feat_skill_choices: Vec::new(),
@@ -255,15 +279,15 @@ impl Default for BuilderState {
             skill_choices: Vec::new(),
             equipment_option: None,
             known_spells: Vec::new(),
-            age: String::new(),
-            height: String::new(),
-            weight: String::new(),
-            appearance: String::new(),
+            age: TextInputState::new(0),
+            height: TextInputState::new(0),
+            weight: TextInputState::new(0),
+            appearance: TextInputState::new(0),
             alignment: String::new(),
-            trait_text: String::new(),
-            ideal: String::new(),
-            bond: String::new(),
-            flaw: String::new(),
+            trait_text: TextInputState::new(0),
+            ideal: TextInputState::new(0),
+            bond: TextInputState::new(0),
+            flaw: TextInputState::new(0),
             skip_subclass: false,
             spellcasting_type: String::new(),
             language_count: 0,
@@ -309,7 +333,7 @@ impl Default for BuilderState {
             feature_choice_modal: None,
             show_skill_choice_modal: false,
             skill_choice_list_state: ListState::default().with_selected(Some(0)),
-            skill_choice_search: String::new(),
+            skill_choice_search: TextInputState::new(0),
             skill_choice_cursor: 0,
             skill_choice_slot: 0,
             progression_manifest: None,
@@ -323,12 +347,21 @@ impl Default for BuilderState {
             asi_active_slot: 0,
             asi_stat_picker_open: false,
             asi_stat_picker_cursor: 0,
-            asi_feat_search: String::new(),
+            asi_feat_search: TextInputState::new(0),
             asi_feat_cursor: 0,
+            bg_detail_scroll: 0,
+            bg_skill_scroll: 0,
+            bg_skill_cursor: 0,
+            background_skill_replacements: Vec::new(),
+            show_background_skill_replacement: false,
+            background_skill_replacement_modal_open: false,
+            background_skill_replacement_search: TextInputState::new(0),
+            background_skill_replacement_cursor: 0,
         }
     }
 }
 impl BuilderState {
+    #[allow(dead_code)] // kept for future validation wiring
     pub fn all_abilities_set(&self) -> bool {
         match self.ability_mode {
             AbilityMode::Manual => true,
@@ -346,12 +379,14 @@ pub enum AuthMode {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AbilityMode {
     Manual,
+    #[allow(dead_code)] // reserved: standard-array mode returns in the picker rework
     StandardArray,
 }
 
 /// Method used in the 5-step builder's ability score allocation step.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AbilityMethod {
+    #[allow(dead_code)] // reserved: standard-array mode re-enters in the picker rework
     StandardArray,
     PointBuy,
     Manual,

@@ -1,3 +1,4 @@
+use crate::theme;
 /// Builder step: pick skill proficiencies granted by the pending feat.
 ///
 /// Driven by `BuilderState::builder_pending_feature = Feature::SkillChoice { choose }`.
@@ -61,15 +62,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     );
     let title = Paragraph::new(title_text)
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
 
     // ── Skill list ────────────────────────────────────────────────────────────
-    let search = app.builder.feat_picker_search.to_lowercase();
+    let search = app.builder.feat_picker_search.value().to_lowercase();
     let filtered: Vec<&str> = ALL_SKILLS
         .iter()
         .copied()
@@ -87,12 +86,12 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     .split(body[0]);
 
     frame.render_widget(
-        Paragraph::new("  Search:").style(Style::default().fg(Color::DarkGray)),
+        Paragraph::new("  Search:").style(theme::muted_text()),
         search_chunks[0],
     );
     frame.render_widget(
-        Paragraph::new(format!("  {}▌", app.builder.feat_picker_search))
-            .style(Style::default().fg(Color::Yellow)),
+        Paragraph::new(app.builder.feat_picker_search.display_with_cursor_prefixed())
+            .style(theme::warning_text()),
         search_chunks[1],
     );
 
@@ -126,19 +125,17 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                     .unwrap_or(false);
             let current = i == app.builder.feat_picker_index;
             let (prefix, color, suffix) = if chosen {
-                ("✓ ", Color::Green, "")
+                ("✓ ", theme::SUCCESS_COLOR, "")
             } else if is_replacement {
                 // Class or Species already has this skill → show the replacement indicator
-                ("⚠ ", Color::Yellow, " (Already known — pick a replacement)")
+                ("⚠ ", theme::WARNING_COLOR, " (Already known — pick a replacement)")
             } else {
-                ("  ", Color::White, "")
+                ("  ", theme::NORMAL_TEXT_COLOR, "")
             };
             let style = if current {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
+                theme::warning_text().add_modifier(Modifier::BOLD)
             } else if chosen {
-                Style::default().fg(Color::Green)
+                theme::success_text()
             } else {
                 Style::default().fg(color)
             };
@@ -154,9 +151,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             choose
         )))
         .highlight_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         )
         .highlight_symbol(" > ");
 
@@ -168,7 +163,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         .builder
         .feat_skill_choices
         .iter()
-        .map(|s| ListItem::new(format!("  • {}", s)).style(Style::default().fg(Color::Green)))
+        .map(|s| ListItem::new(format!("  • {}", s)).style(theme::success_text()))
         .collect();
     let chosen_list = List::new(chosen_items).block(
         Block::default()
@@ -186,13 +181,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             chosen_count, choose
         )
     };
-    let help_w = Paragraph::new(help).style(Style::default().fg(Color::DarkGray));
+    let help_w = Paragraph::new(help).style(theme::muted_text());
     frame.render_widget(help_w, outer[2]);
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
     let choose = choose_count(app) as usize;
-    let search = app.builder.feat_picker_search.to_lowercase();
+    let search = app.builder.feat_picker_search.value().to_lowercase();
     let filtered: Vec<&str> = ALL_SKILLS
         .iter()
         .copied()
@@ -218,15 +213,15 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char(c) if c != ' ' => {
-            app.builder.feat_picker_search.push(c);
+            app.builder.feat_picker_search.insert(c);
             app.builder.feat_picker_index = 0;
         }
         KeyCode::Backspace => {
-            app.builder.feat_picker_search.pop();
+            app.builder.feat_picker_search.delete_before();
             app.builder.feat_picker_index = 0;
         }
         KeyCode::Char(' ') | KeyCode::Enter => {
-            let search = app.builder.feat_picker_search.to_lowercase();
+            let search = app.builder.feat_picker_search.value().to_lowercase();
             let filtered: Vec<&str> = ALL_SKILLS
                 .iter()
                 .copied()

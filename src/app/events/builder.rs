@@ -29,31 +29,31 @@ pub fn submit_character_from_builder(app: &mut App) {
     let notes = {
         let mut parts = Vec::new();
         if !b.age.is_empty() {
-            parts.push(format!("Age: {}", b.age));
+            parts.push(format!("Age: {}", b.age.value()));
         }
         if !b.height.is_empty() {
-            parts.push(format!("Height: {}", b.height));
+            parts.push(format!("Height: {}", b.height.value()));
         }
         if !b.weight.is_empty() {
-            parts.push(format!("Weight: {}", b.weight));
+            parts.push(format!("Weight: {}", b.weight.value()));
         }
         if !b.appearance.is_empty() {
-            parts.push(format!("Appearance: {}", b.appearance));
+            parts.push(format!("Appearance: {}", b.appearance.value()));
         }
         if !b.alignment.is_empty() {
             parts.push(format!("Alignment: {}", b.alignment));
         }
         if !b.trait_text.is_empty() {
-            parts.push(format!("Personality: {}", b.trait_text));
+            parts.push(format!("Personality: {}", b.trait_text.value()));
         }
         if !b.ideal.is_empty() {
-            parts.push(format!("Ideal: {}", b.ideal));
+            parts.push(format!("Ideal: {}", b.ideal.value()));
         }
         if !b.bond.is_empty() {
-            parts.push(format!("Bond: {}", b.bond));
+            parts.push(format!("Bond: {}", b.bond.value()));
         }
         if !b.flaw.is_empty() {
-            parts.push(format!("Flaw: {}", b.flaw));
+            parts.push(format!("Flaw: {}", b.flaw.value()));
         }
         // Skill proficiencies are now synced via the /proficiencies endpoint (not the notes tag).
         // The [SKILLS:...] tag is kept only as a legacy fallback for old data.
@@ -81,7 +81,7 @@ pub fn submit_character_from_builder(app: &mut App) {
     langs.extend(b.chosen_languages.iter().cloned());
 
     let req = CreateCharacterRequest {
-        name: b.name.trim().to_string(),
+        name: b.name.value().trim().to_string(),
         class_id,
         race_id: b.race_id,
         subrace_id: None,
@@ -167,15 +167,14 @@ pub fn submit_character_from_builder(app: &mut App) {
                 }
 
                 // From background
-                if let Some(bg_id) = app.builder.bg_id {
-                    if let Some(bg) = app.backgrounds.iter().find(|b| b.id == bg_id) {
-                        if let Some(eq) = &bg.starting_equipment {
-                            // Background format is an array of choice objects
-                            let wrapped = serde_json::json!({ "defaultData": eq });
-                            let mut bg_items = App::parse_starting_equipment_items(&wrapped);
-                            items_to_add.append(&mut bg_items);
-                        }
-                    }
+                if let Some(bg_id) = app.builder.bg_id
+                    && let Some(bg) = app.backgrounds.iter().find(|b| b.id == bg_id)
+                    && let Some(eq) = &bg.starting_equipment
+                {
+                    // Background format is an array of choice objects
+                    let wrapped = serde_json::json!({ "defaultData": eq });
+                    let mut bg_items = App::parse_starting_equipment_items(&wrapped);
+                    items_to_add.append(&mut bg_items);
                 }
 
                 if !items_to_add.is_empty() {

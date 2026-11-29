@@ -1,10 +1,11 @@
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
+use crate::theme;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
 };
@@ -49,10 +50,10 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 
             let style = if is_selected {
                 Style::default()
-                    .fg(Color::Green)
+                    .fg(theme::SUCCESS_COLOR)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::White)
+                theme::normal_text()
             };
 
             ListItem::new(Line::from(vec![
@@ -74,30 +75,20 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .title(header)
-                .border_style(
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ),
+                .border_style(theme::section_title()),
         )
-        .highlight_style(
-            Style::default()
-                .bg(Color::Cyan)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD))
         .highlight_symbol(">> ");
 
     frame.render_stateful_widget(list, body[0], &mut app.builder.list_state);
 
     // Right panel: Info
-    let mut info_lines = Vec::new();
-    info_lines.push(Line::from(""));
+    let mut info_lines = vec![Line::from("")];
     info_lines.push(Line::from(Span::styled(
         "Languages",
         Style::default()
             .add_modifier(Modifier::BOLD)
-            .fg(Color::Yellow),
+            .fg(theme::WARNING_COLOR),
     )));
     info_lines.push(Line::from(""));
     info_lines.push(Line::from(
@@ -113,14 +104,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     if selected_count < 2 {
         info_lines.push(Line::from(Span::styled(
             "You must select exactly 2 languages.",
-            Style::default().fg(Color::Red),
+            theme::error_text(),
         )));
     }
 
     if !app.status_msg.is_empty() {
         info_lines.push(Line::from(Span::styled(
             app.status_msg.clone(),
-            Style::default().fg(Color::LightYellow),
+            theme::warning_text(),
         )));
     }
 
@@ -129,7 +120,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .title(" Info ")
-                .border_style(Style::default().fg(Color::DarkGray)),
+                .border_style(theme::muted_text()),
         )
         .wrap(Wrap { trim: true });
 
@@ -137,7 +128,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 
     // Footer
     let help = "Space toggle selection   Enter confirm   Esc back to Species";
-    let help_p = Paragraph::new(help).style(Style::default().fg(Color::DarkGray));
+    let help_p = Paragraph::new(help).style(theme::muted_text());
     frame.render_widget(help_p, outer[2]);
 }
 
@@ -170,16 +161,16 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Char(' ') => {
             app.status_msg.clear();
-            if let Some(idx) = app.builder.list_state.selected() {
-                if let Some(lang) = STANDARD_LANGUAGES.get(idx) {
-                    let lang_str = lang.to_string();
-                    if app.builder.chosen_languages.iter().any(|l| l == &lang_str) {
-                        app.builder.chosen_languages.retain(|l| l != &lang_str);
-                    } else if app.builder.chosen_languages.len() < 2 {
-                        app.builder.chosen_languages.push(lang_str);
-                    } else {
-                        app.status_msg = "You have already selected 2 languages.".to_string();
-                    }
+            if let Some(idx) = app.builder.list_state.selected()
+                && let Some(lang) = STANDARD_LANGUAGES.get(idx)
+            {
+                let lang_str = lang.to_string();
+                if app.builder.chosen_languages.iter().any(|l| l == &lang_str) {
+                    app.builder.chosen_languages.retain(|l| l != &lang_str);
+                } else if app.builder.chosen_languages.len() < 2 {
+                    app.builder.chosen_languages.push(lang_str);
+                } else {
+                    app.status_msg = "You have already selected 2 languages.".to_string();
                 }
             }
         }

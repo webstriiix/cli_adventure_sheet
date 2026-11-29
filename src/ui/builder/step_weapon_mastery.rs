@@ -1,3 +1,4 @@
+use crate::theme;
 /// Builder step: pick weapon masteries granted by the pending feat.
 ///
 /// Driven by `BuilderState::builder_pending_feature = Feature::WeaponMastery { choose }`.
@@ -41,9 +42,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     );
     let title = Paragraph::new(title_text)
         .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            theme::section_title(),
         )
         .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, outer[0]);
@@ -59,14 +58,14 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     ])
     .split(body[0]);
 
-    let search_label = Paragraph::new("  Search:").style(Style::default().fg(Color::DarkGray));
+    let search_label = Paragraph::new("  Search:").style(theme::muted_text());
     frame.render_widget(search_label, search_chunks[0]);
 
-    let search_input = Paragraph::new(format!("  {}▌", app.builder.feat_picker_search))
-        .style(Style::default().fg(Color::Yellow));
+    let search_input = Paragraph::new(app.builder.feat_picker_search.display_with_cursor_prefixed())
+        .style(theme::warning_text());
     frame.render_widget(search_input, search_chunks[1]);
 
-    let search = app.builder.feat_picker_search.to_lowercase();
+    let search = app.builder.feat_picker_search.value().to_lowercase();
     let weapons = app.filtered_mastery_weapons();
     let filtered: Vec<_> = weapons
         .iter()
@@ -81,13 +80,11 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             let current = i == app.builder.feat_picker_index;
             let prefix = if chosen { "✓ " } else { "  " };
             let style = if current {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
+                theme::warning_text().add_modifier(Modifier::BOLD)
             } else if chosen {
-                Style::default().fg(Color::Green)
+                theme::success_text()
             } else {
-                Style::default().fg(Color::White)
+                theme::normal_text()
             };
             ListItem::new(format!("{}{}", prefix, w.name)).style(style)
         })
@@ -101,9 +98,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             choose
         )))
         .highlight_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            theme::warning_text().add_modifier(Modifier::BOLD),
         )
         .highlight_symbol(" > ");
 
@@ -129,22 +124,20 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         vec![
             Line::from(Span::styled(
                 weapon.name.clone(),
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
+                theme::warning_text().add_modifier(Modifier::BOLD),
             )),
             Line::from(""),
             Line::from(vec![
-                Span::styled("Mastery: ", Style::default().fg(Color::DarkGray)),
-                Span::styled(mastery_name, Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled("Mastery: ", theme::muted_text()),
+                Span::styled(mastery_name, theme::section_title()),
             ]),
             Line::from(""),
-            Line::from(Span::styled(description, Style::default().fg(Color::White))),
+            Line::from(Span::styled(description, theme::normal_text())),
         ]
     } else {
         vec![Line::from(Span::styled(
             "No weapons found",
-            Style::default().fg(Color::DarkGray),
+            theme::muted_text(),
         ))]
     };
 
@@ -169,14 +162,14 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             chosen_count, choose
         )
     };
-    let help_w = Paragraph::new(help).style(Style::default().fg(Color::DarkGray));
+    let help_w = Paragraph::new(help).style(theme::muted_text());
     frame.render_widget(help_w, outer[2]);
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
     let choose = choose_count(app) as usize;
 
-    let search = app.builder.feat_picker_search.to_lowercase();
+    let search = app.builder.feat_picker_search.value().to_lowercase();
     let weapons = app.filtered_mastery_weapons();
     let filtered_count = weapons
         .iter()
@@ -204,7 +197,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         // Space or Enter: toggle selection
         KeyCode::Char(' ') | KeyCode::Enter => {
-            let search = app.builder.feat_picker_search.to_lowercase();
+            let search = app.builder.feat_picker_search.value().to_lowercase();
             let weapons = app.filtered_mastery_weapons();
             let filtered: Vec<_> = weapons
                 .iter()
@@ -247,12 +240,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Backspace => {
-            app.builder.feat_picker_search.pop();
+            app.builder.feat_picker_search.delete_before();
             app.builder.feat_picker_index = 0;
         }
         KeyCode::Char(c) => {
             if c.is_alphanumeric() || c == '+' || c == '-' {
-                app.builder.feat_picker_search.push(c);
+                app.builder.feat_picker_search.insert(c);
                 app.builder.feat_picker_index = 0;
             }
         }
