@@ -135,18 +135,17 @@ impl App {
                 });
                 self.builder.asi_choices.insert(lvl, label.clone());
 
-                if let Some(ref mut manifest) = self.builder.progression_manifest {
-                    if let Some(dp) = manifest
+                if let Some(ref mut manifest) = self.builder.progression_manifest
+                    && let Some(dp) = manifest
                         .decision_points
                         .iter_mut()
                         .find(|dp| dp.level == lvl && dp.choice_type == "asi")
-                    {
-                        dp.status = DecisionStatus::Complete;
-                        dp.current_choices = vec![DecisionPointChoice {
-                            id: "asi".to_string(),
-                            description: label.clone(),
-                        }];
-                    }
+                {
+                    dp.status = DecisionStatus::Complete;
+                    dp.current_choices = vec![DecisionPointChoice {
+                        id: "asi".to_string(),
+                        description: label.clone(),
+                    }];
                 }
 
                 self.refresh_progression_manifest();
@@ -204,18 +203,17 @@ impl App {
                     self.char_feats = feats;
                 }
 
-                if let Some(ref mut manifest) = self.builder.progression_manifest {
-                    if let Some(dp) = manifest
+                if let Some(ref mut manifest) = self.builder.progression_manifest
+                    && let Some(dp) = manifest
                         .decision_points
                         .iter_mut()
                         .find(|dp| dp.level == lvl && dp.choice_type == "asi")
-                    {
-                        dp.status = DecisionStatus::Complete;
-                        dp.current_choices = vec![DecisionPointChoice {
-                            id: feat_id.to_string(),
-                            description: name.clone(),
-                        }];
-                    }
+                {
+                    dp.status = DecisionStatus::Complete;
+                    dp.current_choices = vec![DecisionPointChoice {
+                        id: feat_id.to_string(),
+                        description: name.clone(),
+                    }];
                 }
 
                 self.refresh_progression_manifest();
@@ -276,10 +274,10 @@ impl App {
             if let Some(ability_arr) = prereq.get("ability").and_then(|v| v.as_array()) {
                 for ab in ability_arr {
                     for key in ["str", "dex", "con", "int", "wis", "cha"] {
-                        if let Some(req_val) = ab.get(key).and_then(|v| v.as_i64()) {
-                            if crate::models::rules::ch_ability_score(ch, key) < req_val as i32 {
-                                return false;
-                            }
+                        if let Some(req_val) = ab.get(key).and_then(|v| v.as_i64())
+                            && crate::models::rules::ch_ability_score(ch, key) < req_val as i32
+                        {
+                            return false;
                         }
                     }
                 }

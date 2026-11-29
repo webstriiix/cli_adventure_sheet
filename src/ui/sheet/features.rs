@@ -246,14 +246,14 @@ fn render_class_features(app: &mut App, frame: &mut Frame, area: Rect) {
                 .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         )];
-        if let Some(feature) = feature_opt {
-            if let Some((label, color)) = feature_badge(feature) {
-                header_spans.push(Span::raw(" "));
-                header_spans.push(Span::styled(
-                    label,
-                    Style::default().fg(color).add_modifier(Modifier::BOLD),
-                ));
-            }
+        if let Some(feature) = feature_opt
+            && let Some((label, color)) = feature_badge(feature)
+        {
+            header_spans.push(Span::raw(" "));
+            header_spans.push(Span::styled(
+                label,
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            ));
         }
         let mut lines = vec![Line::from(header_spans)];
 

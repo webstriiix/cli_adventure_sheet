@@ -5,55 +5,54 @@ use crate::models::{
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+pub fn handle_login_key(app: &mut App, key: KeyEvent) {
+    let field_count = if app.auth_mode == AuthMode::Signup {
+        3
+    } else {
+        2
+    };
 
-    pub fn handle_login_key(app: &mut App, key: KeyEvent) {
-        let field_count = if app.auth_mode == AuthMode::Signup {
-            3
-        } else {
-            2
-        };
-
-        match key.code {
-            KeyCode::Esc => app.should_quit = true,
-            KeyCode::F(2) => {
-                app.auth_mode = match app.auth_mode {
-                    AuthMode::Login => AuthMode::Signup,
-                    AuthMode::Signup => AuthMode::Login,
-                };
-                app.auth_focus = 0;
-                app.status_msg.clear();
-            }
-            KeyCode::Tab => {
-                if key.modifiers.contains(KeyModifiers::SHIFT) {
-                    app.auth_focus = if app.auth_focus == 0 {
-                        field_count - 1
-                    } else {
-                        app.auth_focus - 1
-                    };
-                } else {
-                    app.auth_focus = (app.auth_focus + 1) % field_count;
-                }
-            }
-            KeyCode::BackTab => {
+    match key.code {
+        KeyCode::Esc => app.should_quit = true,
+        KeyCode::F(2) => {
+            app.auth_mode = match app.auth_mode {
+                AuthMode::Login => AuthMode::Signup,
+                AuthMode::Signup => AuthMode::Login,
+            };
+            app.auth_focus = 0;
+            app.status_msg.clear();
+        }
+        KeyCode::Tab => {
+            if key.modifiers.contains(KeyModifiers::SHIFT) {
                 app.auth_focus = if app.auth_focus == 0 {
                     field_count - 1
                 } else {
                     app.auth_focus - 1
                 };
+            } else {
+                app.auth_focus = (app.auth_focus + 1) % field_count;
             }
-            KeyCode::Enter => submit_auth(app),
-            KeyCode::Backspace => {
-                let idx = auth_field_index(app);
-                app.auth_fields[idx].pop();
-            }
-            KeyCode::Char(c) => {
-                let idx = auth_field_index(app);
-                app.auth_fields[idx].push(c);
-            }
-            _ => {}
         }
+        KeyCode::BackTab => {
+            app.auth_focus = if app.auth_focus == 0 {
+                field_count - 1
+            } else {
+                app.auth_focus - 1
+            };
+        }
+        KeyCode::Enter => submit_auth(app),
+        KeyCode::Backspace => {
+            let idx = auth_field_index(app);
+            app.auth_fields[idx].pop();
+        }
+        KeyCode::Char(c) => {
+            let idx = auth_field_index(app);
+            app.auth_fields[idx].push(c);
+        }
+        _ => {}
+    }
 
-    pub fn auth_field_index(app: &mut App,) -> usize {
+    pub fn auth_field_index(app: &mut App) -> usize {
         match app.auth_mode {
             AuthMode::Login => app.auth_focus,
             AuthMode::Signup => match app.auth_focus {
@@ -65,7 +64,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         }
     }
 
-    pub fn submit_auth(app: &mut App,) {
+    pub fn submit_auth(app: &mut App) {
         let rt = app.rt.clone();
         let result = match app.auth_mode {
             AuthMode::Login => {
@@ -88,7 +87,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         match result {
             Ok(auth) => {
                 app.status_msg = format!("Welcome, {}!", auth.user.username);
-                
+
                 // Save session for persistent login
                 app.storage.save_session(&crate::utils::storage::Session {
                     token: Some(auth.token.clone()),
@@ -103,5 +102,4 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
             }
         }
     }
-
 }

@@ -1,6 +1,8 @@
 use crate::App;
-use crate::models::character::{AddCharacterClassRequest, CharacterClass, PatchCharacterClassRequest};
 use crate::models::app_state::{MulticlassSection, PickerMode};
+use crate::models::character::{
+    AddCharacterClassRequest, CharacterClass, PatchCharacterClassRequest,
+};
 
 impl App {
     /// Add the selected class from the add-picker as a multiclass.
@@ -26,7 +28,9 @@ impl App {
             return;
         }
 
-        let req = AddCharacterClassRequest { class_id: picked.id };
+        let req = AddCharacterClassRequest {
+            class_id: picked.id,
+        };
         let rt = self.rt.clone();
         match rt.block_on(self.client.add_character_class(character_id, &req)) {
             Ok(updated_char) => {
@@ -66,10 +70,13 @@ impl App {
             subclass_id: None,
         };
         let rt = self.rt.clone();
-        match rt.block_on(self.client.patch_character_class(character_id, cc.class_id, &req)) {
+        match rt.block_on(
+            self.client
+                .patch_character_class(character_id, cc.class_id, &req),
+        ) {
             Ok(updated_char) => {
                 let idx = self.multiclass_selected;
-            self.char_classes[idx].level = new_level;
+                self.char_classes[idx].level = new_level;
                 self.active_character = Some(updated_char);
                 self.status_msg = format!("Multiclass level updated to {new_level}.");
             }
@@ -90,9 +97,16 @@ impl App {
             subclass_id: Some(subclass_id),
         };
         let rt = self.rt.clone();
-        match rt.block_on(self.client.patch_character_class(character_id, class_id, &req)) {
+        match rt.block_on(
+            self.client
+                .patch_character_class(character_id, class_id, &req),
+        ) {
             Ok(updated_char) => {
-                if let Some(cc) = self.char_classes.iter_mut().find(|cc| cc.class_id == class_id) {
+                if let Some(cc) = self
+                    .char_classes
+                    .iter_mut()
+                    .find(|cc| cc.class_id == class_id)
+                {
                     cc.subclass_id = Some(subclass_id);
                 }
                 self.active_character = Some(updated_char);
@@ -123,7 +137,10 @@ impl App {
             }
         }
 
-        match rt.block_on(self.client.patch_character_class(character_id, class_id, &req)) {
+        match rt.block_on(
+            self.client
+                .patch_character_class(character_id, class_id, &req),
+        ) {
             Ok(updated_char) => {
                 self.active_character = Some(updated_char.clone());
                 self.status_msg = "Class updated.".to_string();
@@ -172,13 +189,13 @@ impl App {
         let primary_effective = (primary_level - mc_total).max(1);
 
         let mut parts = vec![format!("{} {}", self.char_class_name, primary_effective)];
-        
+
         for cc in &self.char_classes {
             // Only add if it's not the primary class (to avoid "Paladin 3 / Paladin 3")
             if cc.is_primary || cc.class_id == self.active_class_id {
                 continue;
             }
-            
+
             let name = self
                 .classes
                 .iter()
@@ -194,10 +211,15 @@ impl App {
     /// Fetches class detail if not already cached.
     pub fn open_subclass_picker(&mut self, class_id: i32) {
         // If class_id == 0, use the active primary class
-        let target_class_id = if class_id == 0 { self.active_class_id } else { class_id };
+        let target_class_id = if class_id == 0 {
+            self.active_class_id
+        } else {
+            class_id
+        };
 
         // Find class name + source to fetch detail
-        let (class_name, source_slug) = match self.classes.iter().find(|c| c.id == target_class_id) {
+        let (class_name, source_slug) = match self.classes.iter().find(|c| c.id == target_class_id)
+        {
             Some(c) => (c.name.clone(), c.source_slug.clone()),
             None => {
                 self.status_msg = "Class not found.".to_string();
@@ -206,7 +228,9 @@ impl App {
         };
 
         // Fetch class detail if needed (or if wrong class is cached)
-        let needs_fetch = self.class_detail.as_ref()
+        let needs_fetch = self
+            .class_detail
+            .as_ref()
             .map(|d| d.class.id != target_class_id)
             .unwrap_or(true);
 
@@ -223,7 +247,11 @@ impl App {
             }
         }
 
-        let subclass_count = self.class_detail.as_ref().map(|d| d.subclasses.len()).unwrap_or(0);
+        let subclass_count = self
+            .class_detail
+            .as_ref()
+            .map(|d| d.subclasses.len())
+            .unwrap_or(0);
         if subclass_count == 0 {
             self.status_msg = format!("No subclasses found for {}.", class_name);
             return;

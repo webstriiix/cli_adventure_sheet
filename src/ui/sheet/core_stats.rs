@@ -60,7 +60,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         8 => 1,
         10 => 2,
         12 => 3,
-        __ => 1,
+        _ => 1,
     };
     let hd_used = app.hit_dice_used[hit_die_idx];
     let hd_str = format!(
@@ -260,9 +260,17 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
 
     // ── Saving Throws ────────────────────────────────────────────────────────
     let saves_header = Paragraph::new(Span::styled(
-        if app.editing_proficiencies { "  SAVING THROWS (EDITING)" } else { "  SAVING THROWS [p edit]" },
+        if app.editing_proficiencies {
+            "  SAVING THROWS (EDITING)"
+        } else {
+            "  SAVING THROWS [p edit]"
+        },
         Style::default()
-            .fg(if app.editing_proficiencies { Color::Yellow } else { Color::Cyan })
+            .fg(if app.editing_proficiencies {
+                Color::Yellow
+            } else {
+                Color::Cyan
+            })
             .add_modifier(Modifier::BOLD),
     ));
     frame.render_widget(saves_header, chunks[4]);
@@ -284,7 +292,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
                 &app.char_proficiencies,
                 &class_prof_saves,
             );
-            
+
             let color = if is_exp {
                 Color::Yellow
             } else if is_prof {
@@ -292,17 +300,28 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
             } else {
                 Color::White
             };
-            
-            let marker = if is_exp { "★" } else if is_prof { "●" } else { " " };
-            
+
+            let marker = if is_exp {
+                "★"
+            } else if is_prof {
+                "●"
+            } else {
+                " "
+            };
+
             let is_selected = app.editing_proficiencies && app.selected_ability_idx == idx;
             let mut style = Style::default().fg(color);
             if is_selected {
-                style = style.bg(Color::Rgb(50, 50, 80)).add_modifier(Modifier::UNDERLINED);
+                style = style
+                    .bg(Color::Rgb(50, 50, 80))
+                    .add_modifier(Modifier::UNDERLINED);
             }
 
             vec![Span::styled(
-                format!(" {marker}{name} {} ", crate::models::rules::format_modifier(total)),
+                format!(
+                    " {marker}{name} {} ",
+                    crate::models::rules::format_modifier(total)
+                ),
                 style,
             )]
         })
@@ -335,10 +354,11 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         &app.char_chosen_skills,
         &app.char_expertise_skills,
     );
-    
+
     // Check observant feat
     let has_observant = app.char_feats.iter().any(|cf| {
-        app.all_feats.iter()
+        app.all_feats
+            .iter()
             .find(|f| f.id == cf.feat_id)
             .map(|f| f.name.eq_ignore_ascii_case("observant"))
             .unwrap_or(false)

@@ -10,24 +10,24 @@ use crate::app::App;
 
 // (Skill name, Ability abbreviation, ability index into [STR,DEX,CON,INT,WIS,CHA])
 const SKILLS: [(&str, &str, usize); 18] = [
-    ("Acrobatics",     "DEX", 1),
-    ("Animal Handling","WIS", 4),
-    ("Arcana",         "INT", 3),
-    ("Athletics",      "STR", 0),
-    ("Deception",      "CHA", 5),
-    ("History",        "INT", 3),
-    ("Insight",        "WIS", 4),
-    ("Intimidation",   "CHA", 5),
-    ("Investigation",  "INT", 3),
-    ("Medicine",       "WIS", 4),
-    ("Nature",         "INT", 3),
-    ("Perception",     "WIS", 4),
-    ("Performance",    "CHA", 5),
-    ("Persuasion",     "CHA", 5),
-    ("Religion",       "INT", 3),
-    ("Sleight of Hand","DEX", 1),
-    ("Stealth",        "DEX", 1),
-    ("Survival",       "WIS", 4),
+    ("Acrobatics", "DEX", 1),
+    ("Animal Handling", "WIS", 4),
+    ("Arcana", "INT", 3),
+    ("Athletics", "STR", 0),
+    ("Deception", "CHA", 5),
+    ("History", "INT", 3),
+    ("Insight", "WIS", 4),
+    ("Intimidation", "CHA", 5),
+    ("Investigation", "INT", 3),
+    ("Medicine", "WIS", 4),
+    ("Nature", "INT", 3),
+    ("Perception", "WIS", 4),
+    ("Performance", "CHA", 5),
+    ("Persuasion", "CHA", 5),
+    ("Religion", "INT", 3),
+    ("Sleight of Hand", "DEX", 1),
+    ("Stealth", "DEX", 1),
+    ("Survival", "WIS", 4),
 ];
 
 pub fn render(app: &App, frame: &mut Frame, area: Rect) {
@@ -38,8 +38,6 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
 
     let level = crate::models::rules::level_from_xp(character.experience_pts);
     let prof_bonus = crate::models::rules::proficiency_bonus(level);
-
-
 
     let header = Row::new(vec!["", "  Skill", "Ability", "Modifier"])
         .style(
@@ -68,20 +66,33 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
                 Span::styled("○ ", Style::default().fg(Color::DarkGray))
             };
 
-            let is_selected = app.sidebar_focused == false && app.selected_list_index == SKILLS.iter().position(|(s, _, _)| *s == *skill).unwrap_or(99);
-            
+            let is_selected = !app.sidebar_focused
+                && app.selected_list_index
+                    == SKILLS
+                        .iter()
+                        .position(|(s, _, _)| *s == *skill)
+                        .unwrap_or(99);
+
             let mut name_style = if expert {
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
             } else if proficient {
-                Style::default().fg(Color::White).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::White)
             };
 
             let mut mod_style = if expert {
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
             } else if proficient {
-                Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::White)
             };
@@ -94,10 +105,16 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
             Row::new(vec![
                 ratatui::widgets::Cell::from(Line::from(dot)),
                 ratatui::widgets::Cell::from(format!("  {skill}")).style(name_style),
-                ratatui::widgets::Cell::from(ability.to_string()).style(Style::default().fg(Color::DarkGray)),
-                ratatui::widgets::Cell::from(crate::models::rules::format_modifier(total_mod)).style(mod_style),
+                ratatui::widgets::Cell::from(ability.to_string())
+                    .style(Style::default().fg(Color::DarkGray)),
+                ratatui::widgets::Cell::from(crate::models::rules::format_modifier(total_mod))
+                    .style(mod_style),
             ])
-            .style(if is_selected { Style::default().bg(Color::Rgb(50, 50, 80)) } else { Style::default() })
+            .style(if is_selected {
+                Style::default().bg(Color::Rgb(50, 50, 80))
+            } else {
+                Style::default()
+            })
         })
         .collect();
 
@@ -113,7 +130,9 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         Span::styled("  Prof Bonus: ", Style::default().fg(Color::DarkGray)),
         Span::styled(
             crate::models::rules::format_modifier(prof_bonus),
-            Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             format!("   ● proficient (+{prof_bonus})"),

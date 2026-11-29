@@ -84,7 +84,10 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
             Some(notes) if !notes.is_empty() => {
                 // Hide internal [SKILLS:...] tag from display
                 let display_notes = if let Some(start) = notes.find("[SKILLS:") {
-                    let end = notes[start..].find(']').map(|e| start + e + 1).unwrap_or(notes.len());
+                    let end = notes[start..]
+                        .find(']')
+                        .map(|e| start + e + 1)
+                        .unwrap_or(notes.len());
                     let cleaned = format!("{}{}", &notes[..start], &notes[end..]);
                     cleaned.trim().to_string()
                 } else {

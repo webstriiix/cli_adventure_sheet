@@ -26,14 +26,14 @@ pub fn interpret_feature(text: &str) -> Feature {
     // e.g. "You always have the Divine Smite spell prepared."
     if lower.contains("always have the") && lower.contains("spell prepared") {
         // Try to extract the name between "always have the " and " spell prepared"
-        if let Some(start) = lower.find("always have the ") {
-            if let Some(end) = lower[start + 16..].find(" spell prepared") {
-                let name = text[start + 16..start + 16 + end].trim();
-                if !name.is_empty() {
-                    return Feature::GrantsSpell {
-                        spell_name: name.to_string(),
-                    };
-                }
+        if let Some(start) = lower.find("always have the ")
+            && let Some(end) = lower[start + 16..].find(" spell prepared")
+        {
+            let name = text[start + 16..start + 16 + end].trim();
+            if !name.is_empty() {
+                return Feature::GrantsSpell {
+                    spell_name: name.to_string(),
+                };
             }
         }
     }
@@ -81,7 +81,7 @@ pub fn interpret_feature(text: &str) -> Feature {
     // e.g. "You gain a wizard spell of level 2 or lower"
     if lower.contains("spell") {
         let n = extract_number(&lower).unwrap_or(1);
-        
+
         // Extract school if present
         let school = if lower.contains("evocation") {
             Some("evocation".to_string())
@@ -102,7 +102,7 @@ pub fn interpret_feature(text: &str) -> Feature {
         } else {
             None
         };
-        
+
         // Extract max level if present (e.g., "level 2 or lower")
         let max_level = if lower.contains("level 1 or lower") {
             Some(1)
@@ -117,7 +117,7 @@ pub fn interpret_feature(text: &str) -> Feature {
         } else {
             None
         };
-        
+
         if school.is_some() || max_level.is_some() {
             return Feature::Spells {
                 choose: n,
@@ -140,10 +140,10 @@ fn extract_number(text: &str) -> Option<u8> {
     for word in text.split_whitespace() {
         // Strip surrounding punctuation before trying to parse.
         let clean: String = word.chars().filter(|c| c.is_ascii_digit()).collect();
-        if let Ok(n) = clean.parse::<u8>() {
-            if n > 0 {
-                return Some(n);
-            }
+        if let Ok(n) = clean.parse::<u8>()
+            && n > 0
+        {
+            return Some(n);
         }
         // Also handle spelled-out English words for 1–5.
         match word.trim_matches(|c: char| !c.is_alphabetic()) {

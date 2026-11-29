@@ -78,10 +78,10 @@ impl App {
                     .map(|cl| (cl.name.clone(), cl.source_slug.clone()))
                     .unwrap_or_else(|| ("".to_string(), "".to_string()));
 
-                if !name.is_empty() {
-                    if let Ok(detail) = rt.block_on(self.client.get_class_detail(&name, &source)) {
-                        self.class_detail = Some(detail);
-                    }
+                if !name.is_empty()
+                    && let Ok(detail) = rt.block_on(self.client.get_class_detail(&name, &source))
+                {
+                    self.class_detail = Some(detail);
                 }
             }
         }
@@ -221,7 +221,7 @@ impl App {
                             id: 0,
                             character_id: c.id,
                             class_id: c.class_id.unwrap_or(0),
-                            level: level,
+                            level,
                             is_primary: true,
                             subclass_id: None,
                         }]
@@ -323,31 +323,30 @@ impl App {
             .backgrounds
             .iter()
             .find(|b| Some(b.id) == c.background_id)
+            && let Some(prof) = &bg.skill_proficiencies
         {
-            if let Some(prof) = &bg.skill_proficiencies {
-                for entry in prof {
-                    if let Some(s) = entry.as_str() {
-                        skills.push(s.to_lowercase());
-                    } else if let Some(obj) = entry.as_object() {
-                        for (key, val) in obj {
-                            if val.as_bool().unwrap_or(false) {
-                                skills.push(key.to_lowercase());
-                            }
+            for entry in prof {
+                if let Some(s) = entry.as_str() {
+                    skills.push(s.to_lowercase());
+                } else if let Some(obj) = entry.as_object() {
+                    for (key, val) in obj {
+                        if val.as_bool().unwrap_or(false) {
+                            skills.push(key.to_lowercase());
                         }
                     }
                 }
             }
         }
         // Notes-based skills
-        if let Some(ref notes) = c.notes {
-            if let Some(start) = notes.find("[SKILLS:") {
-                let after = &notes[start + 8..];
-                if let Some(end) = after.find(']') {
-                    for s in after[..end].split(',') {
-                        let trimmed = s.trim().to_lowercase();
-                        if !trimmed.is_empty() && !skills.contains(&trimmed) {
-                            skills.push(trimmed);
-                        }
+        if let Some(ref notes) = c.notes
+            && let Some(start) = notes.find("[SKILLS:")
+        {
+            let after = &notes[start + 8..];
+            if let Some(end) = after.find(']') {
+                for s in after[..end].split(',') {
+                    let trimmed = s.trim().to_lowercase();
+                    if !trimmed.is_empty() && !skills.contains(&trimmed) {
+                        skills.push(trimmed);
                     }
                 }
             }
@@ -706,11 +705,11 @@ impl App {
                 self.status_msg = format!("Offline: Saved notes locally. (Error: {e})");
                 // In offline mode, we still save to disk
                 let filename = format!("char_{}.json", character_id);
-                if let Some(mut cache) = self.storage.load_cache::<FullCharacterCache>(&filename) {
-                    if let Some(active) = &self.active_character {
-                        cache.character = active.clone();
-                        self.storage.save_cache(&filename, &cache);
-                    }
+                if let Some(mut cache) = self.storage.load_cache::<FullCharacterCache>(&filename)
+                    && let Some(active) = &self.active_character
+                {
+                    cache.character = active.clone();
+                    self.storage.save_cache(&filename, &cache);
                 }
             }
         }
