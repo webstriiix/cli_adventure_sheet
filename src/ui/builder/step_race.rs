@@ -86,34 +86,111 @@ fn reset_lineage_choices(app: &mut App) {
 
 /// Detection helper: whether this race needs Keen Senses choice.
 fn needs_keen_senses(race: &Race) -> bool {
-    fn contains_choice(value: &serde_json::Value) -> bool {
-        match value {
-            serde_json::Value::Object(map) => {
-                let has_choice = map
-                    .get("choose")
-                    .and_then(|choice| choice.get("from"))
-                    .and_then(|from| from.as_array())
-                    .map(|from| {
-                        from.iter().any(|entry| {
-                            entry.as_str().is_some_and(|name| {
-                                matches!(
-                                    name.to_ascii_lowercase().as_str(),
-                                    "insight" | "perception" | "survival"
-                                )
-                            })
-                        })
-                    })
-                    .unwrap_or(false);
-                has_choice || map.values().any(contains_choice)
-            }
-            serde_json::Value::Array(values) => values.iter().any(contains_choice),
-            _ => false,
-        }
-    }
+    // Generic parser: any blob with a required pick (count > 0) needs the
+    // player to choose. Fixed-only grants do not.
+    parse_race_skill_proficiencies(&race.skill_proficiencies).needs_pick()
+}
 
-    race.skill_proficiencies
-        .as_ref()
-        .is_some_and(contains_choice)
+/// One skill choice offered by a race's `skill_proficiencies` blob.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaceSkillChoice {
+    /// How many skills to pick (0 = fixed grant, no pick).
+    pub count: usize,
+    /// Allowed skills; empty means "any of the 18 standard skills".
+    pub from: Vec<String>,
+    /// Fixed granted skills (no choice involved).
+    pub fixed: Vec<String>,
+}
+
+impl RaceSkillChoice {
+    /// True when this blob requires the player to make a pick.
+    pub fn needs_pick(&self) -> bool {
+        self.count > 0
+    }
+}
+
+/// Parse `race.skill_proficiencies` into a structured choice.
+///
+/// Known backend shapes (from `GET /races` responses):
+/// - `{"any": N}`                          → pick N from all 18 skills
+/// - `{"choose": {"from": [...], "count"?: N}}` → pick N (default 1) from list
+/// - `{"insight": true, ...}`              → fixed flags, no pick
+/// - an array of the above objects         → merged
+///
+/// Unknown shapes degrade to "no automatic skills" (`count: 0`,
+/// `from: []`, `fixed: []`) — never a panic.
+pub fn parse_race_skill_proficiencies(v: &Option<serde_json::Value>) -> RaceSkillChoice {
+    let Some(v) = v else {
+        return RaceSkillChoice {
+            count: 0,
+            from: Vec::new(),
+            fixed: Vec::new(),
+        };
+    };
+    parse_race_skill_value(v)
+}
+
+fn parse_race_skill_value(v: &serde_json::Value) -> RaceSkillChoice {
+    match v {
+        serde_json::Value::Array(items) => {
+            let mut merged = RaceSkillChoice {
+                count: 0,
+                from: Vec::new(),
+                fixed: Vec::new(),
+            };
+            for it in items {
+                let part = parse_race_skill_value(it);
+                merged.count += part.count;
+                merged.from.extend(part.from);
+                merged.fixed.extend(part.fixed);
+            }
+            merged
+        }
+        serde_json::Value::Object(map) => {
+            let mut out = RaceSkillChoice {
+                count: 0,
+                from: Vec::new(),
+                fixed: Vec::new(),
+            };
+            // `{"any": N}` → pick N from all skills
+            if let Some(n) = map.get("any").and_then(|x| x.as_u64()) {
+                out.count += n as usize;
+                return out; // "any" is exclusive of other keys in known data
+            }
+            // `{"choose": {...}}` → count + from list
+            if let Some(serde_json::Value::Object(cm)) = map.get("choose") {
+                let count = cm.get("count").and_then(|x| x.as_u64()).unwrap_or(1) as usize;
+                let from: Vec<String> = cm
+                    .get("from")
+                    .and_then(|x| x.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|e| e.as_str())
+                            .map(skill_label)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                out.count += count;
+                out.from = from;
+                // Non-object `choose` — unknown shape; degrades (count/from stay 0/[]).
+            }
+            // Fixed boolean flags, e.g. `{"insight": true}`
+            for (k, val) in map {
+                if k == "choose" || k == "any" {
+                    continue;
+                }
+                if val.as_bool() == Some(true) {
+                    out.fixed.push(skill_label(k));
+                }
+            }
+            out
+        }
+        _ => RaceSkillChoice {
+            count: 0,
+            from: Vec::new(),
+            fixed: Vec::new(),
+        },
+    }
 }
 
 fn is_ability_code(value: &str) -> bool {
@@ -252,6 +329,8 @@ fn select_race(app: &mut App, race_id: i32) {
     app.builder.species_picker_expanded_choice_idx = usize::MAX;
     app.builder.species_picker_scroll = 0;
     app.builder.focus_index = 0;
+    // Reset the lineage picker whenever the species changes.
+    app.builder.lineage_picker.reset();
     if app.builder.race_id == Some(race_id) {
         return;
     }
@@ -284,14 +363,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     render_builder_search_bar(
         frame,
         layout.left_search,
-        app.builder.race_search.value(),
+        app.builder.race_picker.search.value(),
         search_focused,
         "Search Species (Tab)",
         "(type to search…)",
     );
 
-    // Filtered race list
-    let query = app.builder.race_search.value().to_lowercase();
+    // Filtered race list (shared Picker state drives filtering + clamping)
+    let query = app.builder.race_picker.search.value().to_lowercase();
     let filtered_races: Vec<crate::models::compendium::Race> = app
         .races
         .iter()
@@ -326,11 +405,17 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 Span::styled(format!(" [{}]", src), theme::muted_text()),
             ]));
 
-            // If this race is expanded, show subraces underneath
+            // If this race is expanded, show subraces underneath.
+            // The lineage picker's search filters the nested sub-rows
+            // (second Picker — species list and lineage list share the tree,
+            // but have separate search states).
+            let lin_query = app.builder.lineage_picker.search.value().to_lowercase();
+            let sub_matches =
+                |name: &str| lin_query.is_empty() || name.to_lowercase().contains(&lin_query);
             let sub_items: Vec<ListItem> = if is_cur {
                 app.subraces
                     .iter()
-                    .filter(|sr| sr.race_id == race.id)
+                    .filter(|sr| sr.race_id == race.id && sub_matches(&sr.name))
                     .map(|sr| {
                         let is_sel = Some(sr.id) == app.builder.subrace_id;
                         let sub_style = if is_sel {
@@ -348,11 +433,13 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 Vec::new()
             };
 
-            // XPHB lineages (2024 rules) nested under the selected race
+            // XPHB lineages (2024 rules) nested under the selected race,
+            // also filtered by the lineage picker search.
             let lineage_items: Vec<ListItem> = if is_cur {
                 app.builder
                     .race_lineages
                     .iter()
+                    .filter(|l| sub_matches(&l.lineage_name))
                     .map(|l| {
                         let is_sel = Some(l.id) == app.builder.race_lineage_id;
                         let lin_style = if is_sel {
@@ -710,9 +797,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 // Back to the species list.
                 app.builder.focus_index = 1;
                 app.status_msg.clear();
-            } else if focus == RaceFocus::Search && !app.builder.race_search.is_empty() {
+            } else if focus == RaceFocus::Search && !app.builder.race_picker.search.is_empty() {
                 // Clear search and reset list
-                app.builder.race_search.clear();
+                app.builder.race_picker.search.clear();
                 app.builder.list_state.select(Some(0));
                 // Re-select first visible race
                 if let Some(first) = app.races.first() {
@@ -728,16 +815,16 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             } else {
                 app.builder.step = CharacterCreationStep::Background;
                 app.builder.list_state.select(Some(0));
-                app.builder.race_search.clear();
+                app.builder.race_picker.search.clear();
                 app.builder.focus_index = 0;
                 app.status_msg.clear();
             }
         }
         KeyCode::Char(c) if focus == RaceFocus::Search => {
-            app.builder.race_search.insert(c);
+            app.builder.race_picker.search.insert(c);
             app.builder.list_state.select(Some(0));
             // Auto-select first result
-            let query = app.builder.race_search.value().to_lowercase();
+            let query = app.builder.race_picker.search.value().to_lowercase();
             if let Some(first) = app
                 .races
                 .iter()
@@ -754,9 +841,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Backspace if focus == RaceFocus::Search => {
-            app.builder.race_search.delete_before();
+            app.builder.race_picker.search.delete_before();
             app.builder.list_state.select(Some(0));
-            let query = app.builder.race_search.value().to_lowercase();
+            let query = app.builder.race_picker.search.value().to_lowercase();
             if let Some(first) = app
                 .races
                 .iter()
@@ -899,7 +986,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         // Allow arrow keys even when search is focused (quality-of-life)
         KeyCode::Up => {
-            let query = app.builder.race_search.value().to_lowercase();
+            let query = app.builder.race_picker.search.value().to_lowercase();
             let filtered: Vec<crate::models::compendium::Race> = app
                 .races
                 .iter()
@@ -911,7 +998,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             update_selection_from_list_filtered(app, &filtered);
         }
         KeyCode::Down => {
-            let query = app.builder.race_search.value().to_lowercase();
+            let query = app.builder.race_picker.search.value().to_lowercase();
             let filtered: Vec<crate::models::compendium::Race> = app
                 .races
                 .iter()
@@ -1036,6 +1123,10 @@ fn picker_options(mode: SpeciesSubMode) -> Vec<&'static str> {
     match mode {
         SpeciesSubMode::PickSpellcastingAbility => vec!["int", "wis", "cha"],
         SpeciesSubMode::PickHighElfCantrip => WIZARD_CANTRIPS.to_vec(),
+        // Human XPHB "Keen Senses": the backend shape is
+        // {"choose": {"from": ["insight","perception","survival"], "count": 1}}.
+        // The generic parser reads the same list from race JSON for other
+        // species; the picker falls back to this known XPHB set.
         SpeciesSubMode::PickKeenSenses => vec!["insight", "perception", "survival"],
     }
 }
@@ -1099,7 +1190,7 @@ fn advance_to_languages(app: &mut App) {
     }
     app.builder.step = CharacterCreationStep::Languages;
     app.builder.list_state.select(Some(0));
-    app.builder.race_search.clear();
+    app.builder.race_picker.search.clear();
     app.builder.focus_index = 0;
     app.status_msg.clear();
 }
@@ -1199,4 +1290,113 @@ fn render_species_detail_picker(app: &mut App, frame: &mut Frame, area: Rect) {
         .highlight_style(theme::list_highlight());
 
     frame.render_stateful_widget(list, area, &mut app.builder.lineage_list_state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_any_n_shape() {
+        // {"any": 1} — Human XPHB "any skill of your choice"
+        let v = json!({"any": 1});
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert!(c.needs_pick());
+        assert_eq!(c.count, 1);
+        assert!(c.from.is_empty(), "'any' means all 18 skills, not a subset");
+        assert!(c.fixed.is_empty());
+    }
+
+    #[test]
+    fn parse_any_n_multiple() {
+        let v = json!({"any": 2});
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert_eq!(c.count, 2);
+        assert!(c.needs_pick());
+    }
+
+    #[test]
+    fn parse_choose_from_with_count() {
+        // {"choose": {"from": ["insight","perception","survival"], "count": 1}}
+        let v = json!({"choose": {"from": ["insight", "perception", "survival"], "count": 1}});
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert!(c.needs_pick());
+        assert_eq!(c.count, 1);
+        assert_eq!(c.from, vec!["Insight", "Perception", "Survival"]);
+        assert!(c.fixed.is_empty());
+    }
+
+    #[test]
+    fn parse_choose_from_count_defaults_to_one() {
+        // count omitted → defaults to 1
+        let v = json!({"choose": {"from": ["history", "arcana"]}});
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert_eq!(c.count, 1);
+        assert_eq!(c.from, vec!["History", "Arcana"]);
+    }
+
+    #[test]
+    fn parse_fixed_flags() {
+        // {"insight": true} — fixed grant, no pick
+        let v = json!({"insight": true});
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert!(!c.needs_pick());
+        assert_eq!(c.count, 0);
+        assert_eq!(c.fixed, vec!["Insight"]);
+    }
+
+    #[test]
+    fn parse_fixed_flags_multiple() {
+        let v = json!({"insight": true, "survival": true});
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert_eq!(c.fixed, vec!["Insight", "Survival"]);
+        assert!(!c.needs_pick());
+    }
+
+    #[test]
+    fn parse_null_degrades_to_no_skills() {
+        let c = parse_race_skill_proficiencies(&None);
+        assert_eq!(c.count, 0);
+        assert!(c.from.is_empty());
+        assert!(c.fixed.is_empty());
+        assert!(!c.needs_pick());
+    }
+
+    #[test]
+    fn parse_unknown_shape_degrades_gracefully() {
+        // Unknown shapes must degrade to "no automatic skills", not panic.
+        let v = json!({"weird_key": {"nested": [1, 2, 3]}});
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert_eq!(c.count, 0);
+        assert!(c.from.is_empty());
+        assert!(c.fixed.is_empty());
+
+        let v2 = json!("just a string");
+        let c2 = parse_race_skill_proficiencies(&Some(v2));
+        assert_eq!(c2.count, 0);
+        assert!(c2.from.is_empty());
+
+        let v3 = json!(42);
+        let c3 = parse_race_skill_proficiencies(&Some(v3));
+        assert_eq!(c3.count, 0);
+    }
+
+    #[test]
+    fn parse_array_merges_parts() {
+        // Array of objects merges counts and fixed flags
+        let v = json!([{"any": 1}, {"insight": true}]);
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert_eq!(c.count, 1);
+        assert_eq!(c.fixed, vec!["Insight"]);
+    }
+
+    #[test]
+    fn parse_empty_choose_from_degrades() {
+        // choose present but from missing → no options, no pick possible
+        let v = json!({"choose": {}});
+        let c = parse_race_skill_proficiencies(&Some(v));
+        assert_eq!(c.count, 1); // count default
+        assert!(c.from.is_empty());
+    }
 }
