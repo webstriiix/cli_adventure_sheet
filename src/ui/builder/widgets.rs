@@ -19,8 +19,6 @@ use ratatui::{
 
 // ── Re-export accent colours so callers don't need to import both modules ──────
 
-pub use crate::theme::{LEFT_ACCENT, RIGHT_ACCENT};
-
 // ── Border helpers ────────────────────────────────────────────────────────────
 
 /// Border style for a pane that toggles between focus and unfocused state.
@@ -35,6 +33,7 @@ pub fn focus_border(is_focused: bool) -> Style {
 
 /// Border style using a caller-supplied accent colour when focused.
 /// Kept for backwards compatibility — prefer `theme::pane_border_accent`.
+#[allow(dead_code)] // legacy callers removed; kept for API stability
 pub fn pane_border(is_focused: bool, accent: ratatui::style::Color) -> Style {
     theme::pane_border_accent(is_focused, accent)
 }
@@ -48,6 +47,7 @@ pub fn list_highlight_style() -> Style {
 
 /// Highlight style using a caller-supplied accent background.
 /// Kept for backwards compatibility.
+#[allow(dead_code)] // legacy callers removed; kept for API stability
 pub fn list_highlight_style_accent(accent: ratatui::style::Color) -> Style {
     Style::default()
         .bg(accent)
