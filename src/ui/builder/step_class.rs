@@ -725,6 +725,15 @@ fn render_core_traits_panel(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "—".to_string());
 
+    // Tool proficiencies (markup stripped, free text kept).
+    let tools_vec =
+        crate::models::compendium::parse_class_tool_proficiencies(&class.tool_proficiencies);
+    let tools = if tools_vec.is_empty() {
+        "—".to_string()
+    } else {
+        tools_vec.join(", ")
+    };
+
     let primary = class
         .spellcasting_ability
         .as_deref()
@@ -825,7 +834,10 @@ fn render_core_traits_panel(
             Span::styled("Weapons:  ", theme::muted_text()),
             Span::styled(truncate_str(&weapons, rw), theme::normal_text()),
         ]),
-        Line::from(Span::raw("")),
+        Line::from(vec![
+            Span::styled("Tools:    ", theme::muted_text()),
+            Span::styled(truncate_str(&tools, rw), theme::normal_text()),
+        ]),
         Line::from(Span::raw("")),
         Line::from(vec![
             Span::styled("Equipment: ", theme::muted_text()),
@@ -1215,6 +1227,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
     // ── Normal key dispatch ───────────────────────────────────────────────────
     match key.code {
         KeyCode::Esc => {
+            // Leaving the builder: keep the choices in the local draft so the
+            // user can resume later, then return to the list.
+            let _ = app.save_draft();
             app.screen = crate::models::app_state::Screen::CharacterList;
             app.builder = crate::models::app_state::BuilderState::default();
         }

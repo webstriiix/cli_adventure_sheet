@@ -1,3 +1,15 @@
+//! TODO (Phase 1c+): ORPHAN FILE — NOT WIRED INTO THE FLOW.
+//!
+//! This module is NOT declared in `ui/builder/mod.rs` (`pub mod step_details`
+//! is absent), so it is not compiled and never rendered. It still references
+//! `CharacterCreationStep::Spells` / `::Details` variants that no longer
+//! exist. Consequence: the Details fields it would edit —
+//! age, height, weight, appearance, trait, ideal, bond, flaw — CANNOT be
+//! edited anywhere in the builder yet. A future phase must either wire a
+//! Details step back into the flow (between Equipment and Summary) or fold
+//! these fields into the Summary step. Until then, leave this file as a
+//! reference for that work.
+
 use crate::theme;
 use crate::widgets::text_input::TextInputState;
 use crate::app::App;
