@@ -17,6 +17,10 @@ pub struct Class {
     pub caster_progression: Option<String>,
     pub weapon_proficiencies: Option<Vec<String>>,
     pub armor_proficiencies: Option<Vec<String>>,
+    /// Tool proficiencies: array of strings, possibly with `{@item Name|SRC}`
+    /// 5e-tools markup, or free text like "any two tools of your choice".
+    #[serde(default)]
+    pub tool_proficiencies: Option<JsonValue>,
     pub skill_choices: JsonValue,
     pub starting_equipment: JsonValue,
     pub multiclass_requirements: Option<JsonValue>,
@@ -208,6 +212,10 @@ pub struct Background {
     pub skill_proficiencies: Option<Vec<JsonValue>>,
     pub tool_proficiencies: Option<Vec<JsonValue>>,
     pub language_count: Option<i32>,
+    /// Language proficiencies from the backend: `[{"anyStandard": N}]`,
+    /// fixed flags like `{"common": true}`, or other shapes.
+    #[serde(default)]
+    pub language_proficiencies: Option<JsonValue>,
     pub starting_equipment: Option<JsonValue>,
     pub entries: Option<Vec<JsonValue>>,
     /// True if this background grants a fixed bonus feat at character creation (all XPHB backgrounds).
@@ -727,5 +735,256 @@ mod tests {
         .unwrap();
         assert_eq!(feat.min_level(), 19);
         assert_eq!(feat.source_slug_str(), "xphb");
+    }
+}
+
+// ── Proficiency parsers (Class tools, Background languages) ───────────────────
+//
+// These live in the model layer so both the builder panes and the Languages
+// step read the SAME interpretation of the backend data.
+
+/// Render a single tool-proficiency entry as readable text.
+///
+/// - String with 5e-tools markup `"{@item Thieves' Tools|XPHB}"` → `"Thieves' Tools"`.
+/// - Plain free text like `"any two tools of your choice"` → unchanged.
+/// - Unknown shapes → the raw debug text (never panics).
+pub fn format_tool_proficiency(entry: &JsonValue) -> String {
+    match entry {
+        JsonValue::String(s) => strip_item_markup(s),
+        JsonValue::Object(map) => map
+            .keys()
+            .map(|k| strip_item_markup(k))
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => other.to_string(),
+    }
+}
+
+/// Strip `{@item Name|SOURCE}` / `{@tag text|src}` markup down to the display
+/// name. Uses the shared 5e-tools cleaner, then trims.
+pub fn strip_item_markup(s: &str) -> String {
+    crate::utils::clean_5etools_markup(s).trim().to_string()
+}
+
+/// Parse a Class `tool_proficiencies` blob into display strings.
+pub fn parse_class_tool_proficiencies(v: &Option<JsonValue>) -> Vec<String> {
+    match v {
+        None | Some(JsonValue::Null) => Vec::new(),
+        Some(JsonValue::Array(items)) => items
+            .iter()
+            .map(format_tool_proficiency)
+            .filter(|s| !s.is_empty())
+            .collect(),
+        Some(other) => {
+            let one = format_tool_proficiency(other);
+            if one.is_empty() {
+                Vec::new()
+            } else {
+                vec![one]
+            }
+        }
+    }
+}
+
+/// Parse a `tool_proficiencies` value that is already an array of items
+/// (the Background model stores `Option<Vec<JsonValue>>`).
+pub fn parse_tool_proficiency_list(v: &Option<Vec<JsonValue>>) -> Vec<String> {
+    match v {
+        None => Vec::new(),
+        Some(items) => items
+            .iter()
+            .map(format_tool_proficiency)
+            .filter(|s| !s.is_empty())
+            .collect(),
+    }
+}
+
+/// One parsed language-proficiency block.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LanguageProficiencies {
+    /// How many languages the player may choose (from the player's choice).
+    pub any_standard: usize,
+    /// Fixed languages granted outright, display-cased.
+    pub fixed: Vec<String>,
+    /// Anything we could not classify, rendered as readable text.
+    pub other: Vec<String>,
+}
+
+impl LanguageProficiencies {
+    /// Total count of languages the player can choose.
+    pub fn choice_count(&self) -> usize {
+        self.any_standard
+    }
+
+    /// True when this block carries no usable information at all.
+    pub fn is_empty(&self) -> bool {
+        self.any_standard == 0 && self.fixed.is_empty() && self.other.is_empty()
+    }
+}
+
+/// Parse a language-proficiencies blob.
+///
+/// Known shape: `[{"anyStandard": N}]` → N player-chosen languages.
+/// Fixed flags like `{"common": true}` → fixed grant.
+/// Anything else degrades to `other` (readable text) — never panics.
+pub fn parse_language_proficiencies(v: &Option<JsonValue>) -> LanguageProficiencies {
+    let mut out = LanguageProficiencies::default();
+    match v {
+        None | Some(JsonValue::Null) => {}
+        Some(JsonValue::Array(items)) => {
+            for item in items {
+                absorb_language_entry(item, &mut out);
+            }
+        }
+        Some(other) => absorb_language_entry(other, &mut out),
+    }
+    out
+}
+
+fn absorb_language_entry(v: &JsonValue, out: &mut LanguageProficiencies) {
+    match v {
+        JsonValue::Object(map) => {
+            let mut consumed = false;
+            if let Some(n) = map.get("anyStandard").and_then(|x| x.as_u64()) {
+                out.any_standard += n as usize;
+                consumed = true;
+            }
+            for (k, val) in map {
+                if k == "anyStandard" {
+                    continue;
+                }
+                if val.as_bool() == Some(true) {
+                    out.fixed.push(title_case_word(k));
+                    consumed = true;
+                }
+            }
+            if !consumed {
+                out.other.push(v.to_string());
+            }
+        }
+        JsonValue::String(s) => {
+            let s = strip_item_markup(s);
+            if !s.is_empty() {
+                out.other.push(s);
+            }
+        }
+        other => {
+            let s = other.to_string();
+            if s != "null" {
+                out.other.push(s);
+            }
+        }
+    }
+}
+
+fn title_case_word(s: &str) -> String {
+    let spaced = s.replace('_', " ");
+    let mut chars = spaced.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(f) => f.to_uppercase().collect::<String>() + chars.as_str(),
+    }
+}
+
+#[cfg(test)]
+mod proficiency_parser_tests {
+    use super::*;
+
+    // ── tools ────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn tool_markup_is_stripped() {
+        let v = serde_json::json!(["{@item Thieves' Tools|XPHB}", "{@item Smith's Tools|PHB}"]);
+        let out = parse_class_tool_proficiencies(&Some(v));
+        assert_eq!(out, vec!["Thieves' Tools", "Smith's Tools"]);
+    }
+
+    #[test]
+    fn tool_free_text_is_kept() {
+        let v = serde_json::json!(["any two tools of your choice"]);
+        let out = parse_class_tool_proficiencies(&Some(v));
+        assert_eq!(out, vec!["any two tools of your choice"]);
+    }
+
+    #[test]
+    fn tool_absent_is_empty() {
+        assert!(parse_class_tool_proficiencies(&None).is_empty());
+        assert!(parse_class_tool_proficiencies(&Some(serde_json::json!(null))).is_empty());
+    }
+
+    #[test]
+    fn tool_unknown_shape_does_not_panic() {
+        let v = serde_json::json!(42);
+        let _ = parse_class_tool_proficiencies(&Some(v));
+        let v2 = serde_json::json!({"weird": [1, 2]});
+        let _ = parse_class_tool_proficiencies(&Some(v2));
+    }
+
+    // ── languages ────────────────────────────────────────────────────────────
+
+    #[test]
+    fn language_any_standard_count() {
+        let v = serde_json::json!([{"anyStandard": 2}]);
+        let p = parse_language_proficiencies(&Some(v));
+        assert_eq!(p.any_standard, 2);
+        assert_eq!(p.choice_count(), 2);
+        assert!(p.fixed.is_empty());
+        assert!(p.other.is_empty());
+    }
+
+    #[test]
+    fn language_any_standard_sums_across_array() {
+        let v = serde_json::json!([{"anyStandard": 1}, {"anyStandard": 1}]);
+        let p = parse_language_proficiencies(&Some(v));
+        assert_eq!(p.any_standard, 2);
+    }
+
+    #[test]
+    fn language_fixed_flags() {
+        let v = serde_json::json!([{"common": true}]);
+        let p = parse_language_proficiencies(&Some(v));
+        assert_eq!(p.fixed, vec!["Common"]);
+        assert_eq!(p.any_standard, 0);
+    }
+
+    #[test]
+    fn language_mixed_fixed_and_choice() {
+        let v = serde_json::json!([{"common": true, "anyStandard": 1}]);
+        let p = parse_language_proficiencies(&Some(v));
+        assert_eq!(p.any_standard, 1);
+        assert_eq!(p.fixed, vec!["Common"]);
+    }
+
+    #[test]
+    fn language_absent_is_empty() {
+        let p = parse_language_proficiencies(&None);
+        assert!(p.is_empty());
+        assert_eq!(p.choice_count(), 0);
+    }
+
+    #[test]
+    fn language_unknown_shape_degrades_to_other() {
+        let v = serde_json::json!([{"weirdKey": ["a", "b"]}]);
+        let p = parse_language_proficiencies(&Some(v));
+        assert_eq!(p.any_standard, 0);
+        assert!(!p.other.is_empty(), "unknown shape must surface as text");
+    }
+
+    #[test]
+    fn language_never_panics_on_weird_input() {
+        for v in [
+            serde_json::json!(42),
+            serde_json::json!("plain"),
+            serde_json::json!(true),
+        ] {
+            let _ = parse_language_proficiencies(&Some(v));
+        }
+    }
+
+    #[test]
+    fn language_fixed_with_markup() {
+        let v = serde_json::json!(["{@language Common|XPHB}"]);
+        let p = parse_language_proficiencies(&Some(v));
+        assert_eq!(p.other, vec!["Common"]);
     }
 }

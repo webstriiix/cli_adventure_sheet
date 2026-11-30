@@ -8,10 +8,9 @@ pub mod rules;
 
 pub use auth::{AuthResponse, LoginRequest, SignupRequest};
 pub use character::{
-    AddProficiencyRequest, AsiChoiceRequest, CharacterDraft, CharacterFeat, CharacterHitDice,
-    CharacterProficiency, CreateCharacterRequest, DecisionPoint, DecisionPointChoice,
-    DecisionStatus, PatchProficiencyRequest, ProgressionManifest, SelectRaceLineageRequest,
-    UpdateCharacterRequest,
+    AddProficiencyRequest, AsiChoiceRequest, CharacterFeat, CharacterHitDice, CharacterProficiency,
+    CreateCharacterRequest, DecisionPoint, DecisionPointChoice, DecisionStatus,
+    PatchProficiencyRequest, ProgressionManifest, SelectRaceLineageRequest, UpdateCharacterRequest,
 };
 pub use compendium::{
     Background, CharacterRaceLineage, CharacterRaceLineageResponse, Class, ClassDetailResponse,
