@@ -99,46 +99,21 @@ pub fn submit_character_from_builder(app: &mut App) {
     };
 
     let rt = app.rt.clone();
-    tracing::info!("Attempting sync for Step 5...");
-    let final_character = if let Some(draft_id) = app.builder.draft_id {
-        let update_req = UpdateCharacterRequest {
-            name: req.name.clone(),
-            class_id,
-            strength: req.strength,
-            dexterity: req.dexterity,
-            constitution: req.constitution,
-            intelligence: req.intelligence,
-            wisdom: req.wisdom,
-            charisma: req.charisma,
-            max_hp,
-            // runtime fields required by server validation
-            current_hp: Some(max_hp),
-            temp_hp: Some(0),
-            inspiration: Some(false),
-            notes: notes.clone(),
-            experience_pts: Some(crate::models::rules::xp_from_level(app.builder.level)),
-            race_id: req.race_id,
-            subrace_id: req.subrace_id,
-            background_id: req.background_id,
-            subclass_id: app.builder.subclass_id,
-            languages: req.languages.clone(),
-            ..Default::default()
-        };
-        rt.block_on(app.client.update_character(draft_id, &update_req))
-    } else {
-        match rt.block_on(app.client.create_character(&req)) {
-            Ok(c) => {
-                let xp = crate::models::rules::xp_from_level(app.builder.level);
-                let update = UpdateCharacterRequest {
-                    notes: notes.clone(),
-                    experience_pts: Some(xp),
-                    ..UpdateCharacterRequest::from_character(&c, class_id)
-                };
-                let _ = rt.block_on(app.client.update_character(c.id, &update));
-                Ok(c)
-            }
-            Err(e) => Err(e),
+    tracing::info!("Creating character from builder...");
+    // Phase 1c: the builder never creates a server-side draft, so the final
+    // save is ALWAYS a fresh POST. (Phase 2 will rework the rest of this path.)
+    let final_character = match rt.block_on(app.client.create_character(&req)) {
+        Ok(c) => {
+            let xp = crate::models::rules::xp_from_level(app.builder.level);
+            let update = UpdateCharacterRequest {
+                notes: notes.clone(),
+                experience_pts: Some(xp),
+                ..UpdateCharacterRequest::from_character(&c, class_id)
+            };
+            let _ = rt.block_on(app.client.update_character(c.id, &update));
+            Ok(c)
         }
+        Err(e) => Err(e),
     };
 
     match final_character {
@@ -223,6 +198,8 @@ pub fn submit_character_from_builder(app: &mut App) {
             // Send skills to the character_proficiencies table (no longer via the notes tag).
             app.sync_skill_proficiencies_to_backend(character.id);
 
+            // Character saved successfully: the local draft is no longer needed.
+            app.discard_draft();
             app.builder = BuilderState::default();
             app.fetch_characters();
             app.load_character_sheet(id);

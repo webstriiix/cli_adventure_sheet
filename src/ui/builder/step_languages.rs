@@ -34,11 +34,17 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let body = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(outer[1]);
 
-    // Check selection count
+    // Check selection count. The required number comes from the selected
+    // background's parsed language_proficiencies when present; otherwise it
+    // falls back to the legacy `language_count`. Never invented.
+    let required = required_language_count(app);
     let selected_count = app.builder.chosen_languages.len();
     let header = format!(
-        " Choose 2 Additional Languages (Common is automatic) ({}/2) ",
-        selected_count
+        " Choose {} Additional Language{} (Common is automatic) ({}/{}) ",
+        required,
+        if required == 1 { "" } else { "s" },
+        selected_count,
+        required
     );
 
     // Build language list items with checkboxes
@@ -91,9 +97,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             .fg(theme::WARNING_COLOR),
     )));
     info_lines.push(Line::from(""));
-    info_lines.push(Line::from(
-        "You gain proficiency in languages based on your race and background.\nYou must select exactly 2 languages from the list.",
-    ));
+    info_lines.push(Line::from(format!(
+        "You gain proficiency in languages based on your race and background.\nYou must select exactly {required} language(s) from the list."
+    )));
     info_lines.push(Line::from(""));
     info_lines.push(Line::from(
         "Common is always available and does not need to be selected.",
@@ -167,7 +173,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 let lang_str = lang.to_string();
                 if app.builder.chosen_languages.iter().any(|l| l == &lang_str) {
                     app.builder.chosen_languages.retain(|l| l != &lang_str);
-                } else if app.builder.chosen_languages.len() < 2 {
+                } else if app.builder.chosen_languages.len() < required_language_count(app) {
                     app.builder.chosen_languages.push(lang_str);
                 } else {
                     app.status_msg = "You have already selected 2 languages.".to_string();
@@ -175,14 +181,41 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Enter => {
-            if app.builder.chosen_languages.len() == 2 {
+            if app.builder.chosen_languages.len() == required_language_count(app) {
                 app.status_msg.clear();
                 app.builder.step = CharacterCreationStep::Abilities;
                 app.builder.list_state.select(Some(0));
             } else {
-                app.status_msg = "You must select exactly 2 languages.".to_string();
+                app.status_msg = format!(
+                    "You must select exactly {} language(s).",
+                    required_language_count(app)
+                );
             }
         }
         _ => {}
     }
+}
+
+/// How many languages the player must choose.
+///
+/// Prefers the background's parsed `language_proficiencies` (`anyStandard`)
+/// when the raw field is present; else falls back to the legacy
+/// `language_count`. Returns 0 when neither exists (nothing invented).
+pub fn required_language_count(app: &App) -> usize {
+    let bg = app
+        .builder
+        .bg_id
+        .and_then(|id| app.backgrounds.iter().find(|b| b.id == id));
+    let Some(bg) = bg else {
+        return app.builder.language_count.max(0) as usize;
+    };
+    // Prefer the raw language_proficiencies blob when present.
+    if let Some(raw) = &bg.language_proficiencies {
+        let parsed = crate::models::compendium::parse_language_proficiencies(&Some(raw.clone()));
+        if !parsed.is_empty() {
+            return parsed.choice_count();
+        }
+    }
+    // Fallback only: legacy count column.
+    bg.language_count.unwrap_or(0).max(0) as usize
 }

@@ -462,6 +462,9 @@ pub struct PatchProficiencyRequest {
     pub proficiency_type: String,
 }
 
+/// LEGACY: the old server-side draft payload stored in `notes`.
+/// No longer written; kept so legacy `[DRAFT]` rows still parse if needed.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CharacterDraft {
     pub current_step: usize, // 1 to 5

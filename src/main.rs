@@ -71,6 +71,11 @@ fn run_loop(
         app.handle_event(event);
 
         if app.should_quit {
+            // Leaving the app mid-wizard keeps the local draft so the user
+            // can resume next launch.
+            if app.screen == crate::models::app_state::Screen::CharacterBuilder {
+                let _ = app.save_draft();
+            }
             break;
         }
     }

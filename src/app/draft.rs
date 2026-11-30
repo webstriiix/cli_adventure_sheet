@@ -1,0 +1,364 @@
+//! Local builder-draft persistence.
+//!
+//! The builder NEVER creates server-side drafts any more. Every choice made in
+//! the wizard is written to a versioned JSON file in the user's data
+//! directory (`<data dir>/cli_adventure_sheet/builder_draft.json`) so the
+//! wizard can be resumed offline and after a restart.
+//!
+//! - Writes are atomic: serialize → write `…tmp` → rename over the target.
+//! - The file is versioned (`version: 1`); an unknown version or corrupt JSON
+//!   is reported to the caller, never panics.
+//! - The file is deleted after a successful final save or an explicit
+//!   discard.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Current on-disk draft format version.
+pub const DRAFT_VERSION: u32 = 1;
+
+/// Everything the builder needs to restore a half-finished character.
+///
+/// `version` is first so a corrupt/old file is rejected early. Every field
+/// here mirrors a `BuilderState` choice.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BuilderDraft {
+    /// On-disk format version — must equal [`DRAFT_VERSION`].
+    pub version: u32,
+    /// Index of the wizard step, following the `CharacterCreationStep` order.
+    pub step_index: usize,
+    pub class_id: Option<i32>,
+    pub level: i32,
+    pub subclass_id: Option<i32>,
+    pub name: String,
+    pub personality: String,
+    // ── Details (`step_details`) ──
+    pub age: String,
+    pub height: String,
+    pub weight: String,
+    pub appearance: String,
+    pub alignment: String,
+    pub ideal: String,
+    pub bond: String,
+    pub flaw: String,
+    // ── Background ──
+    pub background_id: Option<i32>,
+    pub bg_ability_bonuses: [i32; 6],
+    pub background_feat_id: Option<i32>,
+    pub background_skill_replacements: Vec<String>,
+    // ── Species / lineage ──
+    pub species_id: Option<i32>,
+    pub lineage_id: Option<i32>,
+    pub race_lineage_id: Option<i32>,
+    pub lineage_spellcasting_ability: Option<String>,
+    pub lineage_chosen_cantrip: Option<String>,
+    pub keen_senses_choice: Option<String>,
+    pub race_skill_choice: Option<String>,
+    // ── Skill choices ──
+    pub skill_choices: Vec<String>,
+    pub feat_skill_choices: Vec<String>,
+    pub weapon_mastery_choices: Vec<String>,
+    // ── Spells & languages ──
+    pub known_spells: Vec<i32>,
+    pub chosen_languages: Vec<String>,
+    // ── Abilities & equipment ──
+    pub abilities: [i32; 6],
+    pub bg_ability_bonuses_applied: [i32; 6],
+    pub equipment_option: Option<usize>,
+    pub starting_gold: Option<i32>,
+}
+
+impl BuilderDraft {
+    /// An empty draft at the first step, so callers always have a value.
+    #[allow(dead_code)] // handy constructor for tests / future callers
+    pub fn empty() -> Self {
+        Self {
+            version: DRAFT_VERSION,
+            step_index: 0,
+            class_id: None,
+            level: 1,
+            subclass_id: None,
+            name: String::new(),
+            personality: String::new(),
+            age: String::new(),
+            height: String::new(),
+            weight: String::new(),
+            appearance: String::new(),
+            alignment: String::new(),
+            ideal: String::new(),
+            bond: String::new(),
+            flaw: String::new(),
+            background_id: None,
+            bg_ability_bonuses: [0; 6],
+            background_feat_id: None,
+            background_skill_replacements: Vec::new(),
+            species_id: None,
+            lineage_id: None,
+            race_lineage_id: None,
+            lineage_spellcasting_ability: None,
+            lineage_chosen_cantrip: None,
+            keen_senses_choice: None,
+            race_skill_choice: None,
+            skill_choices: Vec::new(),
+            feat_skill_choices: Vec::new(),
+            weapon_mastery_choices: Vec::new(),
+            known_spells: Vec::new(),
+            chosen_languages: Vec::new(),
+            abilities: [10; 6],
+            bg_ability_bonuses_applied: [0; 6],
+            equipment_option: None,
+            starting_gold: None,
+        }
+    }
+}
+
+/// Why loading a draft failed (so the caller can offer Discard).
+#[derive(Debug)]
+pub enum DraftLoadError {
+    /// No draft file exists.
+    NotFound,
+    /// File existed but could not be read.
+    Io(io::Error),
+    /// File contained invalid JSON or a wrong shape.
+    Corrupt(String),
+    /// `version` was not `DRAFT_VERSION`.
+    UnknownVersion(u64),
+}
+
+impl std::fmt::Display for DraftLoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DraftLoadError::NotFound => write!(f, "no draft file"),
+            DraftLoadError::Io(e) => write!(f, "cannot read draft: {e}"),
+            DraftLoadError::Corrupt(msg) => write!(f, "draft is corrupted: {msg}"),
+            DraftLoadError::UnknownVersion(v) => {
+                write!(f, "draft version {v} is not supported")
+            }
+        }
+    }
+}
+
+/// Resolve the draft file path: `<data dir>/cli_adventure_sheet/builder_draft.json`.
+///
+/// Uses `directories::ProjectDirs` (already a dependency). Falls back to a
+/// temp dir when no home directory is resolvable, so the builder keeps working.
+pub fn draft_path() -> PathBuf {
+    let base = directories::ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")
+        .map(|d| d.data_dir().to_path_buf())
+        .unwrap_or_else(|| std::env::temp_dir().join("cli_adventure_sheet"));
+    base.join("cli_adventure_sheet").join("builder_draft.json")
+}
+
+/// Load the draft from `path`, or report why it could not be loaded.
+pub fn load_from(path: &Path) -> Result<BuilderDraft, DraftLoadError> {
+    if !path.exists() {
+        return Err(DraftLoadError::NotFound);
+    }
+    let text = fs::read_to_string(path).map_err(DraftLoadError::Io)?;
+
+    // Parse into a loose Value first so we can validate `version` separately
+    // from the full struct (a new field in a future version must not look
+    // "corrupt").
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| DraftLoadError::Corrupt(e.to_string()))?;
+    let version = value
+        .get("version")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| DraftLoadError::Corrupt("missing `version`".to_string()))?;
+    if version != u64::from(DRAFT_VERSION) {
+        return Err(DraftLoadError::UnknownVersion(version));
+    }
+    serde_json::from_value::<BuilderDraft>(value)
+        .map_err(|e| DraftLoadError::Corrupt(e.to_string()))
+}
+
+/// Atomically write `draft` to `path` (temp file + rename).
+///
+/// Creates parent directories as needed. On any error the temp file is
+/// removed so no partial write is left behind.
+pub fn save_to(path: &Path, draft: &BuilderDraft) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(draft)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    // Temp file in the same directory (rename across filesystems is not atomic).
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })?;
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })?;
+    Ok(())
+}
+
+/// Delete the draft file if present. Missing file is not an error.
+pub fn delete_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Convenience: does a draft exist at the default location?
+#[allow(dead_code)] // used by tests / future callers
+pub fn draft_exists() -> bool {
+    draft_path().exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> BuilderDraft {
+        BuilderDraft {
+            version: DRAFT_VERSION,
+            step_index: 3,
+            class_id: Some(27),
+            level: 5,
+            subclass_id: Some(132),
+            name: "Legolas".into(),
+            personality: "Always polite.".into(),
+            age: "120".into(),
+            height: "5'10\"".into(),
+            weight: "130".into(),
+            appearance: "Blond".into(),
+            alignment: "Chaotic Good".into(),
+            ideal: "Freedom".into(),
+            bond: "My bow".into(),
+            flaw: "Reckless".into(),
+            background_id: Some(4),
+            bg_ability_bonuses: [0, 2, 1, 0, 0, 0],
+            background_feat_id: Some(9),
+            background_skill_replacements: vec!["Stealth".into()],
+            species_id: Some(1),
+            lineage_id: Some(3),
+            race_lineage_id: Some(3),
+            lineage_spellcasting_ability: Some("wis".into()),
+            lineage_chosen_cantrip: Some("Minor Illusion".into()),
+            keen_senses_choice: Some("insight".into()),
+            race_skill_choice: Some("Perception".into()),
+            skill_choices: vec!["Arcana".into(), "History".into()],
+            feat_skill_choices: vec!["Insight".into()],
+            weapon_mastery_choices: vec!["Longsword".into()],
+            known_spells: vec![11, 42],
+            chosen_languages: vec!["Elvish".into(), "Draconic".into()],
+            abilities: [10, 14, 12, 10, 10, 10],
+            bg_ability_bonuses_applied: [0, 2, 0, 0, 1, 0],
+            equipment_option: Some(0),
+            starting_gold: None,
+        }
+    }
+
+    struct TempFile(PathBuf);
+    impl TempFile {
+        fn new(name: &str) -> Self {
+            let mut p = std::env::temp_dir();
+            p.push(format!(
+                "cadraft_test_{}_{}_{}.json",
+                name,
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            TempFile(p)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+            let _ = fs::remove_file(self.0.with_extension("json.tmp"));
+        }
+    }
+
+    #[test]
+    fn serde_roundtrip_full_draft() {
+        let d = sample();
+        let json = serde_json::to_string(&d).expect("serialize");
+        let back: BuilderDraft = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(d, back, "full draft must round-trip losslessly");
+    }
+
+    #[test]
+    fn atomic_write_then_load_roundtrip() {
+        let tf = TempFile::new("roundtrip");
+        let d = sample();
+        save_to(tf.path(), &d).expect("save");
+        assert!(tf.path().exists());
+        assert!(
+            !tf.path().with_extension("json.tmp").exists(),
+            "temp file must be renamed away"
+        );
+        let back = load_from(tf.path()).expect("load");
+        assert_eq!(d, back);
+    }
+
+    #[test]
+    fn corrupted_json_is_reported_not_panicking() {
+        let tf = TempFile::new("corrupt");
+        fs::write(tf.path(), "{ this is not json ").unwrap();
+        match load_from(tf.path()) {
+            Err(DraftLoadError::Corrupt(_)) => {}
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_version_is_reported() {
+        let tf = TempFile::new("version");
+        fs::write(tf.path(), r#"{"version": 99, "step_index": 0}"#).unwrap();
+        match load_from(tf.path()) {
+            Err(DraftLoadError::UnknownVersion(99)) => {}
+            other => panic!("expected UnknownVersion(99), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn missing_version_is_corrupt() {
+        let tf = TempFile::new("noversion");
+        fs::write(tf.path(), r#"{"step_index": 0}"#).unwrap();
+        match load_from(tf.path()) {
+            Err(DraftLoadError::Corrupt(_)) => {}
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn not_found_when_absent() {
+        let tf = TempFile::new("absent");
+        match load_from(tf.path()) {
+            Err(DraftLoadError::NotFound) => {}
+            other => panic!("expected NotFound, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn delete_is_idempotent() {
+        let tf = TempFile::new("delete");
+        save_to(tf.path(), &sample()).unwrap();
+        delete_file(tf.path()).unwrap();
+        assert!(!tf.path().exists());
+        // Second delete: no error.
+        delete_file(tf.path()).unwrap();
+    }
+
+    #[test]
+    fn save_creates_parent_dirs() {
+        let mut base = std::env::temp_dir();
+        base.push(format!("cadraft_dir_{}", std::process::id()));
+        let nested = base.join("sub").join("builder_draft.json");
+        save_to(&nested, &sample()).expect("save into nested dir");
+        assert!(nested.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+}
