@@ -54,9 +54,11 @@ pub const SECTION_TITLE_COLOR: Color = Color::Cyan;
 pub const WARNING_COLOR: Color = Color::Yellow;
 
 /// Accent for the left (picker) pane – search bar border when focused.
+#[allow(dead_code)] // reserved for later pane-accent styling
 pub const LEFT_ACCENT: Color = FOCUS_COLOR;
 
 /// Accent for the right (detail) pane border when focused.
+#[allow(dead_code)] // reserved for later pane-accent styling
 pub const RIGHT_ACCENT: Color = Color::Yellow;
 
 /// Magenta tint used for subclass feature rows in the progression tree.
@@ -90,6 +92,7 @@ pub fn pane_border(is_focused: bool) -> Style {
 
 /// Border style using a caller-supplied accent colour when focused.
 #[inline]
+#[allow(dead_code)] // reserved: accent panes return in later phases
 pub fn pane_border_accent(is_focused: bool, accent: Color) -> Style {
     if is_focused {
         Style::default().fg(accent).add_modifier(Modifier::BOLD)

@@ -81,7 +81,9 @@ pub struct BuilderState {
     pub feat_picker_index: usize,
     #[allow(dead_code)] // class-step search: wired in the shared-picker rework
     pub class_search: TextInputState,
+    #[allow(dead_code)] // superseded by bg_picker.search; kept for draft compat
     pub background_search: TextInputState,
+    #[allow(dead_code)] // superseded by race_picker.search; kept for draft compat
     pub race_search: TextInputState,
 
     // Feature interpreter — stores the structured feature currently driving an
@@ -133,6 +135,12 @@ pub struct BuilderState {
     pub list_state: ListState,
     pub alignment_list_state: ListState,
     pub focus_index: usize,
+    /// Shared Picker state for the Background step (list + detail pane).
+    pub bg_picker: crate::widgets::picker::PickerState,
+    /// Shared Picker state for the Species list in the Species step.
+    pub race_picker: crate::widgets::picker::PickerState,
+    /// Shared Picker state for the lineage/subrace list in the Species step.
+    pub lineage_picker: crate::widgets::picker::PickerState,
 
     // --- NEW DRAFT & MODAL STATE FIELDS ---
     pub draft_id: Option<uuid::Uuid>,
@@ -294,6 +302,9 @@ impl Default for BuilderState {
             list_state: ListState::default().with_selected(Some(0)),
             alignment_list_state: ListState::default().with_selected(Some(0)),
             focus_index: 0,
+            bg_picker: crate::widgets::picker::PickerState::new(false, 0),
+            race_picker: crate::widgets::picker::PickerState::new(false, 0),
+            lineage_picker: crate::widgets::picker::PickerState::new(false, 0),
             draft_id: None,
             level: 1,
             species_id: None,
