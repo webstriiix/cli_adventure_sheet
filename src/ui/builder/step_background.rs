@@ -90,9 +90,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     // Search box
     let search_focused = app.builder.focus_index == 0;
     let search_text = if search_focused {
-        app.builder.background_search.display_with_cursor()
+        app.builder.bg_picker.search.display_with_cursor()
     } else {
-        app.builder.background_search.value().to_owned()
+        app.builder.bg_picker.search.value().to_owned()
     };
     let search_p = Paragraph::new(search_text)
         .block(
@@ -208,16 +208,27 @@ fn render_hero_card(app: &App, frame: &mut Frame, area: Rect) {
         lines.push(format!("✓ Skills: {}", skills.join(", ")));
     }
 
-    // Tools — strip "{@item Name|SOURCE}" markup to "Name"
-    let tools = format_mechanic_list(&bg.tool_proficiencies);
+    // Tools — strip "{@item Name|SOURCE}" markup to "Name".
+    let tools = crate::models::compendium::parse_tool_proficiency_list(&bg.tool_proficiencies);
     if !tools.is_empty() {
         lines.push(format!("✓ Tools: {}", tools.join(", ")));
     }
 
-    // Languages — the Background model carries `language_count` (the
-    // `language_proficiencies` blob lives on Race, not Background). Display
-    // the count; the shape helper stays for when the backend grows it.
-    if let Some(n) = bg.language_count
+    // Languages — prefer the parsed `language_proficiencies` blob when the
+    // backend sends it; fall back to the legacy `language_count` column.
+    // Never invent a count for a 2024 background: show what the data says.
+    let langs = crate::models::compendium::parse_language_proficiencies(&bg.language_proficiencies);
+    if !langs.is_empty() {
+        let mut parts: Vec<String> = Vec::new();
+        if langs.any_standard > 0 {
+            parts.push(format_language_count(langs.any_standard as i32));
+        }
+        parts.extend(langs.fixed.iter().cloned());
+        parts.extend(langs.other.iter().cloned());
+        if !parts.is_empty() {
+            lines.push(format!("✓ Languages: {}", parts.join(", ")));
+        }
+    } else if let Some(n) = bg.language_count
         && n > 0
     {
         let lang_desc = format_language_count(n);

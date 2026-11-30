@@ -1,233 +1,221 @@
-use crate::theme;
+//! Builder Step: Summary — the final step.
+//!
+//! The Name and Personality fields live HERE (they are no longer a separate
+//! first step). The rest of the pane is a read-only recap of every choice.
+//! Save is blocked (with a visible error) while the name is empty.
+
 use crate::app::App;
-use crate::models::app_state::{BuilderState, Screen, CharacterCreationStep};
+use crate::models::app_state::{BuilderState, CharacterCreationStep, Screen};
 use crate::models::rules::ABILITY_NAMES;
+use crate::theme;
+use crate::widgets::text_input::{TextInputState, handle_text_input_key};
+
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
-    style::{Color, Modifier, Style},
+    layout::{Constraint, Layout, Rect},
+    style::Modifier,
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph, Wrap},
 };
 
-pub fn render(app: &mut App, frame: &mut Frame) {
-    let area = frame.area();
+/// Which of the two editable fields is focused on this step (stored in
+/// `builder.focus_index`: 0 = Name, 1 = Personality).
+const F_NAME: usize = 0;
+const F_PERSONALITY: usize = 1;
 
-    // 1) Layout
+fn focused_field_mut(builder: &mut BuilderState) -> &mut TextInputState {
+    if builder.focus_index == F_PERSONALITY {
+        &mut builder.trait_text
+    } else {
+        &mut builder.name
+    }
+}
+
+pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let outer = Layout::vertical([
-        Constraint::Length(3),
-        Constraint::Min(0),
-        Constraint::Length(2),
+        Constraint::Length(3), // Identity inputs
+        Constraint::Min(0),    // Recap
+        Constraint::Length(2), // Footer
     ])
     .split(area);
 
-    let title = Paragraph::new(" Character Builder: Final Summary ")
-        .style(
-            theme::section_title(),
-        )
-        .block(Block::default().borders(Borders::BOTTOM));
-    frame.render_widget(title, outer[0]);
+    render_identity_inputs(app, frame, outer[0]);
 
-    // 2) Body
+    // Recap: left = identity/combat, right = details/equipment
     let body = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(outer[1]);
+    render_recap(app, frame, body[0], body[1]);
 
-    // Left Column
-    let mut left_lines = Vec::new();
-    left_lines.push(Line::from(vec![Span::styled(
+    // Footer
+    let footer_text = if !app.status_msg.is_empty() {
+        app.status_msg.clone()
+    } else {
+        "Tab switch field   Type to edit   Enter save (name required)   Esc back   Q cancel"
+            .to_string()
+    };
+    let footer_style = if !app.status_msg.is_empty() {
+        theme::error_text().add_modifier(Modifier::BOLD)
+    } else {
+        theme::warning_text().add_modifier(Modifier::BOLD)
+    };
+    frame.render_widget(Paragraph::new(footer_text).style(footer_style), outer[2]);
+}
+
+fn render_identity_inputs(app: &App, frame: &mut Frame, area: Rect) {
+    let cols =
+        Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).split(area);
+
+    let name_focused = app.builder.focus_index == F_NAME;
+    crate::widgets::text_input::render_text_input(
+        frame,
+        cols[0],
         &app.builder.name,
-        theme::warning_text().add_modifier(Modifier::BOLD),
-    )]));
-    left_lines.push(Line::from(""));
+        "Character Name *",
+        "(required)",
+        name_focused,
+    );
 
-    let race_name = app
-        .builder
+    let per_focused = app.builder.focus_index == F_PERSONALITY;
+    crate::widgets::text_input::render_text_input(
+        frame,
+        cols[1],
+        &app.builder.trait_text,
+        "Personality (optional)",
+        "(trait, ideal, bond or flaw)",
+        per_focused,
+    );
+}
+
+fn render_recap(app: &App, frame: &mut Frame, left: Rect, right: Rect) {
+    let b = &app.builder;
+
+    // ── Left: identity, abilities, combat ──
+    let mut left_lines = Vec::new();
+    let race_name = b
         .race_id
-        .and_then(|id| {
-            app.races
-                .iter()
-                .find(|r| r.id == id)
-                .map(|r| r.name.clone())
-        })
+        .and_then(|id| app.races.iter().find(|r| r.id == id))
+        .map(|r| r.name.clone())
         .unwrap_or_else(|| "Unknown".to_string());
-    left_lines.push(Line::from(format!("Race:       {}", race_name)));
-
-    let class_name = app
-        .builder
+    let class_name = b
         .class_id
-        .and_then(|id| {
-            app.classes
-                .iter()
-                .find(|c| c.id == id)
-                .map(|c| c.name.clone())
-        })
+        .and_then(|id| app.classes.iter().find(|c| c.id == id))
+        .map(|c| c.name.clone())
         .unwrap_or_else(|| "Unknown".to_string());
-    left_lines.push(Line::from(format!("Class:      {} (Level 1)", class_name)));
-
-    let bg_name = app
-        .builder
+    let bg_name = b
         .bg_id
-        .and_then(|id| {
-            app.backgrounds
-                .iter()
-                .find(|b| b.id == id)
-                .map(|b| b.name.clone())
-        })
+        .and_then(|id| app.backgrounds.iter().find(|x| x.id == id))
+        .map(|x| x.name.clone())
         .unwrap_or_else(|| "Unknown".to_string());
+
+    left_lines.push(Line::from(format!(
+        "Class:      {} (Level {})",
+        class_name, b.level
+    )));
+    left_lines.push(Line::from(format!("Species:    {}", race_name)));
     left_lines.push(Line::from(format!("Background: {}", bg_name)));
-    if !app.builder.skill_choices.is_empty() {
+    if !b.skill_choices.is_empty() {
         left_lines.push(Line::from(format!(
-            "Skills Picked: {}",
-            app.builder.skill_choices.join(", ")
+            "Skills:     {}",
+            b.skill_choices.join(", ")
         )));
     }
     left_lines.push(Line::from(""));
-    left_lines.push(Line::from(Span::styled(
-        "Ability Scores:",
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
+    left_lines.push(Line::from(Span::styled("Ability Scores:", the_bold())));
     for i in 0..6 {
-        let base = app.builder.abilities[i];
-        let bg = app.builder.bg_ability_bonuses[i];
-        let total = base + bg;
+        let total = b.abilities[i] + b.bg_ability_bonuses[i];
         let modifier = (total - 10) / 2;
         let sign = if modifier >= 0 { "+" } else { "" };
-        let bg_str = if bg > 0 {
-            format!(" (BG: +{})", bg)
-        } else {
-            String::new()
-        };
         left_lines.push(Line::from(format!(
-            "  {}: {:<2}{} [{}{}]",
-            ABILITY_NAMES[i], total, bg_str, sign, modifier
+            "  {}: {:<2} [{}{}]",
+            ABILITY_NAMES[i], total, sign, modifier
         )));
     }
 
-    // Derived statistics calculation
-    let dex_mod = (app.builder.abilities[1] + app.builder.bg_ability_bonuses[1] - 10) / 2;
-    let con_mod = (app.builder.abilities[2] + app.builder.bg_ability_bonuses[2] - 10) / 2;
-    let mut hp_max = 0;
-
-    if let Some(c_id) = app.builder.class_id {
-        if let Some(c) = app.classes.iter().find(|x| x.id == c_id) {
-            hp_max = c.hit_die as i32 + con_mod;
-        }
-    }
-
-    left_lines.push(Line::from(""));
-    left_lines.push(Line::from(Span::styled(
-        "Combat Stats:",
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
-    left_lines.push(Line::from(format!("  Hit Points: {}", hp_max)));
-    left_lines.push(Line::from(format!("  Initiative: {:+}", dex_mod)));
-    left_lines.push(Line::from(format!("  Armor Class: {}", 10 + dex_mod))); // base barebones AC
-
-    if app.builder.spellcasting_type != "none" {
-        left_lines.push(Line::from(""));
-        left_lines.push(Line::from(Span::styled(
-            "Spellcasting:",
-            Style::default().add_modifier(Modifier::BOLD),
-        )));
-        left_lines.push(Line::from(format!(
-            "  Type: {}",
-            app.builder.spellcasting_type
-        )));
-    }
-
-    let left_p = Paragraph::new(left_lines)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Core Identity & Combat "),
-        )
-        .wrap(Wrap { trim: true });
-    frame.render_widget(left_p, body[0]);
-
-    // Right Column
+    // ── Right: details, spells/languages, equipment ──
     let mut right_lines = Vec::new();
-
-    right_lines.push(Line::from(Span::styled(
-        "Physical Characteristics:",
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
-    right_lines.push(Line::from(format!("  Age:        {}", app.builder.age)));
-    right_lines.push(Line::from(format!("  Height:     {}", app.builder.height)));
-    right_lines.push(Line::from(format!("  Weight:     {}", app.builder.weight)));
-    right_lines.push(Line::from(format!(
-        "  Appearance: {}",
-        app.builder.appearance
-    )));
+    if !b.known_spells.is_empty() {
+        right_lines.push(Line::from(format!(
+            "Spells:     {} selected",
+            b.known_spells.len()
+        )));
+    }
+    if !b.chosen_languages.is_empty() {
+        right_lines.push(Line::from(format!(
+            "Languages:  {}",
+            b.chosen_languages.join(", ")
+        )));
+    }
+    if !b.weapon_mastery_choices.is_empty() {
+        right_lines.push(Line::from(format!(
+            "Masteries:  {}",
+            b.weapon_mastery_choices.join(", ")
+        )));
+    }
     right_lines.push(Line::from(""));
-
-    right_lines.push(Line::from(Span::styled(
-        "Roleplay:",
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
-    right_lines.push(Line::from(format!(
-        "  Alignment:  {}",
-        app.builder.alignment
-    )));
-    right_lines.push(Line::from(format!(
-        "  Traits:     {}",
-        app.builder.trait_text
-    )));
-    right_lines.push(Line::from(format!("  Ideals:     {}", app.builder.ideal)));
-    right_lines.push(Line::from(format!("  Bonds:      {}", app.builder.bond)));
-    right_lines.push(Line::from(format!("  Flaws:      {}", app.builder.flaw)));
-    right_lines.push(Line::from(""));
-
-    let equip_str = match app.builder.equipment_option {
+    let equip_str = match b.equipment_option {
         Some(0) => "Standard Class & Background Package",
         Some(1) => "Starting Gold (buy your own)",
         _ => "None selected",
     };
-    right_lines.push(Line::from(Span::styled(
-        "Equipment Choice:",
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
+    right_lines.push(Line::from(Span::styled("Equipment:", the_bold())));
     right_lines.push(Line::from(format!("  {}", equip_str)));
 
-    let right_p = Paragraph::new(right_lines)
-        .block(Block::default().borders(Borders::ALL).title(" Details "))
-        .wrap(Wrap { trim: true });
-    frame.render_widget(right_p, body[1]);
-
-    // 3) Footer — show error/status if present, otherwise help
-    let footer_text = if !app.status_msg.is_empty() {
-        app.status_msg.clone()
-    } else {
-        "Enter confirm & save   Esc back to details   Q quit to list".to_string()
-    };
-    let footer_color = if !app.status_msg.is_empty() {
-        theme::ERROR_COLOR
-    } else {
-        theme::WARNING_COLOR
-    };
-    let help = Paragraph::new(footer_text).style(
-        Style::default()
-            .fg(footer_color)
-            .add_modifier(Modifier::BOLD),
+    frame.render_widget(
+        Paragraph::new(left_lines)
+            .block(Block::default().borders(Borders::ALL).title(" Core "))
+            .wrap(Wrap { trim: true }),
+        left,
     );
-    frame.render_widget(help, outer[2]);
+    frame.render_widget(
+        Paragraph::new(right_lines)
+            .block(Block::default().borders(Borders::ALL).title(" Details "))
+            .wrap(Wrap { trim: true }),
+        right,
+    );
+}
+
+fn the_bold() -> ratatui::style::Style {
+    ratatui::style::Style::default().add_modifier(Modifier::BOLD)
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
     match key.code {
-        KeyCode::Esc => {
-            app.builder.step = CharacterCreationStep::Details;
+        KeyCode::Tab => {
+            app.builder.focus_index = (app.builder.focus_index + 1) % 2;
             app.status_msg.clear();
         }
-        KeyCode::Char('q') | KeyCode::Char('Q') => {
-            // Cancel completely
+        KeyCode::BackTab => {
+            app.builder.focus_index = (app.builder.focus_index + 1) % 2;
+            app.status_msg.clear();
+        }
+        KeyCode::Esc => {
+            app.builder.step = CharacterCreationStep::Equipment;
+            app.status_msg.clear();
+        }
+        KeyCode::Char('q') | KeyCode::Char('Q')
+            if key.modifiers.is_empty() && app.builder.name.is_empty() =>
+        {
+            // Cancel only when nothing has been typed into the identity fields,
+            // so a stray 'q' does not discard a real character.
             app.builder = BuilderState::default();
             app.screen = Screen::CharacterList;
             app.status_msg.clear();
         }
         KeyCode::Enter => {
+            if app.builder.name.value().trim().is_empty() {
+                app.status_msg =
+                    "Character name is required — type it above before saving.".to_string();
+                app.builder.focus_index = F_NAME;
+                return;
+            }
+            app.status_msg.clear();
             crate::app::events::builder::submit_character_from_builder(app);
         }
-        _ => {}
+        _ => {
+            // Everything else edits the focused field.
+            let field = focused_field_mut(&mut app.builder);
+            handle_text_input_key(field, key);
+        }
     }
 }

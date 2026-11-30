@@ -14,13 +14,42 @@ pub enum Screen {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CharacterCreationStep {
-    Name,
     Class,
     Background,
     Species,
     Languages,
     Abilities,
     Equipment,
+    Summary,
+}
+
+impl CharacterCreationStep {
+    /// Stable on-disk index used by `app::draft::BuilderDraft`.
+    pub fn to_index(self) -> usize {
+        match self {
+            CharacterCreationStep::Class => 0,
+            CharacterCreationStep::Background => 1,
+            CharacterCreationStep::Species => 2,
+            CharacterCreationStep::Languages => 3,
+            CharacterCreationStep::Abilities => 4,
+            CharacterCreationStep::Equipment => 5,
+            CharacterCreationStep::Summary => 6,
+        }
+    }
+
+    /// Inverse of [`to_index`]; unknown indices fall back to Class.
+    pub fn from_index(i: usize) -> Self {
+        match i {
+            0 => CharacterCreationStep::Class,
+            1 => CharacterCreationStep::Background,
+            2 => CharacterCreationStep::Species,
+            3 => CharacterCreationStep::Languages,
+            4 => CharacterCreationStep::Abilities,
+            5 => CharacterCreationStep::Equipment,
+            6 => CharacterCreationStep::Summary,
+            _ => CharacterCreationStep::Class,
+        }
+    }
 }
 
 impl std::fmt::Display for CharacterCreationStep {
@@ -79,12 +108,7 @@ pub struct BuilderState {
     pub race_skill_choice: Option<String>, // Human Skillful: bonus skill proficiency
     pub feat_picker_search: TextInputState,
     pub feat_picker_index: usize,
-    #[allow(dead_code)] // class-step search: wired in the shared-picker rework
     pub class_search: TextInputState,
-    #[allow(dead_code)] // superseded by bg_picker.search; kept for draft compat
-    pub background_search: TextInputState,
-    #[allow(dead_code)] // superseded by race_picker.search; kept for draft compat
-    pub race_search: TextInputState,
 
     // Feature interpreter — stores the structured feature currently driving an
     // "extra" builder step (FeatWeaponMastery / FeatSkillChoice).
@@ -144,6 +168,10 @@ pub struct BuilderState {
 
     // --- NEW DRAFT & MODAL STATE FIELDS ---
     pub draft_id: Option<uuid::Uuid>,
+    /// A loaded local draft awaiting the Resume/Discard decision in the
+    /// character list. `None` when there is nothing to resume.
+    #[allow(dead_code)] // read on Resume; written on builder entry
+    pub pending_draft: Option<crate::app::draft::BuilderDraft>,
     pub level: i32,
     pub species_id: Option<i32>,
     pub lineage_id: Option<i32>,
@@ -271,8 +299,6 @@ impl Default for BuilderState {
             feat_picker_search: TextInputState::new(0),
             feat_picker_index: 0,
             class_search: TextInputState::new(0),
-            background_search: TextInputState::new(0),
-            race_search: TextInputState::new(0),
             builder_pending_feature: None,
             weapon_mastery_choices: Vec::new(),
             feat_skill_choices: Vec::new(),
@@ -306,6 +332,7 @@ impl Default for BuilderState {
             race_picker: crate::widgets::picker::PickerState::new(false, 0),
             lineage_picker: crate::widgets::picker::PickerState::new(false, 0),
             draft_id: None,
+            pending_draft: None,
             level: 1,
             species_id: None,
             lineage_id: None,

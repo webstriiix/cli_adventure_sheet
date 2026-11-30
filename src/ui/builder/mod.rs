@@ -16,8 +16,8 @@ pub mod step_background;
 pub mod step_class;
 pub mod step_equipment;
 pub mod step_languages;
-pub mod step_name;
 pub mod step_race;
+pub mod step_summary;
 pub mod widgets;
 
 pub fn render(app: &mut App, frame: &mut Frame) {
@@ -30,25 +30,17 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     ])
     .split(area);
 
-    // Stepper header
+    // Stepper header — Summary carries the Name, so it is the last step.
     let steps = [
-        "1. Name",
-        "2. Class",
-        "3. Background",
-        "4. Species",
-        "5. Languages",
-        "6. Abilities",
-        "7. Equipment",
+        "1. Class",
+        "2. Background",
+        "3. Species",
+        "4. Languages",
+        "5. Abilities",
+        "6. Equipment",
+        "7. Summary",
     ];
-    let cur_idx = match app.builder.step {
-        CharacterCreationStep::Name => 0,
-        CharacterCreationStep::Class => 1,
-        CharacterCreationStep::Background => 2,
-        CharacterCreationStep::Species => 3,
-        CharacterCreationStep::Languages => 4,
-        CharacterCreationStep::Abilities => 5,
-        CharacterCreationStep::Equipment => 6,
-    };
+    let cur_idx = app.builder.step.to_index();
 
     let mut spans = Vec::new();
     for (i, label) in steps.iter().enumerate() {
@@ -75,13 +67,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     // Step content
     match app.builder.step {
-        CharacterCreationStep::Name => step_name::render(app, frame, outer[1]),
         CharacterCreationStep::Class => step_class::render(app, frame, outer[1]),
         CharacterCreationStep::Background => step_background::render(app, frame, outer[1]),
         CharacterCreationStep::Species => step_race::render(app, frame, outer[1]),
         CharacterCreationStep::Languages => step_languages::render(app, frame, outer[1]),
         CharacterCreationStep::Abilities => step_abilities::render(app, frame, outer[1]),
         CharacterCreationStep::Equipment => step_equipment::render(app, frame, outer[1]),
+        CharacterCreationStep::Summary => step_summary::render(app, frame, outer[1]),
     }
 
     // Modals (rendered on top)
@@ -125,9 +117,6 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         "Esc / Enter close modal   ↑↓ scroll"
     } else {
         match app.builder.step {
-            CharacterCreationStep::Name => {
-                "↓ navigate / Type name   Enter validate & proceed   Esc back"
-            }
             CharacterCreationStep::Class => {
                 "←→ switch pane   ↑↓/JK navigate   +/- level   Enter select slot   Ctrl+K detail   Tab proceed"
             }
@@ -141,7 +130,10 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             CharacterCreationStep::Abilities => {
                 "↑↓ navigate   +/- adjust scores   Enter proceed   Esc back"
             }
-            CharacterCreationStep::Equipment => "←→ select option   Enter finish   Esc back",
+            CharacterCreationStep::Equipment => "←→ select option   Enter next   Esc back",
+            CharacterCreationStep::Summary => {
+                "Tab fields   Type name/personality   Enter save (name required)   Esc back"
+            }
         }
     };
 
@@ -182,9 +174,6 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
     }
 
     match app.builder.step {
-        CharacterCreationStep::Name => {
-            step_name::handle_key(app, key);
-        }
         CharacterCreationStep::Class => {
             step_class::handle_key(app, key);
         }
@@ -202,6 +191,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         CharacterCreationStep::Languages => {
             step_languages::handle_key(app, key);
+        }
+        CharacterCreationStep::Summary => {
+            step_summary::handle_key(app, key);
         }
     }
 }

@@ -360,12 +360,6 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             app.builder.equipment_option = Some(0);
         }
         KeyCode::Enter => {
-            // Validate
-            if app.builder.name.value().trim().is_empty() {
-                app.status_msg = "Character name is required!".to_string();
-                app.builder.step = CharacterCreationStep::Background;
-                return;
-            }
             if app.builder.class_id.is_none() {
                 app.status_msg = "Please select a class first.".to_string();
                 app.builder.step = CharacterCreationStep::Class;
@@ -375,7 +369,11 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             if app.builder.equipment_option.is_none() {
                 app.builder.equipment_option = Some(0);
             }
-            crate::app::events::builder::submit_character_from_builder(app);
+            // Advance to the Summary step, which asks for the name and saves.
+            app.builder.step = CharacterCreationStep::Summary;
+            app.builder.focus_index = 0;
+            app.status_msg.clear();
+            let _ = app.save_draft();
         }
         _ => {}
     }
