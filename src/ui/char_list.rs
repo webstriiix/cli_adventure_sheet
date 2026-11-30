@@ -3,7 +3,7 @@ use ratatui::{
     layout::{Constraint, Layout},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, List, ListItem, Paragraph},
+    widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap},
 };
 
 use crate::app::App;
@@ -155,6 +155,38 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                     .title(" Confirm Delete ")
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
+            );
+        frame.render_widget(Clear, popup_area);
+        frame.render_widget(popup, popup_area);
+    }
+
+    // Resume-or-discard local draft prompt
+    if let Some(prompt) = &app.ui.draft_resume_prompt {
+        use crate::app::ui_state::DraftResumePrompt;
+        let (title, msg) = match prompt {
+            DraftResumePrompt::Found => (
+                " Resume Draft? ",
+                " An unfinished character draft was found.\n  [R] Resume    [D] Discard    [Esc] Cancel "
+                    .to_string(),
+            ),
+            DraftResumePrompt::Unusable(reason) => (
+                " Draft Unusable ",
+                format!(" {reason}\n  [D] Discard and start fresh    [Esc] Cancel "),
+            ),
+        };
+        let popup_area = centered_popup(area, 70, 6);
+        let popup = Paragraph::new(msg)
+            .style(Style::default().fg(Color::White))
+            .wrap(Wrap { trim: false })
+            .block(
+                Block::default()
+                    .title(title)
+                    .borders(Borders::ALL)
+                    .border_style(
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD),
+                    ),
             );
         frame.render_widget(Clear, popup_area);
         frame.render_widget(popup, popup_area);

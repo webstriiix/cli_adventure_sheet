@@ -24,6 +24,16 @@ use crate::models::{
 
 // ── UiState ───────────────────────────────────────────────────────────────────
 
+/// State of the "resume or discard the local builder draft?" prompt.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DraftResumePrompt {
+    /// Draft file exists and is loadable → offer Resume / Discard.
+    Found,
+    /// Draft file exists but is unusable (corrupt or unknown version) →
+    /// show the reason and offer only Discard.
+    Unusable(String),
+}
+
 pub struct UiState {
     // ── Global navigation ────────────────────────────────────────────────────
     pub screen: Screen,
@@ -42,6 +52,9 @@ pub struct UiState {
     pub char_list_state: ListState,
     /// Pending delete confirmation overlay.
     pub delete_confirm: bool,
+    /// Resume-or-discard prompt shown when a local builder draft exists at
+    /// "new character" time. `None` = no prompt.
+    pub draft_resume_prompt: Option<DraftResumePrompt>,
 
     // ── Character sheet tabs / focus ─────────────────────────────────────────
     pub sheet_tab: SheetTab,
@@ -153,6 +166,7 @@ impl Default for UiState {
             selected_char: 0,
             char_list_state: ListState::default().with_selected(Some(0)),
             delete_confirm: false,
+            draft_resume_prompt: None,
 
             sheet_tab: SheetTab::CoreStats,
             sheet_tab_index: 0,

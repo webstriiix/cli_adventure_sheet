@@ -18,6 +18,7 @@ pub mod ui_state;
 pub use ui_state::UiState;
 
 pub mod character;
+pub mod draft;
 pub mod equipment;
 pub mod events;
 pub mod feats;
@@ -1323,6 +1324,7 @@ impl App {
         true
     }
 
+    #[allow(dead_code)] // no longer used by drafting; kept for callers
     pub fn is_online(&mut self) -> bool {
         let rt = self.rt.clone();
         let online = rt.block_on(self.client.check_health());
@@ -1330,193 +1332,117 @@ impl App {
         online
     }
 
-    pub fn save_draft(&mut self) -> bool {
-        let draft = crate::models::CharacterDraft {
-            current_step: match self.builder.step {
-                CharacterCreationStep::Name => 0,
-                CharacterCreationStep::Class => 1,
-                CharacterCreationStep::Background => 2,
-                CharacterCreationStep::Species => 3,
-                CharacterCreationStep::Languages => 4,
-                CharacterCreationStep::Abilities => 5,
-                CharacterCreationStep::Equipment => 6,
-            },
-            class_id: self.builder.class_id,
-            level: self.builder.level,
-            subclass_id: self.builder.subclass_id,
-            name: self.builder.name.value().to_owned(),
-            personality: self.builder.trait_text.value().to_owned(),
-            background_id: self.builder.bg_id,
-            background_feat_id: self.builder.background_feat_id,
-            species_id: self.builder.race_id,
-            lineage_id: self.builder.lineage_id,
-            abilities: self.builder.abilities,
-            equipment_option: self.builder.equipment_option,
-        };
+    // ── Local builder draft (no server draft) ──────────────────────────────
+    //
+    // The wizard persists every choice to a local JSON file so it can be
+    // resumed offline. This NEVER touches the network.
 
-        let draft_json = serde_json::to_string(&draft).unwrap_or_default();
-        let draft_name = if self.builder.name.value().trim().is_empty() {
-            "[DRAFT] Untitled".to_string()
-        } else {
-            format!("[DRAFT] {}", self.builder.name.value().trim())
-        };
-
-        let rt = self.rt.clone();
-        let client = self.client.clone();
-        let draft_id = self.builder.draft_id;
-
-        let class_id = self
-            .builder
-            .class_id
-            .unwrap_or_else(|| self.classes.first().map(|c| c.id).unwrap_or(1));
-
-        let n = draft.current_step;
-
-        if !self.is_online() {
-            self.status_msg = "Offline! Cannot save draft to server.".to_string();
-            return false;
+    /// Snapshot the current builder state as a versioned draft.
+    pub fn to_draft(&self) -> crate::app::draft::BuilderDraft {
+        let b = &self.builder;
+        crate::app::draft::BuilderDraft {
+            version: crate::app::draft::DRAFT_VERSION,
+            step_index: b.step.to_index(),
+            class_id: b.class_id,
+            level: b.level,
+            subclass_id: b.subclass_id,
+            name: b.name.value().to_owned(),
+            personality: b.trait_text.value().to_owned(),
+            age: b.age.value().to_owned(),
+            height: b.height.value().to_owned(),
+            weight: b.weight.value().to_owned(),
+            appearance: b.appearance.value().to_owned(),
+            alignment: b.alignment.clone(),
+            ideal: b.ideal.value().to_owned(),
+            bond: b.bond.value().to_owned(),
+            flaw: b.flaw.value().to_owned(),
+            background_id: b.bg_id,
+            bg_ability_bonuses: b.bg_ability_bonuses,
+            background_feat_id: b.background_feat_id,
+            background_skill_replacements: b.background_skill_replacements.clone(),
+            species_id: b.race_id,
+            lineage_id: b.lineage_id,
+            race_lineage_id: b.race_lineage_id,
+            lineage_spellcasting_ability: b.lineage_spellcasting_ability.clone(),
+            lineage_chosen_cantrip: b.lineage_chosen_cantrip.clone(),
+            keen_senses_choice: b.keen_senses_choice.clone(),
+            race_skill_choice: b.race_skill_choice.clone(),
+            skill_choices: b.skill_choices.clone(),
+            feat_skill_choices: b.feat_skill_choices.clone(),
+            weapon_mastery_choices: b.weapon_mastery_choices.clone(),
+            known_spells: b.known_spells.clone(),
+            chosen_languages: b.chosen_languages.clone(),
+            abilities: b.abilities,
+            bg_ability_bonuses_applied: b.bg_ability_bonuses,
+            equipment_option: b.equipment_option,
+            starting_gold: b.starting_gold,
         }
+    }
 
-        if let Some(id) = draft_id {
-            let req = crate::models::UpdateCharacterRequest {
-                name: draft_name,
-                class_id,
-                strength: self.builder.abilities[0],
-                dexterity: self.builder.abilities[1],
-                constitution: self.builder.abilities[2],
-                intelligence: self.builder.abilities[3],
-                wisdom: self.builder.abilities[4],
-                charisma: self.builder.abilities[5],
-                max_hp: 10,
-                // Ensure required runtime fields are present for server validation
-                current_hp: Some(10),
-                temp_hp: Some(0),
-                inspiration: Some(false),
-                notes: Some(draft_json.clone()),
-                // Server expects experience_pts present for PUT — use 0 for drafts
-                experience_pts: Some(0),
-                ..Default::default()
-            };
-            // Log payload for debugging
-            if let Ok(payload) = serde_json::to_string_pretty(&req) {
-                let _ = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("draft_payload.log")
-                    .and_then(|mut f| {
-                        use std::io::Write;
-                        writeln!(f, "UPDATE /characters/{} => {}\n", id, payload)
-                    });
+    /// Restore builder state from a loaded draft (does not touch the network).
+    pub fn apply_draft(&mut self, d: &crate::app::draft::BuilderDraft) {
+        let b = &mut self.builder;
+        b.step = CharacterCreationStep::from_index(d.step_index);
+        b.class_id = d.class_id;
+        b.level = d.level;
+        b.subclass_id = d.subclass_id;
+        b.name.set_value(&d.name);
+        b.trait_text.set_value(&d.personality);
+        b.age.set_value(&d.age);
+        b.height.set_value(&d.height);
+        b.weight.set_value(&d.weight);
+        b.appearance.set_value(&d.appearance);
+        b.alignment = d.alignment.clone();
+        b.ideal.set_value(&d.ideal);
+        b.bond.set_value(&d.bond);
+        b.flaw.set_value(&d.flaw);
+        b.bg_id = d.background_id;
+        b.bg_ability_bonuses = d.bg_ability_bonuses;
+        b.background_feat_id = d.background_feat_id;
+        b.background_skill_replacements = d.background_skill_replacements.clone();
+        b.race_id = d.species_id;
+        b.lineage_id = d.lineage_id;
+        b.race_lineage_id = d.race_lineage_id;
+        b.lineage_spellcasting_ability = d.lineage_spellcasting_ability.clone();
+        b.lineage_chosen_cantrip = d.lineage_chosen_cantrip.clone();
+        b.keen_senses_choice = d.keen_senses_choice.clone();
+        b.race_skill_choice = d.race_skill_choice.clone();
+        b.skill_choices = d.skill_choices.clone();
+        b.feat_skill_choices = d.feat_skill_choices.clone();
+        b.weapon_mastery_choices = d.weapon_mastery_choices.clone();
+        b.known_spells = d.known_spells.clone();
+        b.chosen_languages = d.chosen_languages.clone();
+        b.abilities = d.abilities;
+        b.equipment_option = d.equipment_option;
+        b.starting_gold = d.starting_gold;
+        b.draft_id = None; // never a server draft
+        b.focus_index = 0;
+    }
+
+    /// Persist the current builder state to the local draft file.
+    ///
+    /// Returns `true` on success. Never performs a network call.
+    pub fn save_draft(&mut self) -> bool {
+        let draft = self.to_draft();
+        let path = crate::app::draft::draft_path();
+        match crate::app::draft::save_to(&path, &draft) {
+            Ok(()) => {
+                tracing::info!("Builder draft saved to {}", path.display());
+                true
             }
-            tracing::info!("Attempting sync for Step {n}...");
-            match rt.block_on(client.update_character(id, &req)) {
-                Ok(_) => {
-                    tracing::info!("Sync Successful for Character {id}");
-                    self.status_msg = "Draft auto-saved.".to_string();
-                    true
-                }
-                Err(e) => {
-                    let (status_code, error_text) = match &e {
-                        crate::client::ApiError::Api { status, message } => {
-                            (*status, message.clone())
-                        }
-                        crate::client::ApiError::Request(err) => (
-                            err.status().map(|s| s.as_u16()).unwrap_or(0),
-                            err.to_string(),
-                        ),
-                        crate::client::ApiError::Parse(err) => (0, err.clone()),
-                    };
-                    tracing::error!("Sync Failed: {status_code} - {error_text}");
-                    self.status_msg = format!("Failed to auto-save draft: {e}");
-                    false
-                }
+            Err(e) => {
+                tracing::error!("Failed to write builder draft: {e}");
+                self.status_msg = format!("Could not save draft: {e}");
+                false
             }
-        } else {
-            let mut langs = vec!["common".to_string()];
-            langs.extend(self.builder.chosen_languages.iter().cloned());
-            let req = crate::models::CreateCharacterRequest {
-                name: draft_name,
-                class_id,
-                race_id: self.builder.race_id,
-                subrace_id: self.builder.lineage_id,
-                background_id: self.builder.bg_id,
-                strength: self.builder.abilities[0],
-                dexterity: self.builder.abilities[1],
-                constitution: self.builder.abilities[2],
-                intelligence: self.builder.abilities[3],
-                wisdom: self.builder.abilities[4],
-                charisma: self.builder.abilities[5],
-                max_hp: 10,
-                bonus_feat_id: None,
-                background_feat_id: self.builder.background_feat_id,
-                languages: Some(langs),
-            };
-            // Log create payload for debugging
-            if let Ok(payload) = serde_json::to_string_pretty(&req) {
-                let _ = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("draft_payload.log")
-                    .and_then(|mut f| {
-                        use std::io::Write;
-                        writeln!(f, "CREATE /characters => {}\n", payload)
-                    });
-            }
-            tracing::info!("Attempting sync for Step {n}...");
-            match rt.block_on(client.create_character(&req)) {
-                Ok(character) => {
-                    tracing::info!("Sync Successful for Character {}", character.id);
-                    self.builder.draft_id = Some(character.id);
-                    let update_req = crate::models::UpdateCharacterRequest {
-                        name: character.name.clone(),
-                        class_id,
-                        strength: character.strength,
-                        dexterity: character.dexterity,
-                        constitution: character.constitution,
-                        intelligence: character.intelligence,
-                        wisdom: character.wisdom,
-                        charisma: character.charisma,
-                        max_hp: character.max_hp,
-                        // include present runtime fields from created character
-                        current_hp: Some(character.current_hp),
-                        temp_hp: Some(character.temp_hp),
-                        inspiration: Some(character.inspiration),
-                        notes: Some(draft_json),
-                        // include experience pts from created character
-                        experience_pts: Some(character.experience_pts),
-                        ..Default::default()
-                    };
-                    // Log update payload for debugging
-                    if let Ok(payload) = serde_json::to_string_pretty(&update_req) {
-                        let _ = std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open("draft_payload.log")
-                            .and_then(|mut f| {
-                                use std::io::Write;
-                                writeln!(f, "UPDATE /characters/{} => {}\n", character.id, payload)
-                            });
-                    }
-                    let _ = rt.block_on(client.update_character(character.id, &update_req));
-                    self.status_msg = "Draft created and saved.".to_string();
-                    true
-                }
-                Err(e) => {
-                    let (status_code, error_text) = match &e {
-                        crate::client::ApiError::Api { status, message } => {
-                            (*status, message.clone())
-                        }
-                        crate::client::ApiError::Request(err) => (
-                            err.status().map(|s| s.as_u16()).unwrap_or(0),
-                            err.to_string(),
-                        ),
-                        crate::client::ApiError::Parse(err) => (0, err.clone()),
-                    };
-                    tracing::error!("Sync Failed: {status_code} - {error_text}");
-                    self.status_msg = format!("Failed to create draft: {e}");
-                    false
-                }
-            }
+        }
+    }
+
+    /// Delete the local draft file (after a successful save or a discard).
+    pub fn discard_draft(&mut self) {
+        let path = crate::app::draft::draft_path();
+        if let Err(e) = crate::app::draft::delete_file(&path) {
+            tracing::warn!("Failed to delete builder draft: {e}");
         }
     }
 }

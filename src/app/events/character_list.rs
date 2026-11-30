@@ -3,6 +3,12 @@ use crate::models::app_state::Screen;
 use crossterm::event::{KeyCode, KeyEvent};
 
 pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
+    // Handle the "resume or discard local draft?" prompt first.
+    if let Some(prompt) = app.ui.draft_resume_prompt.clone() {
+        handle_draft_prompt_key(app, key, prompt);
+        return;
+    }
+
     // Handle delete confirmation popup
     if app.delete_confirm {
         match key.code {
@@ -21,13 +27,7 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => app.should_quit = true,
         KeyCode::Char('n') | KeyCode::Char('N') => {
-            app.status_msg.clear();
-            app.builder = crate::models::app_state::BuilderState::default();
-            // Ensure compendium data (including weapons) is loaded for builder
-            if app.all_items.is_empty() {
-                app.fetch_compendium_data();
-            }
-            app.screen = Screen::CharacterBuilder;
+            start_new_character(app);
         }
         KeyCode::Up => {
             if app.selected_char > 0 {
@@ -47,54 +47,11 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
             if !app.characters.is_empty() {
                 let character = app.characters[app.selected_char].clone();
                 if character.name.starts_with("[DRAFT]") {
-                    // Check active connection before resuming a draft
-                    if !app.is_online() {
-                        app.status_msg =
-                            "Offline! Cannot resume draft without an active connection."
-                                .to_string();
-                        return;
-                    }
-
-                    let mut loaded_draft = None;
-                    if let Some(ref notes) = character.notes
-                        && let Ok(d) = serde_json::from_str::<crate::models::CharacterDraft>(notes)
-                    {
-                        loaded_draft = Some(d);
-                    }
-
-                    app.builder = crate::models::app_state::BuilderState::default();
-                    app.builder.draft_id = Some(character.id);
-
-                    if let Some(d) = loaded_draft {
-                        app.builder.step = match d.current_step {
-                            1 => crate::models::app_state::CharacterCreationStep::Class,
-                            2 => crate::models::app_state::CharacterCreationStep::Background,
-                            3 => crate::models::app_state::CharacterCreationStep::Species,
-                            4 => crate::models::app_state::CharacterCreationStep::Languages,
-                            // old 5 = Proficiencies (removed); new 5 = Abilities
-                            // Class skills are already saved via Step 1, so it is safe to land on Abilities
-                            5 | 6 => crate::models::app_state::CharacterCreationStep::Abilities,
-                            7 => crate::models::app_state::CharacterCreationStep::Equipment,
-                            _ => crate::models::app_state::CharacterCreationStep::Class,
-                        };
-                        app.builder.class_id = d.class_id;
-                        app.builder.level = d.level;
-                        app.builder.subclass_id = d.subclass_id;
-                        app.builder.name.set_value(&d.name);
-                        app.builder.trait_text.set_value(&d.personality);
-                        app.builder.bg_id = d.background_id;
-                        app.builder.background_feat_id = d.background_feat_id;
-                        app.builder.race_id = d.species_id;
-                        app.builder.lineage_id = d.lineage_id;
-                        app.builder.abilities = d.abilities;
-                        app.builder.equipment_option = d.equipment_option;
-                    }
-
-                    if app.all_items.is_empty() {
-                        app.fetch_compendium_data();
-                    }
-                    app.screen = Screen::CharacterBuilder;
-                    app.status_msg = "Draft resumed.".to_string();
+                    // Legacy server-side drafts are no longer supported: the
+                    // builder drafts are local files now. Tell the user how to
+                    // proceed instead of resuming a server draft.
+                    app.status_msg =
+                        "Legacy server draft: delete it (D) and start a new character.".to_string();
                 } else {
                     app.load_character_sheet(character.id);
                 }
@@ -142,5 +99,92 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
                 app.status_msg = format!("Delete failed: {e}");
             }
         }
+    }
+}
+
+/// Begin (or resume) the character builder.
+///
+/// If a local draft file exists it is loaded: a usable draft shows the
+/// Resume/Discard prompt; a corrupt or unknown-version draft shows an
+/// "unusable" prompt that only offers Discard (never panics).
+fn start_new_character(app: &mut App) {
+    app.status_msg.clear();
+    app.builder = crate::models::app_state::BuilderState::default();
+    app.screen = Screen::CharacterBuilder;
+
+    let path = crate::app::draft::draft_path();
+    match crate::app::draft::load_from(&path) {
+        Ok(draft) => {
+            // Stash it on the builder so Resuming needs no second read.
+            app.builder.pending_draft = Some(draft);
+            app.ui.draft_resume_prompt = Some(crate::app::ui_state::DraftResumePrompt::Found);
+        }
+        Err(crate::app::draft::DraftLoadError::NotFound) => {
+            // Nothing to resume — start fresh, load compendium if needed.
+            app.builder.pending_draft = None;
+            if app.all_items.is_empty() {
+                app.fetch_compendium_data();
+            }
+        }
+        Err(e) => {
+            app.builder.pending_draft = None;
+            app.ui.draft_resume_prompt = Some(crate::app::ui_state::DraftResumePrompt::Unusable(
+                e.to_string(),
+            ));
+        }
+    }
+}
+
+/// Keys while the resume/discard prompt is open.
+fn handle_draft_prompt_key(
+    app: &mut App,
+    key: KeyEvent,
+    prompt: crate::app::ui_state::DraftResumePrompt,
+) {
+    use crate::app::ui_state::DraftResumePrompt;
+    match (&prompt, key.code) {
+        // A clean draft: Resume with R/Enter.
+        (DraftResumePrompt::Found, KeyCode::Char('r') | KeyCode::Char('R') | KeyCode::Enter) => {
+            app.ui.draft_resume_prompt = None;
+            if let Some(draft) = app.builder.pending_draft.take() {
+                app.apply_draft(&draft);
+                app.status_msg = "Draft resumed.".to_string();
+            }
+            if app.all_items.is_empty() {
+                app.fetch_compendium_data();
+            }
+        }
+        // Found: Discard with D.
+        (DraftResumePrompt::Found, KeyCode::Char('d') | KeyCode::Char('D')) => {
+            app.discard_draft();
+            app.builder.pending_draft = None;
+            app.ui.draft_resume_prompt = None;
+            app.builder = crate::models::app_state::BuilderState::default();
+            app.status_msg = "Draft discarded. Starting fresh.".to_string();
+            if app.all_items.is_empty() {
+                app.fetch_compendium_data();
+            }
+        }
+        // Unusable: only Discard is meaningful.
+        (
+            DraftResumePrompt::Unusable(_),
+            KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Enter,
+        ) => {
+            app.discard_draft();
+            app.ui.draft_resume_prompt = None;
+            app.builder = crate::models::app_state::BuilderState::default();
+            app.status_msg = "Discarded unusable draft. Starting fresh.".to_string();
+            if app.all_items.is_empty() {
+                app.fetch_compendium_data();
+            }
+        }
+        // Esc backs out of the whole builder.
+        (_, KeyCode::Esc) => {
+            app.ui.draft_resume_prompt = None;
+            app.builder = crate::models::app_state::BuilderState::default();
+            app.screen = Screen::CharacterList;
+            app.status_msg = "Character creation cancelled.".to_string();
+        }
+        _ => {}
     }
 }
