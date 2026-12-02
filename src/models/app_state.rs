@@ -137,6 +137,13 @@ pub struct BuilderState {
 
     // Equipment & Spells
     pub equipment_option: Option<usize>, // 0 for starting equip, 1 for gold
+    /// HP method chosen on the Summary step for level-ups (Average default).
+    pub hp_method: crate::app::submission::HpMethod,
+    /// XPHB-only list filter toggled with `x` (Class/Background/Species).
+    /// Inert when the backend did not return source_slug values.
+    pub xphb_filter_on: bool,
+    /// Digit buffer for manual ability-score entry (1..=30).
+    pub manual_score_buf: String,
     pub known_spells: Vec<i32>,
 
     // Details
@@ -312,6 +319,9 @@ impl Default for BuilderState {
             standard_pool: vec![true; 6],
             skill_choices: Vec::new(),
             equipment_option: None,
+            hp_method: crate::app::submission::HpMethod::default(),
+            xphb_filter_on: false,
+            manual_score_buf: String::new(),
             known_spells: Vec::new(),
             age: TextInputState::new(0),
             height: TextInputState::new(0),

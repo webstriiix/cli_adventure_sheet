@@ -26,6 +26,7 @@ pub mod inventory;
 pub mod levelup;
 pub mod multiclass;
 pub mod spells;
+pub mod submission;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FeaturesSubTab {
@@ -1218,6 +1219,7 @@ impl App {
     /// source_tag format: "class", "species", "feat", "background".
     /// is_duplicate = true if this skill already appeared from a higher-priority source.
     /// Source priority (high -> low): Class > Background > Species > Feat.
+    #[allow(dead_code)] // used by unit tests; kept so the aggregation rules stay tested
     pub fn aggregate_skill_proficiencies(&self) -> Vec<(String, String, bool)> {
         let mut result = Vec::new();
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -1290,40 +1292,6 @@ impl App {
         result
     }
 
-    /// Send skill proficiencies to the backend via the /proficiencies endpoint.
-    /// Send only those with `is_duplicate == false` (unique skills).
-    /// Returns true if all succeed.
-    pub fn sync_skill_proficiencies_to_backend(&mut self, character_id: uuid::Uuid) -> bool {
-        use crate::models::character::AddProficiencyRequest;
-        let skills = self.aggregate_skill_proficiencies();
-        let rt = self.rt.clone();
-        let client = self.client.clone();
-
-        for (skill, source, is_dup) in skills {
-            if is_dup {
-                tracing::info!(
-                    "Skill '{}' from '{}' is a duplicate, skipped (replacement is handled by the UI)",
-                    skill,
-                    source
-                );
-                continue;
-            }
-
-            let req = AddProficiencyRequest {
-                category: "skill".to_string(),
-                name: skill.clone(),
-                proficiency_type: "proficiency".to_string(),
-            };
-
-            if let Err(e) = rt.block_on(client.add_proficiency(character_id, &req)) {
-                tracing::error!("Failed to sync skill '{}': {}", skill, e);
-                self.status_msg = format!("Failed to save skill {}: {}", skill, e);
-                return false;
-            }
-        }
-        true
-    }
-
     #[allow(dead_code)] // no longer used by drafting; kept for callers
     pub fn is_online(&mut self) -> bool {
         let rt = self.rt.clone();
@@ -1376,6 +1344,7 @@ impl App {
             bg_ability_bonuses_applied: b.bg_ability_bonuses,
             equipment_option: b.equipment_option,
             starting_gold: b.starting_gold,
+            hp_method: b.hp_method.as_wire().to_string(),
         }
     }
 
@@ -1415,6 +1384,10 @@ impl App {
         b.abilities = d.abilities;
         b.equipment_option = d.equipment_option;
         b.starting_gold = d.starting_gold;
+        b.hp_method = match d.hp_method.as_str() {
+            "auto" => crate::app::submission::HpMethod::Auto,
+            _ => crate::app::submission::HpMethod::Average,
+        };
         b.draft_id = None; // never a server draft
         b.focus_index = 0;
     }

@@ -1,5 +1,4 @@
 use crate::App;
-use crate::models::character::AddInventoryRequest;
 
 impl App {
     // ─────────────────────────────────────────────────────────────────────────
@@ -276,32 +275,5 @@ impl App {
             }
         }
         out
-    }
-
-    pub fn add_starting_items(
-        &self,
-        rt: &tokio::runtime::Handle,
-        character_id: uuid::Uuid,
-        items: &[(String, i32)],
-    ) {
-        for (name, qty) in items {
-            // Case-insensitive exact match
-            let item_id = self
-                .all_items
-                .iter()
-                .find(|i| i.name.eq_ignore_ascii_case(name))
-                .map(|i| i.id);
-
-            if let Some(id) = item_id {
-                let req = AddInventoryRequest {
-                    item_id: id,
-                    quantity: Some(*qty),
-                    is_equipped: None,
-                    is_attuned: None,
-                    notes: None,
-                };
-                let _ = rt.block_on(self.client.add_inventory_item(character_id, &req));
-            }
-        }
     }
 }

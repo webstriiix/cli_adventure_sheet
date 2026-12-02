@@ -68,6 +68,10 @@ pub struct BuilderDraft {
     pub bg_ability_bonuses_applied: [i32; 6],
     pub equipment_option: Option<usize>,
     pub starting_gold: Option<i32>,
+    /// HP method for level-ups: "average" (default) or "auto".
+    /// `#[serde(default)]` keeps old draft files (no field) valid.
+    #[serde(default)]
+    pub hp_method: String,
 }
 
 impl BuilderDraft {
@@ -110,6 +114,7 @@ impl BuilderDraft {
             bg_ability_bonuses_applied: [0; 6],
             equipment_option: None,
             starting_gold: None,
+            hp_method: "average".to_string(),
         }
     }
 }
@@ -252,6 +257,7 @@ mod tests {
             bg_ability_bonuses_applied: [0, 2, 0, 0, 1, 0],
             equipment_option: Some(0),
             starting_gold: None,
+            hp_method: "average".to_string(),
         }
     }
 

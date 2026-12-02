@@ -185,16 +185,63 @@ pub struct CreateCharacterRequest {
     pub wisdom: i32,
     #[serde(rename = "cha")]
     pub charisma: i32,
-    pub max_hp: i32,
     /// Feat granted by race/species at creation (optional).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bonus_feat_id: Option<i32>,
     /// Feat granted by background at creation (optional).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_feat_id: Option<i32>,
-    /// Languages chosen by the player (Common is implicit, 2 Standard Languages required).
+    /// Languages chosen by the player (Common is implicit).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub languages: Option<Vec<String>>,
+    /// Skill proficiencies applied server-side in the same transaction.
+    /// Names MUST be lowercase standard skills; one invalid name fails the
+    /// whole request with 400.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<SkillGrant>>,
+}
+
+// ── Skill grants (POST /characters `skills` array) ───────────────────────────
+
+/// Provenance of a skill proficiency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SkillSource {
+    Class,
+    Background,
+    Species,
+    Feat,
+    Manual,
+}
+
+/// Proficiency level of a granted skill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SkillLevel {
+    Proficiency,
+    Expertise,
+}
+
+/// One `{ skill, level, source }` entry of the create request's `skills`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillGrant {
+    pub skill: String,
+    pub level: SkillLevel,
+    pub source: SkillSource,
+}
+
+/// Request for POST /characters/{id}/classes/{class_id}/level-up.
+///
+/// Levels up exactly one level. `subclass_id` is only set on the call whose
+/// new level reaches the subclass unlock level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LevelUpRequest {
+    /// "average" | "roll" | "auto"
+    pub hp_method: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hp_roll: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subclass_id: Option<i32>,
 }
 
 // ── ASI Choice ──
@@ -223,6 +270,9 @@ pub struct AsiChoiceRequest {
     pub gained_at_level: Option<i32>,
 }
 
+/// LEGACY: POST /characters/{id}/race-lineage request — the endpoint is not
+/// used by the Phase-2 submission plan (lineage rides on the create body).
+#[allow(dead_code)]
 /// Request for POST /characters/{id}/race-lineage
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SelectRaceLineageRequest {
