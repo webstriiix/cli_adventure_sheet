@@ -283,6 +283,7 @@ impl App {
 
                 // Save to cache
                 let cache = crate::utils::storage::CompendiumCache {
+                    version: crate::utils::storage::COMPENDIUM_CACHE_VERSION,
                     classes,
                     races,
                     backgrounds,
@@ -295,20 +296,51 @@ impl App {
                 self.is_offline = false;
             }
             _ => {
-                // Fallback to cache
-                if let Some(cache) = self
+                // Online load failed: name the failing endpoints, then fall
+                // back to a VERSIONED cache (old/corrupt caches are ignored).
+                let failed: Vec<&str> = [
+                    ("classes", core.0.is_err()),
+                    ("races", core.1.is_err()),
+                    ("backgrounds", core.2.is_err()),
+                    ("spells", core.3.is_err()),
+                    ("items", core.4.is_err()),
+                    ("feats", core.5.is_err()),
+                    ("subraces", core.6.is_err()),
+                ]
+                .into_iter()
+                .filter_map(|(name, bad)| if bad { Some(name) } else { None })
+                .collect();
+                self.status_msg = format!(
+                    "Compendium load failed ({}). Check the server.",
+                    failed.join(", ")
+                );
+                match self
                     .storage
-                    .load_cache::<crate::utils::storage::CompendiumCache>("compendium.json")
-                {
-                    self.classes = cache.classes;
-                    self.races = cache.races;
-                    self.backgrounds = cache.backgrounds;
-                    self.all_spells = cache.spells;
-                    self.all_items = cache.items;
-                    self.all_feats = cache.feats;
-                    self.subraces = cache.subraces;
-                    self.status_msg = "Loaded compendium from cache (Offline).".into();
-                    self.is_offline = true;
+                    .load_compendium_cache::<crate::utils::storage::CompendiumCache>(
+                        "compendium.json",
+                        crate::utils::storage::COMPENDIUM_CACHE_VERSION,
+                    ) {
+                    Some(cache) => {
+                        self.classes = cache.classes;
+                        self.races = cache.races;
+                        self.backgrounds = cache.backgrounds;
+                        self.all_spells = cache.spells;
+                        self.all_items = cache.items;
+                        self.all_feats = cache.feats;
+                        self.subraces = cache.subraces;
+                        // Persistent, visible indicator (not just status_msg).
+                        self.cache_banner = Some(format!(
+                            "Offline: data from cache (v{}) — {}",
+                            cache.version,
+                            failed.join(", ")
+                        ));
+                        self.is_offline = true;
+                    }
+                    None => {
+                        self.cache_banner =
+                            Some("Offline: no usable cache (missing or old version).".to_string());
+                        self.is_offline = true;
+                    }
                 }
             }
         }

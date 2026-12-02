@@ -23,6 +23,21 @@ pub mod widgets;
 pub fn render(app: &mut App, frame: &mut Frame) {
     let area = frame.area();
 
+    // Submission-failure screen takes over the whole builder area.
+    if app.ui.submission_failure.is_some() {
+        render_submission_failure(app, frame, area);
+        return;
+    }
+
+    // Persistent offline-cache banner (visible, not a fleeting status_msg).
+    if let Some(banner) = &app.ui.cache_banner {
+        frame.render_widget(
+            Paragraph::new(banner.clone())
+                .style(theme::warning_text().add_modifier(Modifier::BOLD)),
+            area,
+        );
+    }
+
     let outer = Layout::vertical([
         Constraint::Length(3),
         Constraint::Min(0),
