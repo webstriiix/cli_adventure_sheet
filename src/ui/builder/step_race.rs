@@ -369,12 +369,22 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         "(type to search…)",
     );
 
-    // Filtered race list (shared Picker state drives filtering + clamping)
+    // Filtered race list (shared Picker state drives filtering + clamping).
+    // Phase 2b: the `x` XPHB-only toggle also applies here; inert without
+    // slug data. The API's source_slug is authoritative.
     let query = app.builder.race_picker.search.value().to_lowercase();
+    let xphb_only = {
+        let slugs_available = app.races.iter().any(|r| !r.source_slug.is_empty());
+        slugs_available && app.builder.xphb_filter_on
+    };
     let filtered_races: Vec<crate::models::compendium::Race> = app
         .races
         .iter()
-        .filter(|r| query.is_empty() || r.name.to_lowercase().contains(&query))
+        .filter(|r| {
+            let slug_ok = !xphb_only || r.source_slug.eq_ignore_ascii_case("XPHB");
+            let name_ok = query.is_empty() || r.name.to_lowercase().contains(&query);
+            slug_ok && name_ok
+        })
         .cloned()
         .collect();
 
@@ -399,7 +409,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 theme::normal_text()
             };
 
-            let src = crate::models::compendium::source_id_label(race.source_id);
+            let src = race.source_slug.as_str();
             let race_item = ListItem::new(Line::from(vec![
                 Span::styled(race.name.clone(), name_style),
                 Span::styled(format!(" [{}]", src), theme::muted_text()),
@@ -500,7 +510,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 
             let info_focused = get_focus(app) == RaceFocus::Info;
 
-            let src = crate::models::compendium::source_id_label(race.source_id);
+            let src = race.source_slug.as_str();
             let mut info_lines = vec![
                 Line::from(vec![
                     Span::styled(
@@ -818,6 +828,25 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 app.builder.race_picker.search.clear();
                 app.builder.focus_index = 0;
                 app.status_msg.clear();
+            }
+        }
+        // Phase 2b: `x` toggles the XPHB-only filter — but only when the
+        // search box is NOT focused, so typing `x` into search inserts it.
+        KeyCode::Char('x') | KeyCode::Char('X') if focus != RaceFocus::Search => {
+            let slugs_available = app.races.iter().any(|r| !r.source_slug.is_empty());
+            if slugs_available {
+                app.builder.xphb_filter_on = !app.builder.xphb_filter_on;
+                app.builder.list_state.select(Some(0));
+                app.status_msg = if app.builder.xphb_filter_on {
+                    "XPHB-only filter: ON".to_string()
+                } else {
+                    "XPHB-only filter: OFF".to_string()
+                };
+            } else {
+                // No slug data: fall through to the normal Char handler so
+                // `x` is inserted into the search box as usual.
+                app.builder.race_picker.search.insert('x');
+                app.builder.list_state.select(Some(0));
             }
         }
         KeyCode::Char(c) if focus == RaceFocus::Search => {
@@ -1398,5 +1427,179 @@ mod tests {
         let c = parse_race_skill_proficiencies(&Some(v));
         assert_eq!(c.count, 1); // count default
         assert!(c.from.is_empty());
+    }
+
+    // ── Phase 2b: XPHB-only toggle filtering ──────────────────────────────
+
+    /// Helper mirroring the render-side filter predicate.
+    fn xphb_filter_passes(slug_label: &str, xphb_only: bool) -> bool {
+        !xphb_only || slug_label.eq_ignore_ascii_case("XPHB")
+    }
+
+    #[test]
+    fn xphb_toggle_filters_species_to_xphb_only() {
+        let races = [("Human", "XPHB"), ("Elf", "XPHB"), ("Dwarf", "PHB")];
+        let kept: Vec<&str> = races
+            .iter()
+            .filter(|(_, slug)| xphb_filter_passes(slug, true))
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(kept, vec!["Human", "Elf"], "toggle on -> only XPHB rows");
+    }
+
+    #[test]
+    fn xphb_toggle_off_shows_all_species() {
+        let races = [("Human", "XPHB"), ("Dwarf", "PHB")];
+        let kept: Vec<&str> = races
+            .iter()
+            .filter(|(_, slug)| xphb_filter_passes(slug, false))
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(kept.len(), 2, "toggle off -> everything visible");
+    }
+
+    #[test]
+    fn xphb_toggle_filters_out_non_xphb_labels() {
+        // Unknown source_id now yields "" (no "Other" label). A row with an
+        // empty/unknown slug is hidden when the toggle is on, shown when off.
+        assert!(!xphb_filter_passes("", true));
+        assert!(xphb_filter_passes("", false));
+        // Known non-XPHB labels are hidden too.
+        assert!(!xphb_filter_passes("PHB", true));
+        assert!(xphb_filter_passes("PHB", false));
+    }
+
+    #[test]
+    fn real_api_race_json_deserializes_source_slug() {
+        // Real GET /races payloads (source_id 3 => XPHB, 4 => PHB, 56 => LFL).
+        let json = serde_json::json!([
+            {"id": 1, "name": "Dwarf", "source_id": 3, "source_slug": "XPHB", "size": ["Medium"], "speed": 30, "ability_bonuses": [], "trait_tags": [], "grants_bonus_feat": false},
+            {"id": 2, "name": "Dwarf", "source_id": 4, "source_slug": "PHB", "size": ["Medium"], "speed": 30, "ability_bonuses": [], "trait_tags": [], "grants_bonus_feat": false},
+            {"id": 3, "name": "Elf", "source_id": 3, "source_slug": "XPHB", "size": ["Medium"], "speed": 30, "ability_bonuses": [], "trait_tags": [], "grants_bonus_feat": false},
+            {"id": 4, "name": "Elf", "source_id": 56, "source_slug": "LFL", "size": ["Medium"], "speed": 30, "ability_bonuses": [], "trait_tags": [], "grants_bonus_feat": false},
+            {"id": 5, "name": "Elf", "source_id": 4, "source_slug": "PHB", "size": ["Medium"], "speed": 30, "ability_bonuses": [], "trait_tags": [], "grants_bonus_feat": false},
+            {"id": 6, "name": "Human", "source_id": 3, "source_slug": "XPHB", "size": ["Medium"], "speed": 30, "ability_bonuses": [], "trait_tags": [], "grants_bonus_feat": false},
+            {"id": 7, "name": "Human", "source_id": 4, "source_slug": "PHB", "size": ["Medium"], "speed": 30, "ability_bonuses": [], "trait_tags": [], "grants_bonus_feat": false}
+        ]);
+        let races: Vec<crate::models::compendium::Race> =
+            serde_json::from_value(json).expect("deserialize real API races");
+        // Slugs are authoritative and correct.
+        assert_eq!(races[0].source_slug, "XPHB");
+        assert_eq!(races[1].source_slug, "PHB");
+        assert_eq!(races[3].source_slug, "LFL");
+        // Toggle XPHB ON keeps only XPHB rows (Dwarf XPHB, Elf XPHB, Human XPHB).
+        let xphb: Vec<&str> = races
+            .iter()
+            .filter(|r| r.source_slug.eq_ignore_ascii_case("XPHB"))
+            .map(|r| r.name.as_str())
+            .collect();
+        assert_eq!(xphb, vec!["Dwarf", "Elf", "Human"]);
+        // Toggle OFF shows everything including LFL.
+        assert_eq!(races.len(), 7);
+    }
+
+    #[test]
+    fn real_api_race_json_without_slug_falls_back() {
+        // Older payload with no source_slug field -> serde default "".
+        let json = serde_json::json!({
+            "id": 9, "name": "Halfling", "source_id": 3,
+            "size": ["Small"], "speed": 30, "ability_bonuses": [], "trait_tags": []
+        });
+        let race: crate::models::compendium::Race =
+            serde_json::from_value(json).expect("deserialize");
+        assert_eq!(race.source_slug, "", "missing slug -> empty string");
+    }
+
+    // ── Part A: render-level proof (ratatui TestBackend) ──────────────────
+
+    mod render_tests {
+        use crate::app::App;
+        use crate::client::ApiClient;
+        use crate::models::compendium::Race;
+        use ratatui::{Terminal, backend::TestBackend};
+        use serde_json::json;
+
+        fn app_with_races() -> App {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let _guard = rt.enter();
+            let mut app = App::new(ApiClient::new(), rt.handle().clone());
+            let mk = |id: i32, name: &str, src: i32, slug: &str| Race {
+                id,
+                name: name.to_string(),
+                source_id: src,
+                source_slug: slug.to_string(),
+                size: vec!["Medium".to_string()],
+                speed: json!(30),
+                ability_bonuses: vec![],
+                age_description: None,
+                alignment_description: None,
+                skill_proficiencies: None,
+                language_proficiencies: None,
+                trait_tags: vec![],
+                entries: None,
+                grants_bonus_feat: false,
+            };
+            // Real API: source_id 3 => XPHB, 4 => PHB.
+            app.races = vec![
+                mk(1, "Human", 3, "XPHB"),
+                mk(2, "Elf", 3, "XPHB"),
+                mk(3, "Dwarf", 4, "PHB"),
+            ];
+            app
+        }
+
+        fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+            let buf = terminal.backend().buffer();
+            let mut out = String::new();
+            for y in 0..buf.area.height {
+                for x in 0..buf.area.width {
+                    out.push_str(buf[(x, y)].symbol());
+                }
+                out.push('\n');
+            }
+            out
+        }
+
+        #[test]
+        fn render_species_search_filters_buffer() {
+            let mut app = app_with_races();
+            app.builder.race_picker.search.set_value("hum");
+            app.builder.focus_index = 0; // search focused
+            let backend = TestBackend::new(100, 30);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| super::render(&mut app, f, f.area()))
+                .unwrap();
+            let text = buffer_text(&terminal);
+            assert!(text.contains("Human"), "matching species drawn");
+            assert!(!text.contains("Elf"), "non-matching species NOT drawn");
+            assert!(!text.contains("Dwarf"), "non-matching species NOT drawn");
+        }
+
+        #[test]
+        fn render_species_xphb_toggle_hides_phb() {
+            let mut app = app_with_races();
+            app.builder.xphb_filter_on = true;
+            app.builder.focus_index = 1; // list focused
+            let backend = TestBackend::new(100, 30);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| super::render(&mut app, f, f.area()))
+                .unwrap();
+            let text = buffer_text(&terminal);
+            assert!(text.contains("Human"));
+            assert!(text.contains("Elf"));
+            assert!(!text.contains("Dwarf"), "PHB species hidden");
+        }
+
+        #[test]
+        fn render_species_typing_x_in_search_does_not_toggle() {
+            let mut app = app_with_races();
+            app.builder.focus_index = 0; // search focused
+            let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('x'));
+            super::handle_key(&mut app, key);
+            assert_eq!(app.builder.race_picker.search.value(), "x");
+            assert!(!app.builder.xphb_filter_on);
+        }
     }
 }

@@ -8,7 +8,6 @@ use ratatui::{
 
 use crate::app::{App, LevelUpPrompt};
 use crate::models::app_state::{EditSection, MulticlassSection};
-use crate::models::compendium::source_id_label;
 
 // Field index constants
 const F_NAME: usize = 0;
@@ -173,7 +172,7 @@ fn render_pickers(app: &mut App, frame: &mut Frame, area: Rect) {
     let race_items: Vec<ListItem> = app
         .races
         .iter()
-        .map(|r| ListItem::new(format!("{} [{}]", r.name, source_id_label(r.source_id))))
+        .map(|r| ListItem::new(format!("{} [{}]", r.name, r.source_slug)))
         .collect();
     let selected_race = app
         .races
@@ -262,7 +261,7 @@ fn render_pickers(app: &mut App, frame: &mut Frame, area: Rect) {
     let bg_items: Vec<ListItem> = app
         .backgrounds
         .iter()
-        .map(|b| ListItem::new(format!("{} [{}]", b.name, source_id_label(b.source_id))))
+        .map(|b| ListItem::new(format!("{} [{}]", b.name, b.source_slug)))
         .collect();
     let selected_bg = app
         .backgrounds

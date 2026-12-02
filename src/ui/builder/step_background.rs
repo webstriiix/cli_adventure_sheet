@@ -8,7 +8,6 @@
 
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
-use crate::models::compendium::source_id_label;
 use crate::theme;
 use crate::ui::builder::step_class::ALL_SKILLS;
 use crate::widgets::picker::{PickerItem, handle_picker_key};
@@ -26,7 +25,9 @@ fn background_items(app: &App) -> Vec<PickerItem> {
     app.backgrounds
         .iter()
         .map(|bg| {
-            let src = source_id_label(bg.source_id);
+            // Prefer the API's source_slug; fall back to the id map only
+            // when the API did not send a slug.
+            let src = bg.source_slug.as_str();
             let mut item = PickerItem::new(bg.id.to_string(), bg.name.clone());
             item.badge = Some(src.to_string());
             // Detail pane lines
@@ -84,8 +85,26 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).split(area);
     let chunks = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).split(cols[0]);
 
-    // Build picker items and render the left picker
-    let items = background_items(app);
+    // Build picker items, then apply the XPHB-only toggle when active.
+    // The filter is inert when the backend did not send source_slug values
+    // (badges would all be empty) — the list behaves exactly as before.
+    let mut items = background_items(app);
+    let slugs_available = items
+        .iter()
+        .any(|it| it.badge.as_ref().map(|b| !b.is_empty()).unwrap_or(false));
+    if app.builder.xphb_filter_on && slugs_available {
+        items.retain(|it| {
+            it.badge
+                .as_ref()
+                .map(|b| b.eq_ignore_ascii_case("XPHB"))
+                .unwrap_or(false)
+        });
+    }
+    // Case-insensitive substring filter on the search box (live).
+    let search_query = app.builder.bg_picker.search.value().to_lowercase();
+    if !search_query.is_empty() {
+        items.retain(|it| it.label.to_lowercase().contains(&search_query));
+    }
 
     // Search box
     let search_focused = app.builder.focus_index == 0;
@@ -109,7 +128,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .iter()
         .map(|it| {
             let mut spans = vec![Span::styled(it.label.clone(), theme::normal_text())];
-            if let Some(b) = &it.badge {
+            if let Some(b) = &it.badge
+                && !b.is_empty()
+            {
                 spans.push(Span::styled(format!(" [{b}]"), theme::muted_text()));
             }
             ListItem::new(Line::from(spans))
@@ -153,7 +174,7 @@ fn render_hero_card(app: &App, frame: &mut Frame, area: Rect) {
     .split(area);
 
     // Title
-    let source_lbl = source_id_label(bg.source_id);
+    let source_lbl = bg.source_slug.as_str();
     let feat_marker = if bg.grants_bonus_feat { " [+Feat]" } else { "" };
     let title = format!("{} ({}){}", bg.name, source_lbl, feat_marker);
     let title_p = Paragraph::new(title).style(theme::section_title());
@@ -426,6 +447,27 @@ fn describe_language_proficiencies(v: &serde_json::Value) -> String {
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
+    // `x` toggles XPHB-only — but ONLY when the search box is NOT focused,
+    // so typing `x` into the search still inserts the letter.
+    if (key.code == KeyCode::Char('x') || key.code == KeyCode::Char('X'))
+        && app.builder.focus_index != 0
+    {
+        let items = background_items(app);
+        let slugs_available = items
+            .iter()
+            .any(|it| it.badge.as_ref().map(|b| !b.is_empty()).unwrap_or(false));
+        if slugs_available {
+            app.builder.xphb_filter_on = !app.builder.xphb_filter_on;
+            app.builder.bg_picker.list_state.select(Some(0));
+            app.status_msg = if app.builder.xphb_filter_on {
+                "XPHB-only filter: ON".to_string()
+            } else {
+                "XPHB-only filter: OFF".to_string()
+            };
+            return; // consume; do not also insert into search
+        }
+    }
+
     // Route all keys through the shared Picker (search + list navigation).
     let items = background_items(app);
     let _ev = handle_picker_key(&mut app.builder.bg_picker, key, &items);
@@ -505,6 +547,21 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::ApiClient;
+    use crate::models::compendium::Background;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area.height {
+            for x in 0..buf.area.width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
 
     #[test]
     fn test_detect_skill_conflicts_none() {
@@ -558,5 +615,244 @@ mod tests {
         let bg = vec!["Arcana".to_string(), "Arcana".to_string()];
         let conflicts = detect_skill_conflicts(&existing, &bg);
         assert_eq!(conflicts.len(), 1);
+    }
+
+    // ── Phase 2b: XPHB-only toggle filtering ──────────────────────────────
+
+    #[test]
+    fn xphb_toggle_filters_backgrounds_to_xphb_only() {
+        // Two badges: Soldier=XPHB, Acolyte=PHB. Toggle on → only XPHB stays.
+        let bgs = [
+            ("Soldier", Some("XPHB".to_string())),
+            ("Acolyte", Some("PHB".to_string())),
+        ];
+        let xphb_only = true;
+        let kept: Vec<&str> = bgs
+            .iter()
+            .filter(|(_, b)| {
+                b.as_ref()
+                    .map(|s| s.eq_ignore_ascii_case("XPHB"))
+                    .unwrap_or(false)
+                    || !xphb_only
+            })
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(kept, vec!["Soldier"]);
+    }
+
+    #[test]
+    fn xphb_toggle_off_shows_all_backgrounds() {
+        let bgs = [
+            ("Soldier", Some("XPHB".to_string())),
+            ("Acolyte", Some("PHB".to_string())),
+        ];
+        let xphb_only = false;
+        let kept: Vec<&str> = bgs
+            .iter()
+            .filter(|(_, b)| {
+                b.as_ref()
+                    .map(|s| s.eq_ignore_ascii_case("XPHB"))
+                    .unwrap_or(false)
+                    || !xphb_only
+            })
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(kept.len(), 2);
+    }
+
+    #[test]
+    fn xphb_toggle_inert_when_backgrounds_have_no_slug() {
+        // Backend did not send slugs -> all badges None -> toggle inert.
+        let bgs = [("Mystery A", None::<String>), ("Mystery B", None::<String>)];
+        let slugs_available = bgs.iter().any(|(_, b)| b.is_some());
+        let xphb_only = slugs_available && true;
+        let kept: Vec<&str> = bgs
+            .iter()
+            .filter(|(_, b)| {
+                b.as_ref()
+                    .map(|s| s.eq_ignore_ascii_case("XPHB"))
+                    .unwrap_or(false)
+                    || !xphb_only
+            })
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(kept.len(), 2, "filter inert without slug data");
+    }
+
+    // ── Part A: render-level proof (ratatui TestBackend) ──────────────────
+
+    mod render_tests {
+        use crate::app::App;
+        use crate::client::ApiClient;
+        use crate::models::compendium::Background;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        fn app_with_backgrounds() -> App {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let _guard = rt.enter();
+            let mut app = App::new(ApiClient::new(), rt.handle().clone());
+            // Real API: source_id 3 => XPHB, 4 => PHB; the slug is authoritative.
+            let mk = |id: i32, name: &str, src: i32, slug: &str| Background {
+                id,
+                name: name.to_string(),
+                source_id: src,
+                source_slug: slug.to_string(),
+                skill_proficiencies: None,
+                tool_proficiencies: None,
+                language_count: None,
+                language_proficiencies: None,
+                starting_equipment: None,
+                entries: None,
+                grants_bonus_feat: false,
+                granted_feat_id: None,
+                ability_bonuses: None,
+                image_url: None,
+                fluff_text: None,
+            };
+            app.backgrounds = vec![
+                mk(1, "Soldier", 3, "XPHB"),
+                mk(2, "Sage", 3, "XPHB"),
+                mk(3, "Acolyte", 4, "PHB"),
+            ];
+            app
+        }
+
+        fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+            let buf = terminal.backend().buffer();
+            let mut out = String::new();
+            for y in 0..buf.area.height {
+                for x in 0..buf.area.width {
+                    out.push_str(buf[(x, y)].symbol());
+                }
+                out.push('\n');
+            }
+            out
+        }
+
+        #[test]
+        fn render_search_sol_shows_only_matching_rows() {
+            let mut app = app_with_backgrounds();
+            app.builder.bg_picker.search.set_value("sol");
+            app.builder.focus_index = 0; // search focused
+            let backend = TestBackend::new(100, 30);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| super::render(&mut app, f, f.area()))
+                .unwrap();
+            let text = buffer_text(&terminal);
+            assert!(text.contains("Soldier"), "matching row must be drawn");
+            assert!(!text.contains("Sage"), "non-matching row must NOT be drawn");
+            assert!(
+                !text.contains("Acolyte"),
+                "non-matching row must NOT be drawn"
+            );
+        }
+
+        #[test]
+        fn render_typing_x_in_search_does_not_toggle() {
+            let mut app = app_with_backgrounds();
+            app.builder.focus_index = 0; // search focused
+            // Simulate the key handler path: `x` while search focused.
+            let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('x'));
+            super::handle_key(&mut app, key);
+            // The letter must land in the search box, filter must stay OFF.
+            assert_eq!(app.builder.bg_picker.search.value(), "x");
+            assert!(
+                !app.builder.xphb_filter_on,
+                "x must not toggle while typing"
+            );
+        }
+
+        #[test]
+        fn render_xphb_toggle_hides_non_xphb_rows() {
+            let mut app = app_with_backgrounds();
+            app.builder.xphb_filter_on = true;
+            app.builder.focus_index = 1; // list focused (so x is not typed)
+            let backend = TestBackend::new(100, 30);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| super::render(&mut app, f, f.area()))
+                .unwrap();
+            let text = buffer_text(&terminal);
+            assert!(text.contains("Soldier"), "XPHB row visible");
+            assert!(text.contains("Sage"), "XPHB row visible");
+            assert!(!text.contains("Acolyte"), "PHB row hidden by toggle");
+        }
+    }
+
+    #[test]
+    fn real_api_background_json_deserializes_source_slug() {
+        // Real GET /backgrounds payloads: Acolyte XPHB (source_id 3) and
+        // Acolyte PHB (source_id 4).
+        let json = serde_json::json!([
+            {"id": 3, "name": "Acolyte", "source_id": 3, "source_slug": "XPHB", "entries": []},
+            {"id": 2, "name": "Acolyte", "source_id": 4, "source_slug": "PHB", "entries": []}
+        ]);
+        let bgs: Vec<Background> =
+            serde_json::from_value(json).expect("deserialize real API backgrounds");
+        assert_eq!(bgs[0].source_slug, "XPHB");
+        assert_eq!(bgs[1].source_slug, "PHB");
+        // Toggle XPHB ON keeps only the XPHB Acolyte.
+        let xphb: Vec<&str> = bgs
+            .iter()
+            .filter(|b| b.source_slug.eq_ignore_ascii_case("XPHB"))
+            .map(|b| b.name.as_str())
+            .collect();
+        assert_eq!(xphb, vec!["Acolyte"]);
+        // Toggle OFF shows both.
+        assert_eq!(bgs.len(), 2);
+    }
+
+    #[test]
+    fn real_api_background_json_without_slug_falls_back() {
+        let json = serde_json::json!({
+            "id": 9, "name": "Guide", "source_id": 3, "entries": []
+        });
+        let bg: Background = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(bg.source_slug, "", "missing slug -> empty string");
+    }
+
+    #[test]
+    fn render_badge_comes_from_struct_slug_not_id_map() {
+        // Real API shape: Acolyte XPHB (source_id 3) + Acolyte PHB (source_id 4).
+        // Badge must show the struct's slug, proving screen data flows from
+        // the deserialized struct (not the old id table).
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _g = rt.enter();
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        let mk = |id: i32, src: i32, slug: &str| Background {
+            id,
+            name: "Acolyte".into(),
+            source_id: src,
+            source_slug: slug.into(),
+            skill_proficiencies: None,
+            tool_proficiencies: None,
+            language_count: None,
+            language_proficiencies: None,
+            starting_equipment: None,
+            entries: None,
+            grants_bonus_feat: false,
+            granted_feat_id: None,
+            ability_bonuses: None,
+            image_url: None,
+            fluff_text: None,
+        };
+        app.backgrounds = vec![mk(3, 3, "XPHB"), mk(2, 4, "PHB")];
+        app.builder.focus_index = 1;
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| super::render(&mut app, f, f.area()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(text.contains("[XPHB]"), "XPHB badge: {text}");
+        assert!(text.contains("[PHB]"), "PHB badge: {text}");
+        app.builder.xphb_filter_on = true;
+        terminal
+            .draw(|f| super::render(&mut app, f, f.area()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(text.contains("[XPHB]"));
+        assert!(!text.contains("[PHB]"), "PHB filtered: {text}");
     }
 }

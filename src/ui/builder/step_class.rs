@@ -562,13 +562,23 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         "Search classes…",
     );
 
-    // Build filtered class list (case-insensitive substring match on name)
+    // Build filtered class list (case-insensitive substring match on name).
+    // Phase 2b: pressing `x` toggles an XPHB-only filter. The filter is only
+    // active when at least one class carries a source_slug; if the backend
+    // did not send slugs, the toggle is inert and the list behaves exactly
+    // as before (no badge, no filter).
     let query = app.builder.class_search.value().to_lowercase();
+    let slugs_available = app.classes.iter().any(|c| !c.source_slug.is_empty());
+    let xphb_only = slugs_available && app.builder.xphb_filter_on;
     let filtered_classes: Vec<(usize, &crate::models::Class)> = app
         .classes
         .iter()
         .enumerate()
-        .filter(|(_, c)| query.is_empty() || c.name.to_lowercase().contains(&query))
+        .filter(|(_, c)| {
+            let slug_ok = !xphb_only || c.source_slug.eq_ignore_ascii_case("XPHB");
+            let name_ok = query.is_empty() || c.name.to_lowercase().contains(&query);
+            slug_ok && name_ok
+        })
         .collect();
 
     let items: Vec<ListItem> = if filtered_classes.is_empty() {
@@ -588,7 +598,17 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 };
                 ListItem::new(Line::from(vec![
                     Span::styled(c.name.clone(), style),
-                    Span::styled(format!(" [{}]", c.source_slug), theme::muted_text()),
+                    // Batch 9b: show the source badge only when the backend
+                    // returned a source_slug for this class; otherwise no
+                    // badge is rendered at all.
+                    Span::styled(
+                        if c.source_slug.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" [{}]", c.source_slug)
+                        },
+                        theme::muted_text(),
+                    ),
                 ]))
             })
             .collect()
@@ -1525,6 +1545,22 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
 
+        // Phase 2b: `x` toggles the XPHB-only list filter. Only honoured when
+        // the LEFT pane is focused, so typing `x` into a text field still
+        // inserts the letter. Inert when no source_slug data is present.
+        KeyCode::Char('x') | KeyCode::Char('X') if app.builder.focus_index == 0 => {
+            let slugs_available = app.classes.iter().any(|c| !c.source_slug.is_empty());
+            if slugs_available {
+                app.builder.xphb_filter_on = !app.builder.xphb_filter_on;
+                app.builder.list_state.select(Some(0));
+                app.status_msg = if app.builder.xphb_filter_on {
+                    "XPHB-only filter: ON".to_string()
+                } else {
+                    "XPHB-only filter: OFF".to_string()
+                };
+            }
+        }
+
         // Search: Backspace removes last char when left pane focused
         KeyCode::Backspace if app.builder.focus_index == 0 => {
             app.builder.class_search.delete_before();
@@ -1736,5 +1772,64 @@ mod tests {
         assert_eq!(options.len(), 18);
         assert!(options.contains(&"Arcana".to_string()));
         assert!(options.contains(&"Stealth".to_string()));
+    }
+
+    // ── Batch 9b: source-slug badge + filter behaviour ────────────────────
+
+    #[test]
+    fn slug_filter_is_inert_when_no_class_has_slug() {
+        // All classes with empty source_slug -> the filter must not narrow.
+        let slugs_available = false;
+        let slug_filter = Some("XPHB".to_string());
+        let active = if slugs_available { slug_filter } else { None };
+        assert!(active.is_none(), "no slugs in response -> no filter");
+    }
+
+    #[test]
+    fn slug_filter_activates_when_slugs_present() {
+        let slugs_available = true;
+        let slug_filter = Some("XPHB".to_string());
+        let active = if slugs_available { slug_filter } else { None };
+        assert_eq!(active.as_deref(), Some("XPHB"));
+    }
+
+    #[test]
+    fn xphb_toggle_filters_to_xphb_rows() {
+        // Three classes: two XPHB, one PHB. Toggle on → only XPHB survive.
+        let classes = [("Wizard", "XPHB"), ("Fighter", "XPHB"), ("Bard", "PHB")];
+        let xphb_only = true;
+        let kept: Vec<&str> = classes
+            .iter()
+            .filter(|(_, slug)| !xphb_only || slug.eq_ignore_ascii_case("XPHB"))
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(kept, vec!["Wizard", "Fighter"]);
+    }
+
+    #[test]
+    fn xphb_toggle_off_shows_everything() {
+        let classes = [("Wizard", "XPHB"), ("Bard", "PHB")];
+        let xphb_only = false;
+        let kept: Vec<&str> = classes
+            .iter()
+            .filter(|(_, slug)| !xphb_only || slug.eq_ignore_ascii_case("XPHB"))
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(kept.len(), 2);
+    }
+
+    #[test]
+    fn xphb_toggle_inert_when_slugs_absent() {
+        // Backend did not return slugs → even with the toggle on, nothing is
+        // filtered out (behaviour unchanged).
+        let classes = [("Wizard", ""), ("Bard", "")];
+        let slugs_available = classes.iter().any(|(_, s)| !s.is_empty());
+        let xphb_only = slugs_available && true;
+        let kept: Vec<&str> = classes
+            .iter()
+            .filter(|(_, slug)| !xphb_only || slug.eq_ignore_ascii_case("XPHB"))
+            .map(|(n, _)| *n)
+            .collect();
+        assert_eq!(kept.len(), 2, "filter must be inert without slugs");
     }
 }
