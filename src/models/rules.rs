@@ -140,6 +140,33 @@ pub fn ch_ability_score(ch: &Character, key: &str) -> i32 {
 /// Calculate maximum HP for a character given hit_die, con_mod, and level.
 /// Level 1: hit_die + con_mod (minimum 1)
 /// Level 2+: + (hit_die / 2 + 1 + con_mod).max(1) per additional level
+/// How many languages a character must choose at creation, by edition.
+///
+/// `source_slug` is the background's authoritative origin: XPHB (2024) versus
+/// the legacy PHB (2014) rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanguageRule {
+    /// 2024 rules: Common plus two languages chosen from the standard list,
+    /// regardless of background (`book-xphb.json:4395`).
+    Xphb,
+    /// 2014 rules: the count comes from race/background data as before.
+    Legacy,
+}
+
+impl LanguageRule {
+    /// Resolve the rule from a background's `source_slug`.
+    pub fn from_source_slug(slug: &str) -> Self {
+        if slug.eq_ignore_ascii_case("XPHB") {
+            LanguageRule::Xphb
+        } else {
+            LanguageRule::Legacy
+        }
+    }
+}
+
+/// 2024 characters always choose exactly two languages from the standard list.
+pub const XPHB_CHOOSABLE_LANGUAGES: usize = 2;
+
 #[allow(dead_code)] // superseded by server-side HP; kept for the sheet UI
 pub fn calculate_max_hp(hit_die: i32, con_mod: i32, level: i32) -> i32 {
     let lvl = level.max(1);
