@@ -357,12 +357,11 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
                 theme::normal_text()
             };
             let source_label = f.source_slug_str();
-            let display_name =
-                if source_label.is_empty() || source_label.eq_ignore_ascii_case("Other") {
-                    f.name.clone()
-                } else {
-                    format!("{} [{}]", f.name, source_label.to_uppercase())
-                };
+            let display_name = if source_label.is_empty() {
+                f.name.clone()
+            } else {
+                format!("{} [{}]", f.name, source_label.to_uppercase())
+            };
             ListItem::new(Line::from(vec![
                 Span::styled(prefix, theme::section_title()),
                 Span::styled(display_name, style),
@@ -982,12 +981,11 @@ fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32)
                 theme::normal_text()
             };
             let source_label = f.source_slug_str();
-            let display_name =
-                if source_label.is_empty() || source_label.eq_ignore_ascii_case("Other") {
-                    f.name.clone()
-                } else {
-                    format!("{} [{}]", f.name, source_label.to_uppercase())
-                };
+            let display_name = if source_label.is_empty() {
+                f.name.clone()
+            } else {
+                format!("{} [{}]", f.name, source_label.to_uppercase())
+            };
 
             ListItem::new(Line::from(vec![
                 Span::styled(prefix, theme::section_title()),

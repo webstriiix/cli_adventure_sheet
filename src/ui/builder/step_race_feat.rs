@@ -1,7 +1,6 @@
 use crate::theme;
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
-use crate::models::compendium::source_id_label;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
@@ -64,7 +63,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                 Span::raw(format!("  {}", f.name)),
                 Span::raw(" "),
                 Span::styled(
-                    format!("[{}]", source_id_label(f.source_id)),
+                    format!("[{}]", f.source_slug),
                     theme::muted_text(),
                 ),
             ]))
@@ -96,7 +95,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                 ),
                 Span::raw(" "),
                 Span::styled(
-                    format!("[{}]", source_id_label(feat.source_id)),
+                    format!("[{}]", feat.source_slug),
                     theme::muted_text(),
                 ),
             ]),

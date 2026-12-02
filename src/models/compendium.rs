@@ -114,80 +114,15 @@ pub struct ClassDetailResponse {
 
 /// Maps a race/background/spell source_id to a short human-readable label.
 /// source_id=1 → PHB (2014), source_id=2 → XPHB (2024), etc.
-pub fn source_id_label(source_id: i32) -> &'static str {
-    match source_id {
-        // ── Core rulebooks ──
-        1 => "PHB",  // Player's Handbook 2014
-        2 => "XPHB", // Player's Handbook 2024
-        7 => "XPHB", // PHB 2024 (backgrounds use this id)
-        28 => "PHB", // PHB 2014 backgrounds
-        // ── Major supplements ──
-        9 => "AAG",     // Astral Adventurer's Guide
-        11 => "AKR",    // Amonkhet Reborn
-        13 => "SOM",    // Shadows over Innistrad
-        14 => "ERLW",   // Eberron: Rising from the Last War
-        18 => "GGR",    // Guildmasters' Guide to Ravnica
-        19 => "MOT",    // Mythic Odysseys of Theros
-        21 => "ERLW",   // Eberron (extra backgrounds)
-        26 => "IXALAN", // Rivals of Ixalan
-        27 => "COS",    // Curse of Strahd
-        45 => "WBtW",   // The Wild Beyond the Witchlight
-        85 => "DSotDQ", // Dragonlance: Shadow of the Dragon Queen
-        91 => "DSotDQ",
-        118 => "EGW", // Explorer's Guide to Wildemount
-        124 => "SCC", // Strixhaven: Curriculum of Chaos
-        152 => "AI",  // Acquisitions Incorporated
-        172 => "AI",
-        196 => "SCAG",  // Sword Coast Adventurer's Guide
-        259 => "ToA",   // Tomb of Annihilation
-        267 => "BGDIA", // Baldur's Gate: Descent into Avernus
-        280 => "CotN",  // Confrontation at Ogre Bridge (AL)
-        282 => "CotN",
-        287 => "CotN",
-        292 => "CotN",
-        311 => "GoS",   // Ghosts of Saltmarsh
-        316 => "MPP",   // Morte's Planar Parade
-        318 => "BGG",   // Bigby Presents: Glory of the Giants
-        386 => "BMT",   // Book of Many Things
-        703 => "MM",    // Monster Manual
-        1198 => "MPMM", // Mordenkainen Presents: Monsters of the Multiverse
-        1199 => "MPMM",
-        1202 => "GGR",
-        1204 => "PSK", // Plane Shift: Kaladesh
-        1205 => "PSZ", // Plane Shift: Zendikar
-        1207 => "ERLW",
-        1208 => "EGW",
-        1209 => "MOT",
-        1210 => "TCE", // Tasha's Cauldron of Everything
-        1214 => "FTD", // Fizban's Treasury of Dragons
-        1215 => "SCC",
-        1217 => "EEPC", // Elemental Evil Player's Companion
-        1222 => "PLANESCAPE",
-        1223 => "MPP",
-        1226 => "BMT",
-        1238 => "PSX", // Plane Shift: Ixalan
-        1241 => "PSI", // Plane Shift: Innistrad
-        1248 => "UA",  // Unearthed Arcana
-        1261 => "BGDIA",
-        1266 => "TDCSR", // Tal'Dorei Campaign Setting Reborn
-        1281 => "PSI",
-        1282 => "PSX",
-        1287 => "IDRotF", // Icewind Dale: Rime of the Frostmaiden
-        1303 => "SatO",   // Sigil and the Outlands
-        1314 => "ToFW",   // Turn of Fortune's Wheel
-        1320 => "AAG",
-        1340 => "BAM", // Boo's Astral Menagerie
-        1348 => "LoX", // Light of Xaryxis
-        6715 => "Homebrew",
-        _ => "Other",
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Race {
     pub id: i32,
     pub name: String,
     pub source_id: i32,
+    /// Source slug from the API ("XPHB", "PHB", "LFL", ...).
+    #[serde(default)]
+    pub source_slug: String,
     pub size: Vec<String>,
     pub speed: JsonValue,
     pub ability_bonuses: Vec<JsonValue>,
@@ -209,6 +144,9 @@ pub struct Background {
     pub id: i32,
     pub name: String,
     pub source_id: i32,
+    /// Source slug from the API ("XPHB", "PHB", ...).
+    #[serde(default)]
+    pub source_slug: String,
     pub skill_proficiencies: Option<Vec<JsonValue>>,
     pub tool_proficiencies: Option<Vec<JsonValue>>,
     pub language_count: Option<i32>,
@@ -241,6 +179,9 @@ pub struct Spell {
     pub id: i32,
     pub name: String,
     pub source_id: i32,
+    /// Source slug from the API ("XPHB", "PHB", ...).
+    #[serde(default)]
+    pub source_slug: String,
     pub level: i32,
     pub school: String,
     pub casting_time: Option<Vec<JsonValue>>,
@@ -277,6 +218,9 @@ pub struct Item {
     pub id: i32,
     pub name: String,
     pub source_id: i32,
+    /// Source slug from the API ("XPHB", "PHB", ...).
+    #[serde(default)]
+    pub source_slug: String,
     #[serde(rename = "type")]
     pub item_type: Option<String>,
     pub rarity: Option<String>,
@@ -544,7 +488,7 @@ impl Feat {
         {
             return slug.as_str();
         }
-        source_id_label(self.source_id)
+        ""
     }
 
     /// Interpret this feat's description text into a structured [`Feature`].
@@ -630,6 +574,9 @@ pub struct Subrace {
     pub id: i32,
     pub name: String,
     pub source_id: i32,
+    /// Source slug from the API ("XPHB", "PHB", ...).
+    #[serde(default)]
+    pub source_slug: String,
     pub race_id: i32,
     pub speed: Option<JsonValue>,
     pub ability_bonuses: Option<JsonValue>,
@@ -641,6 +588,9 @@ pub struct RaceLineage {
     pub id: i32,
     pub race_id: i32,
     pub source_id: i32,
+    /// Source slug from the API ("XPHB", "PHB", ...).
+    #[serde(default)]
+    pub source_slug: String,
     pub lineage_name: String,
     pub lineage_type: String,
     pub description: Option<String>,
@@ -693,6 +643,7 @@ mod tests {
             "id": 1,
             "name": "Alert",
             "source_id": 2,
+            "source_slug": "XPHB",
             "prerequisite": null,
             "ability": null,
             "entries": [],

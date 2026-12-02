@@ -797,8 +797,8 @@ impl App {
             .iter()
             .find(|s| s.id == spell_id)
             .map(|s| {
-                let source = crate::models::compendium::source_id_label(s.source_id);
-                if source == "Other" {
+                let source = s.source_slug.as_str();
+                if source.is_empty() {
                     s.name.clone()
                 } else {
                     format!("{} {}", s.name, source)
