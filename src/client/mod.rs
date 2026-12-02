@@ -87,6 +87,21 @@ impl ApiClient {
         req
     }
 
+    /// Public authenticated request builders for the submission planner,
+    /// which needs arbitrary method + JSON body combinations.
+    pub fn raw_post(&self, path: &str) -> reqwest::RequestBuilder {
+        self.auth_post(path)
+    }
+    pub fn raw_patch(&self, path: &str) -> reqwest::RequestBuilder {
+        self.auth_patch(path)
+    }
+    pub fn raw_put(&self, path: &str) -> reqwest::RequestBuilder {
+        self.auth_put(path)
+    }
+    pub fn raw_delete(&self, path: &str) -> reqwest::RequestBuilder {
+        self.auth_delete(path)
+    }
+
     fn auth_patch(&self, path: &str) -> reqwest::RequestBuilder {
         let mut req = self.http.patch(self.url(path));
         if let Some(token) = &self.token {

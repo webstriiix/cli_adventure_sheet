@@ -19,10 +19,12 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph, Wrap},
 };
 
-/// Which of the two editable fields is focused on this step (stored in
-/// `builder.focus_index`: 0 = Name, 1 = Personality).
+/// Focus slots on this step (stored in `builder.focus_index`).
 const F_NAME: usize = 0;
 const F_PERSONALITY: usize = 1;
+/// HP-method choice row (Average / Auto) — not a text field.
+const F_HP: usize = 2;
+const FOCUS_COUNT: usize = 3;
 
 fn focused_field_mut(builder: &mut BuilderState) -> &mut TextInputState {
     if builder.focus_index == F_PERSONALITY {
@@ -35,24 +37,25 @@ fn focused_field_mut(builder: &mut BuilderState) -> &mut TextInputState {
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let outer = Layout::vertical([
         Constraint::Length(3), // Identity inputs
+        Constraint::Length(3), // HP method
         Constraint::Min(0),    // Recap
         Constraint::Length(2), // Footer
     ])
     .split(area);
 
     render_identity_inputs(app, frame, outer[0]);
+    render_hp_choice(app, frame, outer[1]);
 
     // Recap: left = identity/combat, right = details/equipment
     let body = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(outer[1]);
+        .split(outer[2]);
     render_recap(app, frame, body[0], body[1]);
 
     // Footer
     let footer_text = if !app.status_msg.is_empty() {
         app.status_msg.clone()
     } else {
-        "Tab switch field   Type to edit   Enter save (name required)   Esc back   Q cancel"
-            .to_string()
+        "Tab: Name/Personality/HP   ←→ toggle HP   Type to edit   Enter save   Esc back".to_string()
     };
     let footer_style = if !app.status_msg.is_empty() {
         theme::error_text().add_modifier(Modifier::BOLD)
@@ -84,6 +87,44 @@ fn render_identity_inputs(app: &App, frame: &mut Frame, area: Rect) {
         "Personality (optional)",
         "(trait, ideal, bond or flaw)",
         per_focused,
+    );
+}
+
+fn render_hp_choice(app: &App, frame: &mut Frame, area: Rect) {
+    use crate::app::submission::HpMethod;
+    let focused = app.builder.focus_index == F_HP;
+    let selected = app.builder.hp_method;
+    let avg_style = if selected == HpMethod::Average {
+        theme::success_text().add_modifier(Modifier::BOLD)
+    } else {
+        theme::muted_text()
+    };
+    let auto_style = if selected == HpMethod::Auto {
+        theme::success_text().add_modifier(Modifier::BOLD)
+    } else {
+        theme::muted_text()
+    };
+    let mark = |on: bool| if on { "(•)" } else { "( )" };
+    let line = Line::from(vec![
+        Span::styled("HP on level-up:  ", theme::muted_text()),
+        Span::styled(
+            format!("{} Average", mark(selected == HpMethod::Average)),
+            avg_style,
+        ),
+        Span::styled("    ", theme::muted_text()),
+        Span::styled(
+            format!("{} Auto (server rolls)", mark(selected == HpMethod::Auto)),
+            auto_style,
+        ),
+    ]);
+    frame.render_widget(
+        Paragraph::new(line).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(" Hit Points ")
+                .border_style(theme::pane_border(focused)),
+        ),
+        area,
     );
 }
 
@@ -182,12 +223,33 @@ fn the_bold() -> ratatui::style::Style {
 pub fn handle_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Tab => {
-            app.builder.focus_index = (app.builder.focus_index + 1) % 2;
+            app.builder.focus_index = (app.builder.focus_index + 1) % FOCUS_COUNT;
             app.status_msg.clear();
         }
         KeyCode::BackTab => {
-            app.builder.focus_index = (app.builder.focus_index + 1) % 2;
+            // Forward cycle is 0->1->2->0; BackTab is the same set, reversed.
+            app.builder.focus_index = (app.builder.focus_index + FOCUS_COUNT - 1) % FOCUS_COUNT;
             app.status_msg.clear();
+        }
+        // HP row: Left/Right (or h/l) toggle Average <-> Auto.
+        KeyCode::Left | KeyCode::Char('h') | KeyCode::Char('H')
+            if app.builder.focus_index == F_HP =>
+        {
+            use crate::app::submission::HpMethod;
+            app.builder.hp_method = HpMethod::Average;
+        }
+        KeyCode::Right | KeyCode::Char('l') | KeyCode::Char('L')
+            if app.builder.focus_index == F_HP =>
+        {
+            use crate::app::submission::HpMethod;
+            app.builder.hp_method = HpMethod::Auto;
+        }
+        KeyCode::Char(' ') if app.builder.focus_index == F_HP => {
+            use crate::app::submission::HpMethod;
+            app.builder.hp_method = match app.builder.hp_method {
+                HpMethod::Average => HpMethod::Auto,
+                HpMethod::Auto => HpMethod::Average,
+            };
         }
         KeyCode::Esc => {
             app.builder.step = CharacterCreationStep::Equipment;

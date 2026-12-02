@@ -5,28 +5,32 @@ use serde_json::json;
 use crate::models::character::{
     AddCharacterClassRequest, AddInventoryRequest, AddProficiencyRequest, AddSpellRequest,
     AsiChoiceRequest, Character, CharacterClassResponse, CharacterFeat, CharacterProficiency,
-    CharacterSpell, CharacterSpellSlot, CreateCharacterRequest, InventoryItem,
-    PatchCharacterClassRequest, PatchProficiencyRequest, ProgressionManifest,
-    SelectRaceLineageRequest, UpdateCharacterRequest, UpdateInventoryRequest, UpdateSpellRequest,
+    CharacterSpell, CharacterSpellSlot, InventoryItem, PatchCharacterClassRequest,
+    PatchProficiencyRequest, ProgressionManifest, UpdateCharacterRequest, UpdateInventoryRequest,
+    UpdateSpellRequest,
 };
 
-use crate::models::{CharacterRaceLineage, CharacterRaceLineageResponse, Feat};
+use crate::models::{CharacterRaceLineageResponse, Feat};
 
 use super::{ApiClient, ApiError};
 
 // ── Character CRUD ──
 
 impl ApiClient {
-    pub async fn create_character(
-        &self,
-        req: &CreateCharacterRequest,
-    ) -> Result<Character, ApiError> {
-        let resp = self.auth_post("/characters").json(req).send().await?;
+    pub async fn get_characters(&self) -> Result<Vec<Character>, ApiError> {
+        let resp = self.auth_get("/characters").send().await?;
         self.handle_response(resp).await
     }
 
-    pub async fn get_characters(&self) -> Result<Vec<Character>, ApiError> {
-        let resp = self.auth_get("/characters").send().await?;
+    /// Fetch the character's active race lineage (species subrace), if any.
+    pub async fn get_character_race_lineage(
+        &self,
+        character_id: Uuid,
+    ) -> Result<Option<CharacterRaceLineageResponse>, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{character_id}/race-lineage"))
+            .send()
+            .await?;
         self.handle_response(resp).await
     }
 
@@ -470,30 +474,5 @@ impl ApiClient {
             .send()
             .await?;
         self.handle_empty_response(resp).await
-    }
-
-    pub async fn select_race_lineage(
-        &self,
-        character_id: Uuid,
-        req: &SelectRaceLineageRequest,
-    ) -> Result<CharacterRaceLineage, ApiError> {
-        let resp = self
-            .auth_post(&format!("/characters/{character_id}/race-lineage"))
-            .json(req)
-            .send()
-            .await?;
-        self.handle_response(resp).await
-    }
-
-    /// Fetch the character's active race lineage (species subrace), if any.
-    pub async fn get_character_race_lineage(
-        &self,
-        character_id: Uuid,
-    ) -> Result<Option<CharacterRaceLineageResponse>, ApiError> {
-        let resp = self
-            .auth_get(&format!("/characters/{character_id}/race-lineage"))
-            .send()
-            .await?;
-        self.handle_response(resp).await
     }
 }

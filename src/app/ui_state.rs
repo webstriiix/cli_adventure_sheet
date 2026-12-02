@@ -24,6 +24,17 @@ use crate::models::{
 
 // ── UiState ───────────────────────────────────────────────────────────────────
 
+/// Details of a failed character submission, shown on the failure screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SubmissionFailure {
+    /// The partially-created character id (None if create never succeeded).
+    pub character_id: Option<String>,
+    /// Name of the step that failed.
+    pub step_name: String,
+    /// Rendered, human-readable error message.
+    pub message: String,
+}
+
 /// State of the "resume or discard the local builder draft?" prompt.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DraftResumePrompt {
@@ -55,6 +66,10 @@ pub struct UiState {
     /// Resume-or-discard prompt shown when a local builder draft exists at
     /// "new character" time. `None` = no prompt.
     pub draft_resume_prompt: Option<DraftResumePrompt>,
+    /// Set when a builder submission failed; drives the failure screen.
+    pub submission_failure: Option<SubmissionFailure>,
+    /// Persistent offline-cache banner shown on the builder screen.
+    pub cache_banner: Option<String>,
 
     // ── Character sheet tabs / focus ─────────────────────────────────────────
     pub sheet_tab: SheetTab,
@@ -167,6 +182,8 @@ impl Default for UiState {
             char_list_state: ListState::default().with_selected(Some(0)),
             delete_confirm: false,
             draft_resume_prompt: None,
+            submission_failure: None,
+            cache_banner: None,
 
             sheet_tab: SheetTab::CoreStats,
             sheet_tab_index: 0,

@@ -173,6 +173,25 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         return;
     }
 
+    // Submission-failure screen: D = delete partial, R = retry from Summary.
+    if app.ui.submission_failure.is_some() {
+        match key.code {
+            KeyCode::Char('d') | KeyCode::Char('D') => {
+                crate::app::events::builder::delete_partial_character(app);
+            }
+            KeyCode::Char('r') | KeyCode::Char('R') => {
+                crate::app::events::builder::retry_from_summary(app);
+            }
+            KeyCode::Esc => {
+                app.ui.submission_failure = None;
+                app.builder.step = CharacterCreationStep::Summary;
+                app.builder.focus_index = 0;
+            }
+            _ => {}
+        }
+        return;
+    }
+
     match app.builder.step {
         CharacterCreationStep::Class => {
             step_class::handle_key(app, key);
@@ -1468,6 +1487,63 @@ fn handle_feature_detail_modal_key(app: &mut App, key: KeyEvent) {
         }
         _ => {}
     }
+}
+
+/// Full-area failure screen shown after a partial submission.
+fn render_submission_failure(app: &App, frame: &mut Frame, area: Rect) {
+    let Some(f) = &app.ui.submission_failure else {
+        return;
+    };
+    frame.render_widget(Clear, area);
+    let mut lines = vec![
+        Line::from(Span::styled(
+            " Character creation failed ",
+            theme::error_text().add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from(Span::styled(f.message.clone(), theme::error_text())),
+        Line::from(""),
+    ];
+    if let Some(id) = &f.character_id {
+        lines.push(Line::from(vec![
+            Span::styled("A partial character was created: ", theme::muted_text()),
+            Span::styled(id.clone(), theme::warning_text()),
+        ]));
+        lines.push(Line::from(Span::styled(
+            "  [D] Delete the partial character",
+            theme::normal_text(),
+        )));
+    } else {
+        lines.push(Line::from(Span::styled(
+            "No character was created — nothing to delete.",
+            theme::muted_text(),
+        )));
+    }
+    lines.push(Line::from(Span::styled(
+        "  [R] Go back to Summary and try again",
+        theme::normal_text(),
+    )));
+    lines.push(Line::from(Span::styled(
+        "  [Esc] Back to Summary (keep the draft)",
+        theme::muted_text(),
+    )));
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "Your draft is kept so nothing is lost.",
+        theme::muted_text(),
+    )));
+
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(" Submission Failed ")
+                    .border_style(theme::error_text()),
+            )
+            .wrap(Wrap { trim: true }),
+        area,
+    );
 }
 
 #[cfg(test)]
