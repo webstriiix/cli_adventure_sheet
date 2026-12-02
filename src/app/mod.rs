@@ -1377,6 +1377,7 @@ impl App {
             equipment_option: b.equipment_option,
             starting_gold: b.starting_gold,
             hp_method: b.hp_method.as_wire().to_string(),
+            expertise_choice: b.expertise_choice.clone(),
         }
     }
 
@@ -1420,6 +1421,7 @@ impl App {
             "auto" => crate::app::submission::HpMethod::Auto,
             _ => crate::app::submission::HpMethod::Average,
         };
+        b.expertise_choice = d.expertise_choice.clone();
         b.draft_id = None; // never a server draft
         b.focus_index = 0;
     }

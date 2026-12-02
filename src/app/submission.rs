@@ -186,6 +186,21 @@ fn skills_section(b: &BuilderState) -> Vec<SkillGrant> {
     for s in &b.feat_skill_choices {
         push(s, SkillLevel::Proficiency, SkillSource::Feat);
     }
+    // Expertise last: upgrade the matching proficiency in place if we already
+    // grant it, otherwise emit it on its own. Never invents a proficiency the
+    // player did not take (the picker only offers the intersection).
+    if let Some(ref s) = b.expertise_choice
+        && let Some(lower) = canonical_skill(s)
+    {
+        match out.iter_mut().find(|g| g.skill == lower) {
+            Some(existing) => existing.level = SkillLevel::Expertise,
+            None => out.push(SkillGrant {
+                skill: lower.to_string(),
+                level: SkillLevel::Expertise,
+                source: SkillSource::Class,
+            }),
+        }
+    }
     // NOTE: background fixed skills are applied server-side from the
     // background_id; only player-chosen background skills would need a grant.
     out
@@ -587,15 +602,50 @@ mod tests {
         assert_eq!(names, vec!["arcana"], "only the valid skill survives");
     }
 
+    /// Expertise is emitted only for a skill the player already holds; the
+    /// plan never invents one on its own. (Replaces `expertise_never_produced`,
+    /// which asserted expertise could never be sent at all.)
     #[test]
-    fn expertise_never_produced() {
+    fn expertise_only_for_proficient_skills() {
+        // No choice made -> no expertise in the payload.
         let mut b = base_builder();
         b.skill_choices = vec!["Stealth".into()];
         let p = plan(&b, 3, None);
-        for s in p.steps[0].body["skills"].as_array().unwrap() {
-            assert_ne!(s["level"], "expertise", "plan must not invent expertise");
-            assert_eq!(s["level"], "proficiency");
-        }
+        assert!(
+            p.steps[0].body["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|s| s["level"] != "expertise"),
+            "no choice -> no expertise"
+        );
+
+        // Choice on an already-proficient skill -> upgraded in place.
+        b.expertise_choice = Some("Arcana".into());
+        b.skill_choices = vec!["Arcana".into(), "Stealth".into()];
+        let p = plan(&b, 3, None);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        let arcana: Vec<&serde_json::Value> =
+            skills.iter().filter(|s| s["skill"] == "arcana").collect();
+        assert_eq!(arcana.len(), 1, "one grant per skill, upgraded in place");
+        assert_eq!(arcana[0]["level"], "expertise");
+        assert_eq!(arcana[0]["source"], "class");
+        let stealth = skills.iter().find(|s| s["skill"] == "stealth").unwrap();
+        assert_eq!(stealth["level"], "proficiency", "untouched");
+    }
+
+    /// A choice that is not a real skill is dropped, never sent as expertise.
+    #[test]
+    fn invalid_expertise_choice_is_dropped() {
+        let mut b = base_builder();
+        b.expertise_choice = Some("Fireball".into());
+        let p = plan(&b, 3, None);
+        assert!(
+            p.steps[0].body["skills"]
+                .as_array()
+                .map(|a| a.iter().all(|s| s["level"] != "expertise"))
+                .unwrap_or(true)
+        );
     }
 
     #[test]

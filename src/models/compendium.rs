@@ -820,7 +820,7 @@ fn absorb_language_entry(v: &JsonValue, out: &mut LanguageProficiencies) {
     }
 }
 
-fn title_case_word(s: &str) -> String {
+pub fn title_case_word(s: &str) -> String {
     let spaced = s.replace('_', " ");
     let mut chars = spaced.chars();
     match chars.next() {
