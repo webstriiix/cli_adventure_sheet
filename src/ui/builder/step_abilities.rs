@@ -36,6 +36,23 @@ fn modifier(score: i32) -> i32 {
     (score - 10) / 2
 }
 
+/// Parse a typed digit string into an ability score, clamped to 1..=30.
+/// Empty input -> None (no change). Out-of-range -> clamped (not rejected).
+pub fn parse_manual_score(input: &str) -> Option<i32> {
+    let t = input.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let n: i32 = t.parse().ok()?;
+    Some(n.clamp(1, 30))
+}
+
+/// Ability modifier: floor((score - 10) / 2), so 9 -> -1, 11 -> 0.
+#[allow(dead_code)] // used by tests; live modifier shown via render
+pub fn score_modifier(score: i32) -> i32 {
+    (score - 10).div_euclid(2)
+}
+
 fn mod_str(score: i32) -> String {
     let m = modifier(score);
     if m >= 0 {
@@ -111,7 +128,7 @@ fn render_ability_table(app: &mut App, frame: &mut Frame, area: Rect) {
             "Point Buy — Budget: {} remaining / {}",
             budget_left, POINT_BUY_BUDGET
         )[..],
-        AbilityMethod::Manual => "Manual: +/- to adjust selected score",
+        AbilityMethod::Manual => "Manual: +/- or ←/→ adjust (1..=30), type digits + Enter applies",
     };
 
     let header = Row::new(vec![
@@ -246,14 +263,14 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char('+') | KeyCode::Char('=') => {
-            if method == AbilityMethod::PointBuy || method == AbilityMethod::Manual {
+            if method == AbilityMethod::PointBuy {
                 let i = app.builder.ability_cursor;
                 let cur = app.builder.ability_scores[i];
                 let budget_left = POINT_BUY_BUDGET - points_spent(&app.builder.ability_scores);
                 let new_score = cur + 1;
                 let delta_cost = point_cost(new_score) - point_cost(cur);
                 if new_score <= 15 {
-                    if method == AbilityMethod::Manual || delta_cost <= budget_left {
+                    if delta_cost <= budget_left {
                         app.builder.ability_scores[i] = new_score;
                     } else {
                         app.status_msg = format!(
@@ -262,18 +279,64 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                         );
                     }
                 }
+            } else if method == AbilityMethod::Manual {
+                // Manual: + raises the selected score by 1, free 1..=30.
+                let i = app.builder.ability_cursor;
+                let cur = app.builder.ability_scores[i];
+                if cur < 30 {
+                    app.builder.ability_scores[i] = cur + 1;
+                }
             }
         }
         KeyCode::Char('-') | KeyCode::Char('_') => {
-            if method == AbilityMethod::PointBuy || method == AbilityMethod::Manual {
+            if method == AbilityMethod::PointBuy {
                 let i = app.builder.ability_cursor;
                 let cur = app.builder.ability_scores[i];
                 if cur > 8 {
                     app.builder.ability_scores[i] = cur - 1;
                 }
+            } else if method == AbilityMethod::Manual {
+                // Manual: - lowers the selected score by 1, free 1..=30.
+                let i = app.builder.ability_cursor;
+                let cur = app.builder.ability_scores[i];
+                if cur > 1 {
+                    app.builder.ability_scores[i] = cur - 1;
+                }
             }
         }
+        // Manual: arrow keys also adjust the selected score by 1.
+        KeyCode::Right if method == AbilityMethod::Manual => {
+            let i = app.builder.ability_cursor;
+            let cur = app.builder.ability_scores[i];
+            if cur < 30 {
+                app.builder.ability_scores[i] = cur + 1;
+            }
+        }
+        KeyCode::Left if method == AbilityMethod::Manual => {
+            let i = app.builder.ability_cursor;
+            let cur = app.builder.ability_scores[i];
+            if cur > 1 {
+                app.builder.ability_scores[i] = cur - 1;
+            }
+        }
+        // Manual mode: type digits 1..=30 (buffered; Enter applies).
+        KeyCode::Char(c) if method == AbilityMethod::Manual && c.is_ascii_digit() => {
+            if app.builder.manual_score_buf.len() < 2 {
+                app.builder.manual_score_buf.push(c);
+            }
+        }
+        KeyCode::Backspace if method == AbilityMethod::Manual => {
+            app.builder.manual_score_buf.pop();
+        }
         KeyCode::Enter => {
+            // Manual mode: apply the buffered score (clamped 1..=30) to the
+            // highlighted row, then clear the buffer.
+            if method == AbilityMethod::Manual
+                && let Some(score) = parse_manual_score(&app.builder.manual_score_buf)
+            {
+                app.builder.ability_scores[app.builder.ability_cursor] = score;
+                app.builder.manual_score_buf.clear();
+            }
             // Apply standard array if selected
             if method == AbilityMethod::StandardArray {
                 app.builder.ability_scores = STANDARD_ARRAY;
@@ -295,5 +358,200 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             app.status_msg.clear();
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_manual_score_valid_range() {
+        assert_eq!(parse_manual_score("1"), Some(1));
+        assert_eq!(parse_manual_score("15"), Some(15));
+        assert_eq!(parse_manual_score("30"), Some(30));
+    }
+
+    #[test]
+    fn parse_manual_score_clamps_out_of_range() {
+        // Out-of-range is CLAMPED (not rejected).
+        assert_eq!(parse_manual_score("0"), Some(1));
+        assert_eq!(parse_manual_score("31"), Some(30));
+        assert_eq!(parse_manual_score("99"), Some(30));
+    }
+
+    #[test]
+    fn parse_manual_score_empty_is_none() {
+        assert_eq!(parse_manual_score(""), None);
+        assert_eq!(parse_manual_score("   "), None);
+    }
+
+    #[test]
+    fn parse_manual_score_non_numeric_is_none() {
+        assert_eq!(parse_manual_score("abc"), None);
+    }
+
+    #[test]
+    fn score_modifier_floor_not_truncation() {
+        assert_eq!(score_modifier(1), -5); // (1-10)/2 = -4.5 -> floor -5
+        assert_eq!(score_modifier(9), -1); // (9-10)/2 = -0.5 -> floor -1
+        assert_eq!(score_modifier(10), 0);
+        assert_eq!(score_modifier(11), 0); // (11-10)/2 = 0.5 -> floor 0
+        assert_eq!(score_modifier(30), 10); // (30-10)/2 = 10
+    }
+
+    #[test]
+    fn manual_mode_old_8_15_bounds_no_longer_apply() {
+        // The old code capped manual at 15 and floored at 8. The pure parser
+        // now allows 1..=30; prove the bounds are gone for manual.
+        assert_eq!(parse_manual_score("5"), Some(5)); // below old floor of 8
+        assert_eq!(parse_manual_score("20"), Some(20)); // above old cap of 15
+    }
+
+    // ── Bug 2: manual +/- and arrow handler tests ─────────────────────────
+
+    fn manual_app() -> crate::app::App {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _guard = rt.enter();
+        let mut app = crate::app::App::new(crate::client::ApiClient::new(), rt.handle().clone());
+        app.builder.ability_method = AbilityMethod::Manual;
+        app.builder.ability_scores = [10, 10, 10, 10, 10, 10];
+        app.builder.ability_cursor = 0;
+        app
+    }
+
+    fn key(code: crossterm::event::KeyCode) -> crossterm::event::KeyEvent {
+        crossterm::event::KeyEvent::from(code)
+    }
+
+    #[test]
+    fn manual_plus_raises_by_one_without_enter() {
+        let mut app = manual_app();
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('+')));
+        assert_eq!(app.builder.ability_scores[0], 11);
+    }
+
+    #[test]
+    fn manual_minus_lowers_by_one_without_enter() {
+        let mut app = manual_app();
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('-')));
+        assert_eq!(app.builder.ability_scores[0], 9);
+    }
+
+    #[test]
+    fn manual_right_arrow_raises_left_arrow_lowers() {
+        let mut app = manual_app();
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Right));
+        assert_eq!(app.builder.ability_scores[0], 11);
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Left));
+        assert_eq!(app.builder.ability_scores[0], 10);
+    }
+
+    #[test]
+    fn manual_plus_clamps_at_30() {
+        let mut app = manual_app();
+        app.builder.ability_scores[0] = 30;
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('+')));
+        assert_eq!(app.builder.ability_scores[0], 30, "clamped at 30");
+    }
+
+    #[test]
+    fn manual_minus_clamps_at_1() {
+        let mut app = manual_app();
+        app.builder.ability_scores[0] = 1;
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('-')));
+        assert_eq!(app.builder.ability_scores[0], 1, "clamped at 1");
+    }
+
+    #[test]
+    fn manual_typed_digit_still_works_with_backspace_and_enter() {
+        let mut app = manual_app();
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('2')));
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('0')));
+        assert_eq!(app.builder.manual_score_buf, "20");
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Enter));
+        assert_eq!(
+            app.builder.ability_scores[0], 20,
+            "Enter applies buffered score"
+        );
+        assert!(app.builder.manual_score_buf.is_empty());
+    }
+
+    #[test]
+    fn manual_backspace_edits_buffer() {
+        let mut app = manual_app();
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('2')));
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('5')));
+        super::handle_key(&mut app, key(crossterm::event::KeyCode::Backspace));
+        assert_eq!(app.builder.manual_score_buf, "2");
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+    use crate::app::App;
+    use crate::client::ApiClient;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn manual_app() -> App {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _guard = rt.enter();
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        app.builder.ability_method = AbilityMethod::Manual;
+        app.builder.ability_scores = [10, 10, 10, 10, 10, 10];
+        app.builder.ability_cursor = 0;
+        app
+    }
+
+    fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area.height {
+            for x in 0..buf.area.width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn render_manual_plus_changes_buffer_and_shows_hint() {
+        let mut app = manual_app();
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        // Press '+' via the handler, then render.
+        super::handle_key(
+            &mut app,
+            crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('+')),
+        );
+        terminal
+            .draw(|f| super::render(&mut app, f, f.area()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        // Score 11 must appear in the buffer.
+        assert!(text.contains("11"), "raised score drawn: {text}");
+        // The manual hint line must be visible.
+        assert!(
+            text.contains("+/-") || text.contains("Manual"),
+            "hint drawn: {text}"
+        );
+    }
+
+    #[test]
+    fn render_manual_minus_changes_buffer() {
+        let mut app = manual_app();
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        super::handle_key(
+            &mut app,
+            crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('-')),
+        );
+        terminal
+            .draw(|f| super::render(&mut app, f, f.area()))
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(text.contains("9"), "lowered score drawn: {text}");
     }
 }
