@@ -144,6 +144,14 @@ pub struct BuilderState {
     pub xphb_filter_on: bool,
     /// Digit buffer for manual ability-score entry (1..=30).
     pub manual_score_buf: String,
+    /// Expertise chosen from a class feature (e.g. Wizard Scholar, level 2).
+    /// `None` until the player picks one; the plan never invents a value.
+    pub expertise_choice: Option<String>,
+    /// Set while the expertise picker modal is open.
+    pub show_expertise_modal: bool,
+    /// Search text and cursor for the expertise picker.
+    pub expertise_search: TextInputState,
+    pub expertise_cursor: usize,
     pub known_spells: Vec<i32>,
 
     // Details
@@ -322,6 +330,10 @@ impl Default for BuilderState {
             hp_method: crate::app::submission::HpMethod::default(),
             xphb_filter_on: false,
             manual_score_buf: String::new(),
+            expertise_choice: None,
+            show_expertise_modal: false,
+            expertise_search: TextInputState::new(0),
+            expertise_cursor: 0,
             known_spells: Vec::new(),
             age: TextInputState::new(0),
             height: TextInputState::new(0),

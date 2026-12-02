@@ -3,6 +3,7 @@ pub mod auth;
 pub mod character;
 pub mod compendium;
 pub mod error;
+pub mod expertise;
 pub mod features;
 pub mod rules;
 

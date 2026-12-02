@@ -55,6 +55,47 @@ pub fn refresh_progression_manifest(app: &mut App) {
 
 // ── Helper: resolve subclass unlock level ────────────────────────────────────
 
+/// Skills the player is already proficient in, from every source the builder
+/// records: class slots, species, feats and the background's fixed grants.
+fn proficient_skill_names(app: &App) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in &app.builder.skill_choices {
+        if !s.is_empty() {
+            out.push(s.clone());
+        }
+    }
+    if let Some(ref s) = app.builder.race_skill_choice {
+        out.push(s.clone());
+    }
+    out.extend(app.builder.feat_skill_choices.iter().cloned());
+    // Background fixed skills (e.g. {"arcana": true}) count as proficient.
+    if let Some(bg) = app
+        .builder
+        .bg_id
+        .and_then(|id| app.backgrounds.iter().find(|b| b.id == id))
+    {
+        out.extend(crate::ui::builder::step_background::format_mechanic_list(
+            &bg.skill_proficiencies,
+        ));
+    }
+    out
+}
+
+/// Eligible expertise picks: allowed list ∩ already proficient.
+fn expertise_eligible(app: &App) -> Vec<String> {
+    let Some(class) = app
+        .builder
+        .class_id
+        .and_then(|id| app.classes.iter().find(|c| c.id == id))
+    else {
+        return Vec::new();
+    };
+    let Some(grant) = crate::models::expertise::grant_for(&class.name, app.builder.level) else {
+        return Vec::new();
+    };
+    crate::models::expertise::eligible_skills(grant, &proficient_skill_names(app))
+}
+
 fn subclass_unlock_level(app: &App) -> i32 {
     app.class_detail
         .as_ref()
@@ -369,6 +410,29 @@ pub fn build_progression_rows(app: &App, class: &crate::models::Class) -> Vec<Pr
                 description: desc,
                 source: "class".to_string(),
             });
+
+            // A class feature can grant Expertise (e.g. Wizard Scholar at 2).
+            // The slot sits directly under its feature so the tree shows what
+            // the feature actually asks for.
+            if let Some(grant) = crate::models::expertise::grant_for(&class.name, lvl)
+                && grant.feature_name.eq_ignore_ascii_case(&f.name)
+            {
+                let eligible = expertise_eligible(app);
+                let chosen = app.builder.expertise_choice.clone();
+                let (status, descs, cur) = match chosen {
+                    Some(ref s) => (DecisionStatus::Complete, vec![s.clone()], 1),
+                    None if eligible.is_empty() => (DecisionStatus::Pending, vec![], 0),
+                    None => (DecisionStatus::Pending, vec![], 0),
+                };
+                rows.push(ProgressionRow::DecisionSlot {
+                    level: lvl,
+                    choice_type: "expertise".to_string(),
+                    status,
+                    required_count: grant.choose as i32,
+                    current_count: cur,
+                    descriptions: descs,
+                });
+            }
         }
 
         // ── Source B: subclass features ───────────────────────────────────────
@@ -990,6 +1054,7 @@ fn render_progression_tree(
                     } else {
                         match choice_type.as_str() {
                             "asi" => "ASI / FEAT",
+                            "expertise" => "EXPERTISE",
                             "weapon_mastery" => "WEAPON MASTERY",
                             "subclass" => "SUBCLASS",
                             other => other,
@@ -1002,6 +1067,7 @@ fn render_progression_tree(
                     } else {
                         match choice_type.as_str() {
                             "asi" => "Ability Score Improvement".to_string(),
+                            "expertise" => "Expertise — Slot 1/1".to_string(),
                             "weapon_mastery" => "Weapon Mastery".to_string(),
                             "subclass" => app
                                 .class_detail
@@ -1511,6 +1577,15 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                                     return;
                                 }
                                 match choice_type.as_str() {
+                                    "expertise" => {
+                                        if expertise_eligible(app).is_empty() {
+                                            app.status_msg = "No expertise available: take a class skill from the Scholar list first (Arcana, History, Investigation, Medicine, Nature, Religion).".to_string();
+                                        } else {
+                                            app.builder.show_expertise_modal = true;
+                                            app.builder.expertise_search.clear();
+                                            app.builder.expertise_cursor = 0;
+                                        }
+                                    }
                                     "asi" => {
                                         app.builder.show_progression_asi_modal = true;
                                         app.builder.asi_modal_stage =
@@ -1831,5 +1906,80 @@ mod tests {
             .map(|(n, _)| *n)
             .collect();
         assert_eq!(kept.len(), 2, "filter must be inert without slugs");
+    }
+}
+
+#[cfg(test)]
+mod expertise_tests {
+    use super::*;
+    use crate::app::App;
+    use crate::client::ApiClient;
+    use crate::models::compendium::{ClassDetailResponse, ClassFeature};
+
+    fn wizard_app() -> App {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _guard = rt.enter();
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        // Minimal real-shaped payload; only the fields this test reads.
+        let class: crate::models::Class = serde_json::from_value(serde_json::json!({
+            "id": 7,
+            "name": "Wizard",
+            "source_slug": "XPHB",
+            "hit_die": 6,
+            "skill_choices": [],
+            "starting_equipment": {}
+        }))
+        .expect("class fixture");
+        app.builder.class_id = Some(7);
+        app.builder.level = 2;
+        app.classes = vec![class.clone()];
+        app.class_detail = Some(ClassDetailResponse {
+            class,
+            features: vec![ClassFeature {
+                id: 1,
+                name: "Scholar".into(),
+                source_slug: "XPHB".into(),
+                class_name: "Wizard".into(),
+                level: 2,
+                entries: Some(vec![serde_json::json!(
+                    "Choose one of the following skills in which you have proficiency: Arcana, History, Investigation, Medicine, Nature, or Religion."
+                )]),
+                is_subclass_gate: false,
+            }],
+            subclasses: Vec::new(),
+        });
+        app
+    }
+
+    #[test]
+    fn scholar_gets_an_expertise_slot_under_its_feature() {
+        let mut app = wizard_app();
+        app.builder.skill_choices = vec!["Arcana".into()];
+        let class = app.classes[0].clone();
+        let rows = build_progression_rows(&app, &class);
+
+        // The Scholar feature header is present...
+        let scholar_idx = rows
+            .iter()
+            .position(
+                |r| matches!(r, ProgressionRow::FeatureHeader { name, .. } if name == "Scholar"),
+            )
+            .expect("Scholar feature header");
+        // ...and an expertise slot follows it at the same level.
+        let slot = rows
+            .iter()
+            .skip(scholar_idx + 1)
+            .find_map(|r| match r {
+                ProgressionRow::DecisionSlot {
+                    choice_type,
+                    level,
+                    status,
+                    ..
+                } if choice_type == "expertise" => Some((*level, *status)),
+                _ => None,
+            })
+            .expect("expertise slot under Scholar");
+        assert_eq!(slot.0, 2);
+        assert_eq!(slot.1, DecisionStatus::Pending, "no choice yet");
     }
 }

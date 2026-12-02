@@ -72,6 +72,9 @@ pub struct BuilderDraft {
     /// `#[serde(default)]` keeps old draft files (no field) valid.
     #[serde(default)]
     pub hp_method: String,
+    /// Expertise picked from a class feature (e.g. Wizard Scholar).
+    #[serde(default)]
+    pub expertise_choice: Option<String>,
 }
 
 impl BuilderDraft {
@@ -115,6 +118,7 @@ impl BuilderDraft {
             equipment_option: None,
             starting_gold: None,
             hp_method: "average".to_string(),
+            expertise_choice: None,
         }
     }
 }
@@ -258,6 +262,7 @@ mod tests {
             equipment_option: Some(0),
             starting_gold: None,
             hp_method: "average".to_string(),
+            expertise_choice: Some("Arcana".into()),
         }
     }
 
@@ -307,6 +312,15 @@ mod tests {
         );
         let back = load_from(tf.path()).expect("load");
         assert_eq!(d, back);
+    }
+
+    /// Old drafts predate `expertise_choice`; they must still load.
+    #[test]
+    fn draft_without_expertise_field_loads_as_none() {
+        let mut v = serde_json::to_value(sample()).expect("value");
+        v.as_object_mut().unwrap().remove("expertise_choice");
+        let back: BuilderDraft = serde_json::from_value(v).expect("old draft loads");
+        assert_eq!(back.expertise_choice, None);
     }
 
     #[test]

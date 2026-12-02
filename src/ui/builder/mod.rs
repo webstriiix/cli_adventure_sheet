@@ -94,6 +94,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     // Modals (rendered on top)
     if app.builder.show_skill_choice_modal {
         render_skill_choice_modal(app, frame, area);
+    } else if app.builder.show_expertise_modal {
+        render_expertise_modal(app, frame, area);
     } else if app.builder.show_subclass_modal {
         render_subclass_modal(app, frame, area);
     } else if app.builder.show_feat_modal {
@@ -109,6 +111,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     // Footer
     let help_text = if app.builder.show_skill_choice_modal {
         "↑↓/JK navigate   Type to search   Enter pick   Backspace clear   Esc close"
+    } else if app.builder.show_expertise_modal {
+        "↑↓/JK navigate   Enter pick   Esc close"
     } else if app.builder.show_subclass_modal {
         "↑↓ select subclass   Enter confirm   Esc close"
     } else if app.builder.show_feat_modal {
@@ -165,6 +169,10 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 pub fn handle_key(app: &mut App, key: KeyEvent) {
     if app.builder.show_skill_choice_modal {
         handle_skill_choice_modal_key(app, key);
+        return;
+    }
+    if app.builder.show_expertise_modal {
+        handle_expertise_modal_key(app, key);
         return;
     }
     if app.builder.show_subclass_modal {
@@ -1557,6 +1565,124 @@ fn render_submission_failure(app: &App, frame: &mut Frame, area: Rect) {
             .wrap(Wrap { trim: true }),
         area,
     );
+}
+
+// ── Expertise modal (Wizard Scholar) ─────────────────────────────────────────
+
+/// Skills offered for expertise: allowed list ∩ already proficient.
+/// Duplicated here rather than exported so the modal stays self-contained;
+/// both call sites use `models::expertise::eligible_skills` as the rule.
+fn expertise_options(app: &App) -> Vec<String> {
+    let Some(class) = app
+        .builder
+        .class_id
+        .and_then(|id| app.classes.iter().find(|c| c.id == id))
+    else {
+        return Vec::new();
+    };
+    let Some(grant) = crate::models::expertise::grant_for(&class.name, app.builder.level) else {
+        return Vec::new();
+    };
+    let mut proficient: Vec<String> = Vec::new();
+    for s in &app.builder.skill_choices {
+        if !s.is_empty() {
+            proficient.push(s.clone());
+        }
+    }
+    if let Some(ref s) = app.builder.race_skill_choice {
+        proficient.push(s.clone());
+    }
+    proficient.extend(app.builder.feat_skill_choices.iter().cloned());
+    if let Some(bg) = app
+        .builder
+        .bg_id
+        .and_then(|id| app.backgrounds.iter().find(|b| b.id == id))
+    {
+        proficient.extend(step_background::format_mechanic_list(
+            &bg.skill_proficiencies,
+        ));
+    }
+    crate::models::expertise::eligible_skills(grant, &proficient)
+}
+
+fn render_expertise_modal(app: &mut App, frame: &mut Frame, area: Rect) {
+    let all = expertise_options(app);
+    let search = app.builder.expertise_search.value().to_lowercase();
+    let visible: Vec<String> = all
+        .iter()
+        .filter(|s| search.is_empty() || s.contains(&search))
+        .cloned()
+        .collect();
+
+    let len = visible.len();
+    let cursor = app.builder.expertise_cursor.min(len.saturating_sub(1));
+    app.builder.expertise_cursor = cursor;
+
+    let popup_area = centered_popup(area, 60, 18);
+    frame.render_widget(Clear, popup_area);
+
+    let title = if all.is_empty() {
+        " Expertise — nothing available: pick a Scholar skill first ".to_string()
+    } else {
+        format!(" Expertise — choose 1 of {} ", all.len())
+    };
+
+    let items: Vec<ListItem> = visible
+        .iter()
+        .map(|s| {
+            let chosen = app.builder.expertise_choice.as_deref() == Some(s.as_str());
+            let prefix = if chosen { "[X]" } else { "[ ]" };
+            ListItem::new(format!(
+                "{} {}",
+                prefix,
+                crate::models::compendium::title_case_word(s)
+            ))
+        })
+        .collect();
+
+    let list = if items.is_empty() {
+        List::new(vec![ListItem::new(if all.is_empty() {
+            "No proficient skill from the allowed list yet."
+        } else {
+            "No match for the search."
+        })])
+    } else {
+        List::new(items).highlight_symbol(">> ")
+    };
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(title)
+        .border_style(theme::section_title());
+    frame.render_widget(list.block(block).style(theme::normal_text()), popup_area);
+}
+
+fn handle_expertise_modal_key(app: &mut App, key: KeyEvent) {
+    let options = expertise_options(app);
+    match key.code {
+        KeyCode::Esc => {
+            app.builder.show_expertise_modal = false;
+        }
+        KeyCode::Up => {
+            app.builder.expertise_cursor = app.builder.expertise_cursor.saturating_sub(1);
+        }
+        KeyCode::Down => {
+            if app.builder.expertise_cursor + 1 < options.len() {
+                app.builder.expertise_cursor += 1;
+            }
+        }
+        KeyCode::Enter => {
+            if let Some(skill) = options.get(app.builder.expertise_cursor) {
+                app.builder.expertise_choice = Some(skill.clone());
+                app.builder.show_expertise_modal = false;
+                app.status_msg = format!(
+                    "Expertise: {} (upgrades the existing proficiency).",
+                    crate::models::compendium::title_case_word(skill)
+                );
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
