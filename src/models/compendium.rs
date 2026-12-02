@@ -601,14 +601,6 @@ pub struct RaceLineage {
     pub ability_data: Option<JsonValue>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CharacterRaceLineage {
-    pub id: i32,
-    pub character_id: Uuid,
-    pub race_lineage_id: i32,
-    pub selected_at: DateTime<Utc>,
-}
-
 /// Response of `GET /characters/{id}/race-lineage`.
 ///
 /// Joins the character's chosen lineage with the static lineage definition, so

@@ -44,8 +44,13 @@ pub struct FullCharacterCache {
     pub char_race_lineage: Option<CharacterRaceLineageResponse>,
 }
 
+/// Bump when the cached struct shapes change (e.g. new source_slug fields).
+pub const COMPENDIUM_CACHE_VERSION: u32 = 2;
+
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct CompendiumCache {
+    /// Schema version; caches with a different/missing version are discarded.
+    pub version: u32,
     pub classes: Vec<Class>,
     pub races: Vec<Race>,
     pub backgrounds: Vec<Background>,
@@ -74,6 +79,17 @@ impl StorageManager {
             config_dir,
             cache_dir,
         })
+    }
+
+    /// Test-only constructor with an explicit cache dir (never touches the
+    /// user's real ~/.cache).
+    #[cfg(test)]
+    pub fn with_cache_dir(cache_dir: PathBuf) -> Self {
+        let _ = fs::create_dir_all(&cache_dir);
+        Self {
+            config_dir: cache_dir.clone(),
+            cache_dir,
+        }
     }
 
     // ── Session (Auth Token) ──
@@ -119,5 +135,173 @@ impl StorageManager {
         let path = self.cache_path(filename);
         let content = fs::read_to_string(path).ok()?;
         serde_json::from_str(&content).ok()
+    }
+
+    /// Load a versioned compendium cache. Caches whose `version` field is
+    /// missing or different from `expected` are treated as absent (the file
+    /// is left on disk; the caller overwrites it on the next online load).
+    pub fn load_compendium_cache<T: for<'de> Deserialize<'de> + HasCacheVersion>(
+        &self,
+        filename: &str,
+        expected: u32,
+    ) -> Option<T> {
+        let path = self.cache_path(filename);
+        let content = fs::read_to_string(path).ok()?;
+        let value: serde_json::Value = serde_json::from_str(&content).ok()?;
+        let found = value.get("version").and_then(|v| v.as_u64())?;
+        if found != u64::from(expected) {
+            return None;
+        }
+        serde_json::from_value(value).ok()
+    }
+}
+
+/// Types that carry a `version` field usable by
+/// [`StorageManager::load_compendium_cache`].
+#[allow(dead_code)] // trait method kept for API completeness
+pub trait HasCacheVersion {
+    fn cache_version(&self) -> u32;
+}
+
+#[allow(dead_code)]
+impl HasCacheVersion for CompendiumCache {
+    fn cache_version(&self) -> u32 {
+        self.version
+    }
+}
+
+#[cfg(test)]
+mod cache_version_tests {
+    use super::*;
+
+    fn temp_cache_dir(tag: &str) -> PathBuf {
+        let mut p = std::env::temp_dir();
+        p.push(format!("cad_cache_test_{}_{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn old_cache_without_version_is_rejected() {
+        // Simulate an old cache file (no `version` field) in a temp dir.
+        let dir = temp_cache_dir("old");
+        let file = dir.join("compendium.json");
+        fs::write(&file, r#"{"classes":[],"races":[],"backgrounds":[],"spells":[],"items":[],"feats":[],"subraces":[]}"#).unwrap();
+
+        // Inline the version check logic (same as load_compendium_cache).
+        let content = fs::read_to_string(&file).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&content).unwrap();
+        let found = value.get("version").and_then(|v| v.as_u64());
+        assert!(found.is_none(), "old cache has no version -> rejected");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn new_cache_with_version_is_accepted() {
+        let dir = temp_cache_dir("new");
+        let file = dir.join("compendium.json");
+        let cache = CompendiumCache {
+            version: COMPENDIUM_CACHE_VERSION,
+            classes: vec![],
+            races: vec![],
+            backgrounds: vec![],
+            spells: vec![],
+            items: vec![],
+            feats: vec![],
+            subraces: vec![],
+        };
+        fs::write(&file, serde_json::to_string(&cache).unwrap()).unwrap();
+
+        let content = fs::read_to_string(&file).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&content).unwrap();
+        let found = value.get("version").and_then(|v| v.as_u64());
+        assert_eq!(found, Some(u64::from(COMPENDIUM_CACHE_VERSION)));
+        let back: CompendiumCache = serde_json::from_value(value).unwrap();
+        assert_eq!(back.version, COMPENDIUM_CACHE_VERSION);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wrong_version_is_rejected() {
+        let dir = temp_cache_dir("wrong");
+        let file = dir.join("compendium.json");
+        fs::write(&file, r#"{"version": 1, "classes":[],"races":[],"backgrounds":[],"spells":[],"items":[],"feats":[],"subraces":[]}"#).unwrap();
+        let content = fs::read_to_string(&file).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&content).unwrap();
+        let found = value.get("version").and_then(|v| v.as_u64()).unwrap();
+        assert_ne!(
+            found,
+            u64::from(COMPENDIUM_CACHE_VERSION),
+            "v1 cache rejected when current is v2"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod load_cache_tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let mut p = std::env::temp_dir();
+        p.push(format!("cad_load_{}_{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn empty_cache(version: u32) -> CompendiumCache {
+        CompendiumCache {
+            version,
+            classes: vec![],
+            races: vec![],
+            backgrounds: vec![],
+            spells: vec![],
+            items: vec![],
+            feats: vec![],
+            subraces: vec![],
+        }
+    }
+
+    #[test]
+    fn load_compendium_cache_rejects_old_and_accepts_new() {
+        let dir = temp_dir("mix");
+        let mgr = StorageManager::with_cache_dir(dir.clone());
+
+        // Old cache (no version) -> None.
+        fs::write(
+            mgr.cache_path("compendium.json"),
+            r#"{"classes":[],"races":[],"backgrounds":[],"spells":[],"items":[],"feats":[],"subraces":[]}"#,
+        ).unwrap();
+        assert!(
+            mgr.load_compendium_cache::<CompendiumCache>(
+                "compendium.json",
+                COMPENDIUM_CACHE_VERSION
+            )
+            .is_none()
+        );
+
+        // New cache (correct version) -> Some.
+        mgr.save_cache("compendium.json", &empty_cache(COMPENDIUM_CACHE_VERSION));
+        assert!(
+            mgr.load_compendium_cache::<CompendiumCache>(
+                "compendium.json",
+                COMPENDIUM_CACHE_VERSION
+            )
+            .is_some()
+        );
+
+        // Wrong version -> None.
+        mgr.save_cache("compendium.json", &empty_cache(1));
+        assert!(
+            mgr.load_compendium_cache::<CompendiumCache>(
+                "compendium.json",
+                COMPENDIUM_CACHE_VERSION
+            )
+            .is_none()
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
