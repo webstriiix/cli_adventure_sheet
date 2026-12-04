@@ -149,15 +149,48 @@ impl std::fmt::Display for DraftLoadError {
     }
 }
 
-/// Resolve the draft file path: `<data dir>/cli_adventure_sheet/builder_draft.json`.
+/// Resolve the draft file path: `<project data dir>/builder_draft.json`.
 ///
-/// Uses `directories::ProjectDirs` (already a dependency). Falls back to a
-/// temp dir when no home directory is resolvable, so the builder keeps working.
+/// The project data dir comes from `directories::ProjectDirs`, exactly like
+/// [`crate::utils::storage::StorageManager`] derives its config and cache
+/// dirs. That means `$XDG_DATA_HOME` is honoured on Linux (an absolute value
+/// only, per the XDG spec) and `~/.local/share` is the fallback, so the draft
+/// always lands next to the rest of the app's state instead of in the user's
+/// real home when a caller redirects XDG. Falls back to a temp dir when no
+/// home directory is resolvable, so the builder keeps working.
 pub fn draft_path() -> PathBuf {
-    let base = directories::ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")
+    project_data_dir()
+        .map(|d| d.join("builder_draft.json"))
+        .unwrap_or_else(|| std::env::temp_dir().join("cli_adventure_sheet/builder_draft.json"))
+}
+
+/// Pre-fix layout: the old code appended `cli_adventure_sheet` to the
+/// project data dir a second time, so drafts written before the fix live in
+/// `<data dir>/cli_adventure_sheet/builder_draft.json`. Read-only fallback:
+/// never written to, only consulted when [`draft_path`] has no file.
+fn legacy_draft_path() -> Option<PathBuf> {
+    project_data_dir().map(|d| d.join("cli_adventure_sheet").join("builder_draft.json"))
+}
+
+/// The data directory shared with the rest of the app's local state.
+fn project_data_dir() -> Option<PathBuf> {
+    directories::ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")
         .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(|| std::env::temp_dir().join("cli_adventure_sheet"));
-    base.join("cli_adventure_sheet").join("builder_draft.json")
+}
+
+/// Resolve the draft file to READ: the current path when it exists,
+/// otherwise the pre-fix legacy path when that exists (so a draft written
+/// before the path fix is still resumable). Writing always uses
+/// [`draft_path`]; the legacy file is never modified or deleted.
+pub fn draft_read_path() -> PathBuf {
+    let current = draft_path();
+    if current.exists() {
+        return current;
+    }
+    match legacy_draft_path() {
+        Some(legacy) if legacy.exists() && legacy != current => legacy,
+        _ => current,
+    }
 }
 
 /// Load the draft from `path`, or report why it could not be loaded.
@@ -380,5 +413,162 @@ mod tests {
         save_to(&nested, &sample()).expect("save into nested dir");
         assert!(nested.exists());
         let _ = fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod xdg_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// `set_var` is process-global; serialize the env-mutating tests.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn with_xdg_data_home<T>(value: &str, f: impl FnOnce() -> T) -> T {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", value);
+        }
+        let out = f();
+        unsafe {
+            std::env::remove_var("XDG_DATA_HOME");
+        }
+        out
+    }
+
+    #[test]
+    fn draft_path_honors_xdg_data_home() {
+        let tmp = std::env::temp_dir().join(format!("cad_xdg_{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp_str = tmp.to_string_lossy().to_string();
+        let p = with_xdg_data_home(&tmp_str, draft_path);
+        assert!(
+            p.starts_with(&tmp),
+            "expected under XDG_DATA_HOME, got {}",
+            p.display()
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// The draft must sit directly in the project data dir (same layout as the
+    /// app's config/cache dirs), not in a second, duplicated subdirectory.
+    #[test]
+    fn draft_path_has_no_duplicate_project_dir() {
+        let tmp = std::env::temp_dir().join(format!("cad_xdg2_{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp_str = tmp.to_string_lossy().to_string();
+        let p = with_xdg_data_home(&tmp_str, draft_path);
+        assert_eq!(
+            p.parent().and_then(|d| d.file_name()),
+            Some(std::ffi::OsStr::new("cli-adventure-sheet")),
+            "draft should live in <data>/cli-adventure-sheet, got {}",
+            p.display()
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A relative XDG_DATA_HOME is invalid per the XDG spec and must be
+    /// ignored (the `directories` crate does the same), never used verbatim.
+    #[test]
+    fn relative_xdg_data_home_is_ignored() {
+        let p = with_xdg_data_home("relative-data-dir", draft_path);
+        assert!(
+            !p.to_string_lossy().contains("relative-data-dir"),
+            "relative XDG_DATA_HOME must be ignored, got {}",
+            p.display()
+        );
+    }
+
+    /// Writing through the resolved path really creates the file in a
+    /// redirected XDG root (not in the user's home).
+    #[test]
+    fn draft_save_writes_into_redirected_xdg_root() {
+        let tmp = std::env::temp_dir().join(format!("cad_xdg3_{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp_str = tmp.to_string_lossy().to_string();
+        let path = with_xdg_data_home(&tmp_str, draft_path);
+        let mut draft = BuilderDraft::empty();
+        draft.name = "Redirected".to_string();
+        save_to(&path, &draft).expect("save into redirected XDG root");
+        assert!(path.exists(), "draft must exist at {}", path.display());
+        let back = load_from(&path).expect("load back");
+        assert_eq!(back.name, "Redirected");
+        assert!(
+            path.starts_with(&tmp),
+            "draft written outside XDG root: {}",
+            path.display()
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A draft written by the pre-fix code (double `cli_adventure_sheet`
+    /// segment) must still be found for reading when the new path is empty.
+    #[test]
+    fn legacy_draft_is_read_when_new_path_absent() {
+        let tmp = std::env::temp_dir().join(format!("cad_xdg4_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp_str = tmp.to_string_lossy().to_string();
+        let legacy = with_xdg_data_home(&tmp_str, || {
+            legacy_draft_path().expect("legacy path resolvable")
+        });
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        let mut draft = BuilderDraft::empty();
+        draft.name = "Old layout".to_string();
+        save_to(&legacy, &draft).expect("write legacy draft");
+
+        let read = with_xdg_data_home(&tmp_str, draft_read_path);
+        assert_eq!(read, legacy, "must fall back to the legacy path");
+        let back = load_from(&read).expect("legacy draft loads");
+        assert_eq!(back.name, "Old layout");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// The new path wins whenever it exists, even if a legacy file also does.
+    #[test]
+    fn new_path_wins_over_legacy() {
+        let tmp = std::env::temp_dir().join(format!("cad_xdg5_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp_str = tmp.to_string_lossy().to_string();
+        let (current, legacy) = with_xdg_data_home(&tmp_str, || {
+            (draft_path(), legacy_draft_path().expect("legacy path"))
+        });
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        save_to(&legacy, &BuilderDraft::empty()).expect("legacy");
+        let mut fresh = BuilderDraft::empty();
+        fresh.name = "New layout".to_string();
+        save_to(&current, &fresh).expect("current");
+
+        let read = with_xdg_data_home(&tmp_str, draft_read_path);
+        assert_eq!(read, current, "current path must win");
+        assert_eq!(load_from(&read).unwrap().name, "New layout");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Reading through the fallback must never create or modify the legacy
+    /// file (it is read-only compatibility, not a second write target).
+    #[test]
+    fn legacy_fallback_never_writes_legacy_file() {
+        let tmp = std::env::temp_dir().join(format!("cad_xdg6_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp_str = tmp.to_string_lossy().to_string();
+        let legacy = with_xdg_data_home(&tmp_str, || legacy_draft_path().expect("legacy path"));
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        save_to(&legacy, &BuilderDraft::empty()).expect("legacy");
+        let before = std::fs::metadata(&legacy).unwrap().modified().unwrap();
+
+        let _ = with_xdg_data_home(&tmp_str, draft_read_path);
+        // Saving must go to the new path only.
+        let mut draft = BuilderDraft::empty();
+        draft.name = "Resumed".to_string();
+        let target = with_xdg_data_home(&tmp_str, draft_path);
+        save_to(&target, &draft).expect("save");
+        assert!(target.exists());
+        let after = std::fs::metadata(&legacy).unwrap().modified().unwrap();
+        assert_eq!(before, after, "legacy file must not be rewritten");
+        assert_eq!(load_from(&legacy).unwrap().name, "");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
