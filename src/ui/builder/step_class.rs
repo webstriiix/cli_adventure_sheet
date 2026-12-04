@@ -58,6 +58,12 @@ pub fn refresh_progression_manifest(app: &mut App) {
 /// Skills the player is already proficient in, from every source the builder
 /// records: class slots, species, feats and the background's fixed grants.
 fn proficient_skill_names(app: &App) -> Vec<String> {
+    proficient_skill_names_pub(app)
+}
+
+/// Public wrapper for [`proficient_skill_names`] so the expertise modal in
+/// `ui::builder::mod` can share the exact same canonical source.
+pub fn proficient_skill_names_pub(app: &App) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for s in &app.builder.skill_choices {
         if !s.is_empty() {
@@ -78,22 +84,49 @@ fn proficient_skill_names(app: &App) -> Vec<String> {
             &bg.skill_proficiencies,
         ));
     }
-    out
+    // Canonicalise to the 18 standard skills; drop anything else.
+    out.into_iter()
+        .filter_map(|s| crate::app::submission::canonical_skill(&s).map(|c| c.to_string()))
+        .collect()
 }
 
 /// Eligible expertise picks: allowed list ∩ already proficient.
+///
+/// The class is resolved the same way the progression tree resolves it: the
+/// row currently highlighted in the filtered class list (falling back to
+/// `builder.class_id`). Resolving from `class_id` alone made the expertise
+/// slot report "No expertise available" whenever the tree showed the slot
+/// (highlight + loaded detail) but the class row had not been confirmed
+/// with Enter/Tab yet — the intermittent A2 bug.
 fn expertise_eligible(app: &App) -> Vec<String> {
-    let Some(class) = app
-        .builder
-        .class_id
-        .and_then(|id| app.classes.iter().find(|c| c.id == id))
-    else {
+    let class = highlighted_or_selected_class(app);
+    let Some(class) = class else {
         return Vec::new();
     };
     let Some(grant) = crate::models::expertise::grant_for(&class.name, app.builder.level) else {
         return Vec::new();
     };
     crate::models::expertise::eligible_skills(grant, &proficient_skill_names(app))
+}
+
+/// The class the progression tree is currently rendering: the highlighted
+/// row of the filtered class list, falling back to `builder.class_id`.
+pub fn highlighted_or_selected_class(app: &App) -> Option<crate::models::Class> {
+    let q = app.builder.class_search.value().to_lowercase();
+    let filtered: Vec<&crate::models::Class> = app
+        .classes
+        .iter()
+        .filter(|c| q.is_empty() || c.name.to_lowercase().contains(&q))
+        .collect();
+    app.builder
+        .list_state
+        .selected()
+        .and_then(|i| filtered.get(i).map(|c| (*c).clone()))
+        .or_else(|| {
+            app.builder
+                .class_id
+                .and_then(|id| app.classes.iter().find(|c| c.id == id).cloned())
+        })
 }
 
 fn subclass_unlock_level(app: &App) -> i32 {
@@ -1981,5 +2014,244 @@ mod expertise_tests {
             .expect("expertise slot under Scholar");
         assert_eq!(slot.0, 2);
         assert_eq!(slot.1, DecisionStatus::Pending, "no choice yet");
+    }
+
+    /// Two class skills (Arcana + History), Wizard [XPHB], level 3, both
+    /// proficient: the slot must offer both as eligible (not empty).
+    #[test]
+    fn scholar_offers_both_class_skills_at_level_3() {
+        let mut app = wizard_app();
+        app.builder.level = 3;
+        app.builder.skill_choices = vec!["Arcana".into(), "History".into()];
+        let eligible = expertise_eligible(&app);
+        assert!(
+            eligible.contains(&"arcana".to_string()),
+            "arcana eligible: {eligible:?}"
+        );
+        assert!(
+            eligible.contains(&"history".to_string()),
+            "history eligible: {eligible:?}"
+        );
+    }
+
+    /// Case-insensitive skill names in the class slots must still be offered.
+    #[test]
+    fn scholar_offers_skills_with_mixed_case_input() {
+        let mut app = wizard_app();
+        app.builder.level = 3;
+        // Mixed case AND a raw snake_case background key shape.
+        app.builder.skill_choices = vec!["ARCANA".into(), "History".into()];
+        let bg = crate::models::compendium::Background {
+            id: 98,
+            name: "BG Mixed".into(),
+            source_id: 1,
+            source_slug: "XPHB".into(),
+            skill_proficiencies: Some(vec![serde_json::json!({"religion": true})]),
+            tool_proficiencies: None,
+            language_count: None,
+            language_proficiencies: None,
+            starting_equipment: None,
+            entries: None,
+            grants_bonus_feat: false,
+            granted_feat_id: None,
+            ability_bonuses: None,
+            image_url: None,
+            fluff_text: None,
+        };
+        app.builder.bg_id = Some(98);
+        app.backgrounds = vec![bg];
+        let eligible = expertise_eligible(&app);
+        assert!(eligible.contains(&"arcana".to_string()));
+        assert!(eligible.contains(&"history".to_string()));
+        assert!(
+            eligible.contains(&"religion".to_string()),
+            "bg snake_case key must canonicalise: {eligible:?}"
+        );
+    }
+
+    /// Skill chosen before leveling up must remain eligible after level drop/rise.
+    #[test]
+    fn scholar_eligible_after_level_toggle() {
+        let mut app = wizard_app();
+        app.builder.level = 1;
+        app.builder.skill_choices = vec!["Arcana".into(), "History".into()];
+        // Level up to 3 then back to 2: slot must still offer both.
+        app.builder.level = 3;
+        app.builder.level = 2;
+        let eligible = expertise_eligible(&app);
+        assert!(eligible.contains(&"arcana".to_string()));
+        assert!(eligible.contains(&"history".to_string()));
+    }
+
+    /// Wizard [PHB] (same class name, different source) must behave identically.
+    #[test]
+    fn scholar_works_for_phb_wizard_too() {
+        let mut app = wizard_app();
+        // Flip the source slug to PHB; the class name is unchanged.
+        app.classes[0].source_slug = "PHB".into();
+        app.class_detail.as_mut().unwrap().class.source_slug = "PHB".into();
+        app.builder.level = 3;
+        app.builder.skill_choices = vec!["Arcana".into(), "History".into()];
+        let eligible = expertise_eligible(&app);
+        assert!(eligible.contains(&"arcana".to_string()));
+        assert!(eligible.contains(&"history".to_string()));
+    }
+
+    /// Background fixed skills (e.g. {"arcana": true}) count as proficient.
+    #[test]
+    fn scholar_offers_background_fixed_skill() {
+        let mut app = wizard_app();
+        app.builder.level = 3;
+        app.builder.skill_choices = vec!["History".into()];
+        // Background with a fixed arcana grant.
+        let bg = crate::models::compendium::Background {
+            id: 99,
+            name: "Test BG".into(),
+            source_id: 1,
+            source_slug: "XPHB".into(),
+            skill_proficiencies: Some(vec![serde_json::json!({"arcana": true})]),
+            tool_proficiencies: None,
+            language_count: None,
+            language_proficiencies: None,
+            starting_equipment: None,
+            entries: None,
+            grants_bonus_feat: false,
+            granted_feat_id: None,
+            ability_bonuses: None,
+            image_url: None,
+            fluff_text: None,
+        };
+        app.builder.bg_id = Some(99);
+        app.backgrounds = vec![bg];
+        let eligible = expertise_eligible(&app);
+        assert!(
+            eligible.contains(&"arcana".to_string()),
+            "background arcana eligible: {eligible:?}"
+        );
+        assert!(eligible.contains(&"history".to_string()));
+    }
+
+    /// Empty proficient set -> empty eligible set (no slot, no modal).
+    #[test]
+    fn scholar_empty_when_nothing_proficient() {
+        let mut app = wizard_app();
+        app.builder.level = 3;
+        app.builder.skill_choices = vec![];
+        let eligible = expertise_eligible(&app);
+        assert!(eligible.is_empty());
+    }
+
+    // ── Root cause A2: the selected class and the loaded class detail ──────
+    // The tree resolves its class from the *highlighted list row*, but
+    // `expertise_eligible` resolves the grant from `builder.class_id`.
+    // When those two disagree (the user highlighted the PHB row while
+    // class_id is the XPHB id, or vice versa), the eligibility check answers
+    // for a different class than the tree renders -> "No expertise available"
+    // even though the player picked Arcana/History.
+
+    /// Two wizard rows (PHB + XPHB) as the backend serves them, with the
+    /// XPHB detail loaded but the list highlight still on the PHB row.
+    fn two_wizards_app() -> App {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _guard = rt.enter();
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        let phb: crate::models::Class = serde_json::from_value(serde_json::json!({
+            "id": 27, "name": "Wizard", "source_slug": "PHB", "hit_die": 6,
+            "skill_choices": [], "starting_equipment": {}
+        }))
+        .unwrap();
+        let xphb: crate::models::Class = serde_json::from_value(serde_json::json!({
+            "id": 28, "name": "Wizard", "source_slug": "XPHB", "hit_die": 6,
+            "skill_choices": [], "starting_equipment": {}
+        }))
+        .unwrap();
+        app.builder.class_id = Some(28); // XPHB is the *chosen* class
+        app.builder.level = 3;
+        app.classes = vec![phb.clone(), xphb.clone()];
+        // Detail currently loaded is the PHB one (stale highlight).
+        app.class_detail = Some(ClassDetailResponse {
+            class: phb,
+            features: vec![],
+            subclasses: Vec::new(),
+        });
+        app.builder.class_search.set_value("wizard");
+        app.builder.list_state.select(Some(0)); // highlight = PHB row
+        app.builder.skill_choices = vec!["Arcana".into(), "History".into()];
+        app
+    }
+
+    /// The eligible set must be computed for the class the TREE renders
+    /// (the highlighted row), not for a possibly different `class_id`.
+    #[test]
+    fn expertise_eligible_follows_the_highlighted_class() {
+        let app = two_wizards_app();
+        // The highlighted row (PHB) is a Wizard -> the Scholar grant applies
+        // and the picked skills must be offered.
+        let eligible = expertise_eligible(&app);
+        assert!(
+            eligible.contains(&"arcana".to_string()) && eligible.contains(&"history".to_string()),
+            "eligible must follow the highlighted class: {eligible:?}"
+        );
+    }
+
+    /// Same state, but the highlight is the XPHB row -> still eligible.
+    #[test]
+    fn expertise_eligible_survives_highlight_change() {
+        let mut app = two_wizards_app();
+        app.builder.list_state.select(Some(1)); // highlight = XPHB row
+        let eligible = expertise_eligible(&app);
+        assert!(
+            eligible.contains(&"arcana".to_string()) && eligible.contains(&"history".to_string()),
+            "eligible must survive a highlight change: {eligible:?}"
+        );
+    }
+
+    /// The message must not appear while the player really is proficient.
+    /// The Enter handler on the expertise slot uses `expertise_eligible`;
+    /// with a mismatched class it used to be empty -> wrong message.
+    #[test]
+    fn expertise_slot_never_reports_unavailable_when_skills_are_picked() {
+        let app = two_wizards_app();
+        assert!(
+            !expertise_eligible(&app).is_empty(),
+            "must not report 'No expertise available' when Arcana/History are picked"
+        );
+    }
+
+    /// ROOT CAUSE (A2): the tree renders the Scholar/Expertise slot from the
+    /// *highlighted list row* + the loaded class detail, but `expertise_eligible`
+    /// resolved the class from `builder.class_id` — which is only set when the
+    /// player explicitly confirms the class row with Enter/Tab. Merely moving
+    /// the cursor (which loads the detail and shows the slot) leaves
+    /// `class_id == None`, so the slot answered "No expertise available"
+    /// even though Arcana/History were picked.
+    #[test]
+    fn expertise_eligible_works_before_the_class_row_is_confirmed() {
+        let mut app = wizard_app();
+        // The player only MOVED the cursor: detail is loaded and the tree
+        // shows Scholar + Expertise, but the class was never confirmed.
+        app.builder.class_id = None;
+        app.builder.level = 3;
+        app.builder.skill_choices = vec!["Arcana".into(), "History".into()];
+        let class = app.classes[0].clone();
+        app.builder.class_search.set_value("wizard");
+        app.builder.list_state.select(Some(0));
+
+        // Precondition: the tree really shows the expertise slot.
+        let rows = build_progression_rows(&app, &class);
+        assert!(
+            rows.iter().any(|r| matches!(
+                r,
+                ProgressionRow::DecisionSlot { choice_type, .. } if choice_type == "expertise"
+            )),
+            "precondition: the tree shows an expertise slot"
+        );
+
+        // And the slot must offer the picked skills.
+        let eligible = expertise_eligible(&app);
+        assert!(
+            eligible.contains(&"arcana".to_string()) && eligible.contains(&"history".to_string()),
+            "expertise must be available before the class row is confirmed: {eligible:?}"
+        );
     }
 }
