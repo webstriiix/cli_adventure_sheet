@@ -1573,36 +1573,19 @@ fn render_submission_failure(app: &App, frame: &mut Frame, area: Rect) {
 /// Duplicated here rather than exported so the modal stays self-contained;
 /// both call sites use `models::expertise::eligible_skills` as the rule.
 fn expertise_options(app: &App) -> Vec<String> {
-    let Some(class) = app
-        .builder
-        .class_id
-        .and_then(|id| app.classes.iter().find(|c| c.id == id))
-    else {
+    // Same class resolution as the tree and the slot status (highlighted row
+    // first, `class_id` fallback) and the same canonical proficient set —
+    // one source of truth for all three (A2 fix).
+    let Some(class) = crate::ui::builder::step_class::highlighted_or_selected_class(app) else {
         return Vec::new();
     };
     let Some(grant) = crate::models::expertise::grant_for(&class.name, app.builder.level) else {
         return Vec::new();
     };
-    let mut proficient: Vec<String> = Vec::new();
-    for s in &app.builder.skill_choices {
-        if !s.is_empty() {
-            proficient.push(s.clone());
-        }
-    }
-    if let Some(ref s) = app.builder.race_skill_choice {
-        proficient.push(s.clone());
-    }
-    proficient.extend(app.builder.feat_skill_choices.iter().cloned());
-    if let Some(bg) = app
-        .builder
-        .bg_id
-        .and_then(|id| app.backgrounds.iter().find(|b| b.id == id))
-    {
-        proficient.extend(step_background::format_mechanic_list(
-            &bg.skill_proficiencies,
-        ));
-    }
-    crate::models::expertise::eligible_skills(grant, &proficient)
+    crate::models::expertise::eligible_skills(
+        grant,
+        &crate::ui::builder::step_class::proficient_skill_names_pub(app),
+    )
 }
 
 fn render_expertise_modal(app: &mut App, frame: &mut Frame, area: Rect) {

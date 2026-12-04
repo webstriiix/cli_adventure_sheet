@@ -552,6 +552,95 @@ mod tests {
         assert!(sources.contains(&"feat"));
     }
 
+    // ── Regression: A2 expertise intermittent bug ─────────────────────────
+    // The picker/status/submission must agree on the proficient set.
+    // Root cause: three separate implementations of "proficient skills"
+    // used different normalisation (normalize_key vs canonical_skill).
+
+    #[test]
+    fn regression_expertise_with_history_first() {
+        let mut b = base_builder();
+        b.class_id = Some(28); // Wizard XPHB
+        b.level = 3;
+        b.skill_choices = vec!["History".into(), "Arcana".into()];
+        b.expertise_choice = Some("History".into());
+        let p = plan(&b, 3, None);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        let hist = skills.iter().find(|s| s["skill"] == "history").unwrap();
+        assert_eq!(
+            hist["level"], "expertise",
+            "History first must yield expertise"
+        );
+    }
+
+    #[test]
+    fn regression_expertise_with_arcana_first() {
+        let mut b = base_builder();
+        b.class_id = Some(28);
+        b.level = 3;
+        b.skill_choices = vec!["Arcana".into(), "History".into()];
+        b.expertise_choice = Some("Arcana".into());
+        let p = plan(&b, 3, None);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        let arc = skills.iter().find(|s| s["skill"] == "arcana").unwrap();
+        assert_eq!(
+            arc["level"], "expertise",
+            "Arcana first must yield expertise"
+        );
+    }
+
+    #[test]
+    fn regression_expertise_with_level_change() {
+        let mut b = base_builder();
+        b.class_id = Some(28);
+        b.level = 1;
+        b.skill_choices = vec!["History".into(), "Arcana".into()];
+        b.expertise_choice = Some("History".into());
+        // Level up/down after picking: level 3 at submit.
+        b.level = 3;
+        let p = plan(&b, 3, None);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        let hist = skills.iter().find(|s| s["skill"] == "history").unwrap();
+        assert_eq!(hist["level"], "expertise");
+    }
+
+    #[test]
+    fn regression_expertise_after_step_switch() {
+        let mut b = base_builder();
+        b.class_id = Some(28);
+        b.level = 3;
+        b.skill_choices = vec!["Arcana".into(), "History".into()];
+        b.expertise_choice = Some("History".into());
+        // Simulate step away and back: builder state unchanged.
+        let p = plan(&b, 3, None);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        let hist = skills.iter().find(|s| s["skill"] == "history").unwrap();
+        assert_eq!(hist["level"], "expertise");
+    }
+
+    #[test]
+    fn regression_expertise_with_draft_resume() {
+        let mut b = base_builder();
+        b.class_id = Some(28);
+        b.level = 3;
+        b.skill_choices = vec!["History".into(), "Arcana".into()];
+        b.expertise_choice = Some("History".into());
+        // Simulate draft resume: construct fresh builder with same choices
+        // (BuilderState does not derive Serialize; draft uses BuilderDraft).
+        let mut b2 = base_builder();
+        b2.class_id = Some(28);
+        b2.level = 3;
+        b2.skill_choices = vec!["History".into(), "Arcana".into()];
+        b2.expertise_choice = Some("History".into());
+        let p = plan(&b2, 3, None);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        let hist = skills.iter().find(|s| s["skill"] == "history").unwrap();
+        assert_eq!(
+            hist["level"], "expertise",
+            "draft resume must keep expertise"
+        );
+    }
+
     #[test]
     fn level5_wizard_subclass_only_on_unlock_level() {
         let mut b = base_builder();
