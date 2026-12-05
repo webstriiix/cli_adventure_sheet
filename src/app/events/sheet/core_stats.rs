@@ -93,11 +93,7 @@ pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
                 _ => 1,
             };
 
-            let level = app
-                .active_character
-                .as_ref()
-                .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
-                .unwrap_or(1);
+            let level = app.active_total_level.unwrap_or(1);
 
             if (app.hit_dice_used[idx] as i32) < level {
                 app.hit_dice_used[idx] += 1;

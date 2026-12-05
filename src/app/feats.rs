@@ -99,10 +99,11 @@ impl App {
             .entry(ability_keys[self.asi_ability_b].to_string())
             .or_insert(0) += 1;
 
+        // The level the ASI was gained at: the character's real level (sum
+        // of the class levels), not the XP-implied one.
         let lvl = self.builder.progression_slot_level.unwrap_or_else(|| {
-            self.active_character
-                .as_ref()
-                .map(|c| c.level())
+            self.active_total_level
+                .or_else(|| self.active_character.as_ref().map(|c| c.level_from_xp()))
                 .unwrap_or(self.builder.level)
         });
         let req = AsiChoiceRequest {
@@ -127,10 +128,11 @@ impl App {
                 );
                 self.active_character = Some(updated_char);
 
+                // The level the ASI was gained at: the character's real level (sum
+                // of the class levels), not the XP-implied one.
                 let lvl = self.builder.progression_slot_level.unwrap_or_else(|| {
-                    self.active_character
-                        .as_ref()
-                        .map(|c| c.level())
+                    self.active_total_level
+                        .or_else(|| self.active_character.as_ref().map(|c| c.level_from_xp()))
                         .unwrap_or(self.builder.level)
                 });
                 self.builder.asi_choices.insert(lvl, label.clone());
@@ -175,10 +177,11 @@ impl App {
         }
         let feat_id = filtered[self.picker_selected].id;
 
+        // The level the ASI was gained at: the character's real level (sum
+        // of the class levels), not the XP-implied one.
         let lvl = self.builder.progression_slot_level.unwrap_or_else(|| {
-            self.active_character
-                .as_ref()
-                .map(|c| c.level())
+            self.active_total_level
+                .or_else(|| self.active_character.as_ref().map(|c| c.level_from_xp()))
                 .unwrap_or(self.builder.level)
         });
         let req = AsiChoiceRequest {
@@ -250,14 +253,16 @@ impl App {
                 let Some(ref ch) = character else {
                     return true;
                 };
-                Self::feat_prereqs_met(f, ch)
+                Self::feat_prereqs_met(f, ch, self.active_total_level.unwrap_or(1))
             })
             .take(100)
             .collect()
     }
 
-    /// Check if character meets feat prerequisites.
-    pub fn feat_prereqs_met(feat: &Feat, ch: &Character) -> bool {
+    /// Check if character meets feat prerequisites. `total_level` is the
+    /// character's real level (sum of the class levels); the XP-implied level
+    /// must not be used here.
+    pub fn feat_prereqs_met(feat: &Feat, ch: &Character, total_level: i32) -> bool {
         let prereqs = match &feat.prerequisite {
             Some(p) => p,
             None => return true, // no prereqs — always available
@@ -285,8 +290,9 @@ impl App {
 
             // Level prerequisite: {"level": 4}
             if let Some(req_level) = prereq.get("level").and_then(|v| v.as_i64()) {
-                let char_level = crate::models::rules::level_from_xp(ch.experience_pts);
-                if char_level < req_level as i32 {
+                // The character's real level (sum of the class levels), not
+                // the XP-implied one.
+                if total_level < req_level as i32 {
                     return false;
                 }
             }

@@ -4,7 +4,7 @@ mod core_stats;
 pub mod features;
 mod inventory;
 mod notes;
-mod proficiency;
+pub mod proficiency;
 mod skills;
 mod spells;
 
@@ -77,7 +77,11 @@ fn render_top_bar(app: &App, frame: &mut Frame, area: Rect) {
         None => return,
     };
 
-    let level = crate::models::rules::level_from_xp(character.experience_pts);
+    // The total level comes from the sheet response (sum of the class
+    // levels); XP only says when the character was last levelled by XP.
+    let level = app
+        .active_total_level
+        .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
     let hp_color = if character.current_hp <= character.max_hp / 4 {
         Color::Red
     } else if character.current_hp <= character.max_hp / 2 {

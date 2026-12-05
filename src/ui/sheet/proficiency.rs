@@ -14,8 +14,14 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         None => return,
     };
 
-    let level = crate::models::rules::level_from_xp(character.experience_pts);
-    let prof_bonus = crate::models::rules::proficiency_bonus(level);
+    // Total level from the sheet response; the proficiency bonus comes with
+    // it, and falls back to the level when the sheet did not carry one.
+    let level = app
+        .active_total_level
+        .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
+    let prof_bonus = app
+        .active_proficiency_bonus
+        .unwrap_or_else(|| crate::models::rules::proficiency_bonus(level));
 
     // Find the class data for this character
     let class = app.classes.iter().find(|c| c.name == app.char_class_name);

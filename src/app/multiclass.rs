@@ -169,11 +169,7 @@ impl App {
 
     /// Build a display string of all classes (primary + multiclasses), e.g. "Wizard 5 / Fighter 2"
     pub fn all_classes_display(&self) -> String {
-        let primary_level = self
-            .active_character
-            .as_ref()
-            .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
-            .unwrap_or(1);
+        let primary_level = self.active_total_level.unwrap_or(1);
 
         if self.char_classes.is_empty() {
             return format!("{} {}", self.char_class_name, primary_level);

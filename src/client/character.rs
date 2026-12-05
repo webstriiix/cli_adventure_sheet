@@ -9,6 +9,7 @@ use crate::models::character::{
     PatchProficiencyRequest, ProgressionManifest, UpdateCharacterRequest, UpdateInventoryRequest,
     UpdateSpellRequest,
 };
+use crate::models::character_sheet::CharacterSheetResponse;
 
 use crate::models::{CharacterRaceLineageResponse, Feat};
 
@@ -36,6 +37,17 @@ impl ApiClient {
 
     pub async fn get_character(&self, id: Uuid) -> Result<Character, ApiError> {
         let resp = self.auth_get(&format!("/characters/{id}")).send().await?;
+        self.handle_response(resp).await
+    }
+
+    /// GET /characters/{id}/sheet — the backend's own view of the character.
+    /// Carries `total_level` and `proficiency_bonus`, both authoritative and
+    /// independent of XP.
+    pub async fn get_character_sheet(&self, id: Uuid) -> Result<CharacterSheetResponse, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{id}/sheet"))
+            .send()
+            .await?;
         self.handle_response(resp).await
     }
 

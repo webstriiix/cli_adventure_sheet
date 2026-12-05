@@ -42,6 +42,26 @@ pub struct FullCharacterCache {
     /// Active race lineage (species subrace) chosen for this character.
     #[serde(default)]
     pub char_race_lineage: Option<CharacterRaceLineageResponse>,
+    /// The character's total level (sum of the class levels), from the sheet
+    /// response. `None` = unknown (older cache, or the sheet was unreachable).
+    #[serde(default)]
+    pub total_level: Option<i32>,
+    /// The character's proficiency bonus, from the sheet response. `None` =
+    /// unknown, then it is derived from `total_level`.
+    #[serde(default)]
+    pub proficiency_bonus: Option<i32>,
+}
+
+/// The cached character list: the characters plus the total level per
+/// character id (sum of the class levels from `GET /characters/{id}/classes`).
+/// A character missing from `levels` has an unknown level — the list shows
+/// "Lvl ?" rather than a wrong level.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct CharacterListCache {
+    pub characters: Vec<Character>,
+    /// Total level per character id, when known.
+    #[serde(default)]
+    pub levels: std::collections::HashMap<uuid::Uuid, i32>,
 }
 
 /// Bump when the cached struct shapes change (e.g. new source_slug fields).

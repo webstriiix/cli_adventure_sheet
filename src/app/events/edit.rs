@@ -654,11 +654,9 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                             let subclass_id = swf.subclass.id;
                             let subclass_name = swf.subclass.name.clone();
                             if cid == app.active_class_id {
-                                // Use actual character level from XP, not stale char_classes level
-                                let char_level = app
-                                    .active_character
-                                    .as_ref()
-                                    .map(|c| crate::models::rules::level_from_xp(c.experience_pts));
+                                // Use the character's real total level, not the stale
+                                // char_classes level and not the XP-implied one.
+                                let char_level = app.active_total_level;
                                 app.patch_primary_class(char_level, Some(subclass_id));
                                 app.char_subclass_name = subclass_name.clone();
                                 // Refresh subclass features so they appear immediately

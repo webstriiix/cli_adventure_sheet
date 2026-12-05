@@ -45,12 +45,13 @@ pub struct Character {
 }
 
 impl Character {
-    pub fn level(&self) -> i32 {
+    /// Level implied by the character's XP. This is NOT the character's real
+    /// level: levelling up through the API raises a class level without
+    /// touching XP, so a level-3 wizard with 0 XP is level 1 by XP. Only the
+    /// XP-threshold screens may use this — everything else needs the total
+    /// level from the sheet or the class levels.
+    pub fn level_from_xp(&self) -> i32 {
         rules::level_from_xp(self.experience_pts)
-    }
-
-    pub fn proficiency_bonus(&self) -> i32 {
-        rules::proficiency_bonus(self.level())
     }
 
     pub fn get_ability_score(&self, ability: &str) -> i32 {
@@ -106,11 +107,12 @@ impl Character {
         manual_profs: &[CharacterProficiency],
         chosen_skills: &[String],
         expertise_skills: &[String],
+        total_level: i32,
     ) -> (bool, bool, i32) {
         let base_mod = self.ability_modifier(ability);
         let is_prof = self.has_skill_proficiency(skill, manual_profs, chosen_skills);
         let is_exp = self.has_skill_expertise(skill, manual_profs, expertise_skills);
-        let pb = self.proficiency_bonus();
+        let pb = rules::proficiency_bonus(total_level);
         let bonus = if is_exp {
             pb * 2
         } else if is_prof {
@@ -126,6 +128,7 @@ impl Character {
         ability: &str,
         manual_profs: &[CharacterProficiency],
         class_saves: &[String],
+        total_level: i32,
     ) -> (bool, bool, i32) {
         let base_mod = self.ability_modifier(ability);
         let manual = manual_profs
@@ -140,7 +143,7 @@ impl Character {
             ),
         };
 
-        let pb = self.proficiency_bonus();
+        let pb = rules::proficiency_bonus(total_level);
         let bonus = if is_exp {
             pb * 2
         } else if is_prof {
@@ -649,18 +652,19 @@ mod tests {
         }];
 
         let (is_prof, is_exp, bonus) =
-            ch.get_skill_modifier("Stealth", "dexterity", &manual_prof, &[], &[]);
+            ch.get_skill_modifier("Stealth", "dexterity", &manual_prof, &[], &[], 1);
         assert!(is_prof);
         assert!(!is_exp);
         assert_eq!(bonus, 4);
 
         let (is_prof, is_exp, bonus) =
-            ch.get_skill_modifier("Stealth", "dexterity", &manual_exp, &[], &[]);
+            ch.get_skill_modifier("Stealth", "dexterity", &manual_exp, &[], &[], 1);
         assert!(is_prof);
         assert!(is_exp);
         assert_eq!(bonus, 6);
 
-        let (is_prof, is_exp, bonus) = ch.get_skill_modifier("Stealth", "dexterity", &[], &[], &[]);
+        let (is_prof, is_exp, bonus) =
+            ch.get_skill_modifier("Stealth", "dexterity", &[], &[], &[], 1);
         assert!(!is_prof);
         assert!(!is_exp);
         assert_eq!(bonus, 2);

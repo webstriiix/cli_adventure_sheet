@@ -137,7 +137,16 @@ impl App {
                 // Fetch character classes from API (includes authoritative subclass data)
                 let char_classes_result = rt.block_on(self.client.get_character_classes(c.id));
 
-                let level = crate::models::rules::level_from_xp(c.experience_pts);
+                // The sheet response carries the authoritative total level and
+                // proficiency bonus; XP says nothing about the real level.
+                let sheet_result = rt.block_on(self.client.get_character_sheet(c.id));
+                let (total_level, proficiency_bonus) = match &sheet_result {
+                    Ok(sheet) => (Some(sheet.total_level()), Some(sheet.proficiency_bonus)),
+                    Err(_) => (None, None),
+                };
+
+                let level = total_level
+                    .unwrap_or_else(|| crate::models::rules::level_from_xp(c.experience_pts));
 
                 // Parallel fetch all related data
                 let (
@@ -227,6 +236,8 @@ impl App {
                         }]
                     },
                     char_race_lineage: lineage.ok().flatten(),
+                    total_level,
+                    proficiency_bonus,
                 };
 
                 // Save to local cache for offline use
@@ -256,6 +267,8 @@ impl App {
         let first_class_id = c.class_id.unwrap_or(1);
 
         self.active_character = Some(c.clone());
+        self.active_total_level = cache.total_level;
+        self.active_proficiency_bonus = cache.proficiency_bonus;
         self.active_class_id = first_class_id;
         self.char_feats = cache.feats;
         self.char_spells = cache.spells;
@@ -266,7 +279,9 @@ impl App {
         self.class_detail = cache.class_detail;
 
         // Character level needed early for class initialization
-        let char_level = crate::models::rules::level_from_xp(c.experience_pts);
+        let char_level = cache
+            .total_level
+            .unwrap_or_else(|| crate::models::rules::level_from_xp(c.experience_pts));
 
         // UI State — restore char_classes from cache if available
         self.char_classes = if !cache.char_classes.is_empty() {
@@ -615,11 +630,7 @@ impl App {
             String::new()
         };
 
-        let char_level = self
-            .active_character
-            .as_ref()
-            .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
-            .unwrap_or(1);
+        let char_level = self.active_total_level.unwrap_or(1);
 
         self.char_subclass_features = self
             .class_detail

@@ -20,7 +20,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         None => return,
     };
 
-    let level = crate::models::rules::level_from_xp(character.experience_pts);
+    let level = app
+        .active_total_level
+        .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
     let caster_prog = app.char_caster_progression.clone();
     let is_caster = (0..9).any(|i| app.spell_slots_max_for_slot(i) > 0);
 
@@ -94,7 +96,9 @@ fn render_stats(app: &App, frame: &mut Frame, area: Rect) {
     let Some(character) = app.active_character.as_ref() else {
         return;
     };
-    let level = crate::models::rules::level_from_xp(character.experience_pts);
+    let level = app
+        .active_total_level
+        .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
     let always_prepared = app.always_prepared_spell_ids();
     let prepared_current = app
         .char_spells
