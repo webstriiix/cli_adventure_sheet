@@ -41,7 +41,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             .characters
             .iter()
             .map(|ch| {
-                let level = crate::models::rules::level_from_xp(ch.experience_pts);
+                // The level comes from the class levels, not from XP: the API
+                // levels a character up without touching XP. Unknown → "Lvl ?".
+                let level = app.character_levels.get(&ch.id).copied();
                 let hp_color = if ch.current_hp <= ch.max_hp / 4 {
                     Color::Red
                 } else if ch.current_hp <= ch.max_hp / 2 {
@@ -75,7 +77,10 @@ pub fn render(app: &mut App, frame: &mut Frame) {
                     ));
                 }
                 spans.push(Span::styled(
-                    format!("  Lvl {level}"),
+                    match level {
+                        Some(level) => format!("  Lvl {level}"),
+                        None => "  Lvl ?".to_string(),
+                    },
                     Style::default().fg(Color::DarkGray),
                 ));
                 spans.push(Span::styled(

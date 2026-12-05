@@ -326,11 +326,7 @@ fn render_species_traits(app: &mut App, frame: &mut Frame, area: Rect) {
     let mut total_lines: Vec<Line> = Vec::new();
 
     // ── Active Lineage card ──────────────────────────────────────────────────
-    let char_level = app
-        .active_character
-        .as_ref()
-        .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
-        .unwrap_or(1);
+    let char_level = app.active_total_level.unwrap_or(1);
 
     if let Some(lin) = app.char_race_lineage.clone() {
         let title = if lin.lineage_type.is_empty() {

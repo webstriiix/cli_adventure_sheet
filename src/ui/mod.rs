@@ -3,3 +3,6 @@ pub mod char_list;
 pub mod edit_character;
 pub mod login;
 pub mod sheet;
+
+#[cfg(test)]
+mod char_level_tests;

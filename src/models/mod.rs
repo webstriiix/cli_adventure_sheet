@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod auth;
 pub mod character;
+pub mod character_sheet;
 pub mod compendium;
 pub mod error;
 pub mod expertise;
@@ -13,6 +14,7 @@ pub use character::{
     DecisionPoint, DecisionPointChoice, DecisionStatus, PatchProficiencyRequest,
     ProgressionManifest, UpdateCharacterRequest,
 };
+pub use character_sheet::total_level_from_class_responses;
 pub use compendium::{
     Background, CharacterRaceLineageResponse, Class, ClassDetailResponse, ClassResourceResponse,
     Feat, Item, Race, RaceLineage, Spell, Subrace,

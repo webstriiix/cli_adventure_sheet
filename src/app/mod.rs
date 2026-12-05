@@ -1,6 +1,7 @@
 use crossterm::event::{Event, KeyCode, KeyModifiers};
 use ratatui::Frame;
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use crate::client::ApiClient;
 use crate::models::{
@@ -12,7 +13,7 @@ use crate::models::{
     },
 };
 use crate::ui;
-use crate::utils::storage::StorageManager;
+use crate::utils::storage::{CharacterListCache, StorageManager};
 
 pub mod ui_state;
 pub use ui_state::UiState;
@@ -77,9 +78,18 @@ pub struct App {
 
     // ── Character list ────────────────────────────────────────────────────────
     pub characters: Vec<Character>,
+    /// Total level per character id, from `GET /characters/{id}/classes`.
+    /// Missing id = level unknown (the list shows "Lvl ?").
+    pub character_levels: HashMap<Uuid, i32>,
 
     // ── Active character domain data ──────────────────────────────────────────
     pub active_character: Option<Character>,
+    /// The active character's total level (sum of class levels), from the
+    /// sheet response. `None` = unknown.
+    pub active_total_level: Option<i32>,
+    /// The active character's proficiency bonus, from the sheet response.
+    /// `None` = unknown, then it is derived from `active_total_level`.
+    pub active_proficiency_bonus: Option<i32>,
     pub char_feats: Vec<CharacterFeat>,
     pub char_weapon_masteries: Vec<String>,
     pub char_spells: Vec<CharacterSpell>,
@@ -180,8 +190,11 @@ impl App {
             subraces: Vec::new(),
 
             characters: Vec::new(),
+            character_levels: HashMap::new(),
 
             active_character: None,
+            active_total_level: None,
+            active_proficiency_bonus: None,
             char_feats: Vec::new(),
             char_weapon_masteries: Vec::new(),
             char_spells: Vec::new(),
@@ -351,7 +364,16 @@ impl App {
         match rt.block_on(self.client.get_characters()) {
             Ok(chars) => {
                 self.characters = chars.clone();
-                self.storage.save_cache("characters.json", &chars);
+                // The character list carries no level, so read it from the
+                // class levels of each character (concurrently, bounded).
+                self.character_levels = self.fetch_character_levels(&chars);
+                self.storage.save_cache(
+                    "characters.json",
+                    &CharacterListCache {
+                        characters: chars,
+                        levels: self.character_levels.clone(),
+                    },
+                );
                 self.is_offline = false;
                 if self.selected_char >= self.characters.len() {
                     self.selected_char = self.characters.len().saturating_sub(1);
@@ -360,19 +382,81 @@ impl App {
                 self.char_list_state.select(Some(idx));
             }
             Err(_) => {
-                // Fallback to cache
-                if let Some(chars) = self.storage.load_cache::<Vec<Character>>("characters.json") {
-                    self.characters = chars;
+                // Fallback to cache. The cache file used to be a bare list of
+                // characters; that shape still loads, but without levels.
+                if let Some(cache) = self
+                    .storage
+                    .load_cache::<CharacterListCache>("characters.json")
+                {
+                    self.characters = cache.characters;
+                    self.character_levels = cache.levels;
                     self.is_offline = true;
                     self.status_msg = "Loaded characters from cache (Offline).".into();
-                    if self.selected_char >= self.characters.len() {
-                        self.selected_char = self.characters.len().saturating_sub(1);
-                    }
-                    let idx = self.selected_char;
-                    self.char_list_state.select(Some(idx));
+                } else if let Some(chars) =
+                    self.storage.load_cache::<Vec<Character>>("characters.json")
+                {
+                    self.characters = chars;
+                    self.character_levels = HashMap::new();
+                    self.is_offline = true;
+                    self.status_msg = "Loaded characters from cache (Offline).".into();
                 }
+                if self.selected_char >= self.characters.len() {
+                    self.selected_char = self.characters.len().saturating_sub(1);
+                }
+                let idx = self.selected_char;
+                self.char_list_state.select(Some(idx));
             }
         }
+    }
+
+    /// How many class-level requests may run at once while filling the list.
+    const CHARACTER_LEVEL_CONCURRENCY: usize = 4;
+
+    /// Total level of each character, from `GET /characters/{id}/classes`.
+    ///
+    /// The requests run concurrently but bounded, so a long character list does
+    /// not open one connection per character. A character whose classes cannot
+    /// be read stays out of the map: its level is unknown, and the list says
+    /// "Lvl ?" instead of showing a wrong level.
+    fn fetch_character_levels(&self, characters: &[Character]) -> HashMap<Uuid, i32> {
+        let rt = self.rt.clone();
+        let client = self.client.clone();
+        let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(
+            Self::CHARACTER_LEVEL_CONCURRENCY,
+        ));
+
+        rt.block_on(async {
+            let mut set = tokio::task::JoinSet::new();
+            for ch in characters {
+                let client = client.clone();
+                let permits = permits.clone();
+                let id = ch.id;
+                set.spawn(async move {
+                    let _permit = permits.acquire_owned().await;
+                    let levels = client
+                        .get_character_classes(id)
+                        .await
+                        .ok()
+                        .map(|classes| classes.iter().map(|cc| cc.level).collect::<Vec<i32>>());
+                    (id, levels)
+                });
+            }
+
+            let mut levels: HashMap<Uuid, i32> = HashMap::new();
+            while let Some(joined) = set.join_next().await {
+                let Ok((id, class_levels)) = joined else {
+                    continue;
+                };
+                let Some(class_levels) = class_levels else {
+                    continue;
+                };
+                if let Some(total) = crate::models::total_level_from_class_responses(&class_levels)
+                {
+                    levels.insert(id, total);
+                }
+            }
+            levels
+        })
     }
 
     // ── Render dispatch ──
@@ -474,7 +558,9 @@ impl App {
 
         let str_mod = crate::models::rules::ability_modifier(character.strength);
         let dex_mod = crate::models::rules::ability_modifier(character.dexterity);
-        let level = crate::models::rules::level_from_xp(character.experience_pts);
+        let level = self
+            .active_total_level
+            .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
         let prof = crate::models::rules::proficiency_bonus(level);
 
         // Scan inventory for weapons
@@ -673,11 +759,7 @@ impl App {
     /// Returns the max spell slots for a given slot index (0=1st level), preferring
     /// the API-provided `char_spell_slots` over the hardcoded table.
     pub fn spell_slots_max_for_slot(&self, slot_idx: usize) -> u8 {
-        let level = self
-            .active_character
-            .as_ref()
-            .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
-            .unwrap_or(1);
+        let level = self.active_total_level.unwrap_or(1);
 
         if !self.char_spell_slots.is_empty() {
             self.char_spell_slots
@@ -720,7 +802,9 @@ impl App {
         let character = self.active_character.as_ref()?;
         let score = crate::models::rules::ch_ability_score(character, ability);
         let modifier = crate::models::rules::ability_modifier(score);
-        let level = crate::models::rules::level_from_xp(character.experience_pts);
+        let level = self
+            .active_total_level
+            .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
         let prof = crate::models::rules::proficiency_bonus(level);
         Some(8 + prof + modifier)
     }
@@ -730,7 +814,9 @@ impl App {
         let character = self.active_character.as_ref()?;
         let score = crate::models::rules::ch_ability_score(character, ability);
         let modifier = crate::models::rules::ability_modifier(score);
-        let level = crate::models::rules::level_from_xp(character.experience_pts);
+        let level = self
+            .active_total_level
+            .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
         let prof = crate::models::rules::proficiency_bonus(level);
         Some(prof + modifier)
     }
@@ -760,7 +846,10 @@ impl App {
                 };
                 let score = crate::models::rules::ch_ability_score(character, ability_key);
                 let modifier = crate::models::rules::ability_modifier(score);
-                let char_level = crate::models::rules::level_from_xp(character.experience_pts);
+                // The character's real level (sum of the class levels).
+                let char_level = self.active_total_level.unwrap_or_else(|| {
+                    crate::models::rules::level_from_xp(character.experience_pts)
+                });
                 let prof = crate::models::rules::proficiency_bonus(char_level);
 
                 results.push((
@@ -843,11 +932,7 @@ impl App {
     /// are present in the character's spell list and marked as prepared.
     /// Falls back to interpreting class features text for older editions.
     pub fn sync_always_prepared_spells(&mut self) {
-        let char_level = self
-            .active_character
-            .as_ref()
-            .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
-            .unwrap_or(1);
+        let char_level = self.active_total_level.unwrap_or(1);
 
         // Collect (spell_id, source_name) pairs
         let mut to_add: Vec<(i32, String)> = Vec::new();

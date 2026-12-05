@@ -36,8 +36,12 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         None => return,
     };
 
-    let level = crate::models::rules::level_from_xp(character.experience_pts);
-    let prof_bonus = crate::models::rules::proficiency_bonus(level);
+    let level = app
+        .active_total_level
+        .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
+    let prof_bonus = app
+        .active_proficiency_bonus
+        .unwrap_or_else(|| crate::models::rules::proficiency_bonus(level));
 
     let header = Row::new(vec!["", "  Skill", "Ability", "Modifier"])
         .style(
@@ -56,6 +60,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
                 &app.char_proficiencies,
                 &app.char_chosen_skills,
                 &app.char_expertise_skills,
+                level,
             );
 
             let dot = if expert {

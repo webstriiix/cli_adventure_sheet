@@ -28,8 +28,12 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     ])
     .split(area);
 
-    let level = crate::models::rules::level_from_xp(character.experience_pts);
-    let prof_bonus = crate::models::rules::proficiency_bonus(level);
+    let level = app
+        .active_total_level
+        .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
+    let prof_bonus = app
+        .active_proficiency_bonus
+        .unwrap_or_else(|| crate::models::rules::proficiency_bonus(level));
 
     let dex_mod = crate::models::rules::ability_modifier(character.dexterity);
     let wis_mod = crate::models::rules::ability_modifier(character.wisdom);
@@ -291,6 +295,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
                 name,
                 &app.char_proficiencies,
                 &class_prof_saves,
+                level,
             );
 
             let color = if is_exp {
@@ -346,6 +351,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         &app.char_proficiencies,
         &app.char_chosen_skills,
         &app.char_expertise_skills,
+        level,
     );
     let (invest_prof, _, invest_mod) = character.get_skill_modifier(
         "investigation",
@@ -353,6 +359,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         &app.char_proficiencies,
         &app.char_chosen_skills,
         &app.char_expertise_skills,
+        level,
     );
 
     // Check observant feat
