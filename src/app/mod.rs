@@ -170,6 +170,13 @@ impl std::ops::DerefMut for App {
 
 impl App {
     pub fn new(client: ApiClient, rt: tokio::runtime::Handle) -> Self {
+        // Keep the test binary hermetic: without this, building an `App` in
+        // a unit test restores a saved session (`check_saved_session`),
+        // which fetches and CACHES the compendium and the character list
+        // into the developer's real ~/.cache.
+        #[cfg(test)]
+        crate::test_env::ensure();
+
         let storage_opt = StorageManager::new();
         let is_offline = storage_opt.is_none();
         let storage = storage_opt.expect("Failed to initialize storage");

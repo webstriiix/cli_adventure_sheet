@@ -3,6 +3,11 @@ name = "cli_adventure_sheet"
 version = "0.6.1"
 edition = "2024"
 
+[features]
+# Headless driver: an in-process TUI driver (TestBackend) for scenarios.
+# No extra crates, no new dependencies.
+headless = []
+
 [dependencies]
 ratatui = "0.30.0"
 serde = { version = "1.0.228", features = ["derive"] }
