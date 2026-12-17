@@ -758,6 +758,40 @@ impl App {
             return;
         }
 
+        if !self.builder.multiclass_entries.is_empty() {
+            let first = &self.builder.multiclass_entries[0];
+            let req = crate::models::character::ProgressionPreviewRequest {
+                classes: self
+                    .builder
+                    .multiclass_entries
+                    .iter()
+                    .map(|e| crate::models::character::ClassLevelInput {
+                        class_name: e.class_name.clone(),
+                        source_slug: e.source_slug.clone(),
+                        level: e.level,
+                        subclass_short_name: e.subclass_short_name.clone(),
+                    })
+                    .collect(),
+            };
+            let rt = self.rt.clone();
+            let client = self.client.clone();
+            match rt.block_on(client.preview_progression(&req)) {
+                Ok(preview) => {
+                    self.builder.progression_manifest = Some(crate::models::ProgressionManifest {
+                        character_id: uuid::Uuid::nil(),
+                        total_level: preview.total_level,
+                        class_name: first.class_name.clone(),
+                        class_source: first.source_slug.clone(),
+                        decision_points: preview.decision_points,
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("Could not preview multiclass progression manifest: {}", e);
+                }
+            }
+            return;
+        }
+
         if let Some(class_id) = self.builder.class_id
             && let Some(cls) = self.classes.iter().find(|c| c.id == class_id)
         {

@@ -101,8 +101,20 @@ pub enum BuilderMode {
 }
 
 #[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuilderClassEntry {
+    pub class_id: i32,
+    pub class_name: String,
+    pub source_slug: String,
+    pub level: i32,
+    pub subclass_id: Option<i32>,
+    pub subclass_short_name: Option<String>,
+}
+
+#[allow(dead_code)]
 pub struct BuilderState {
     pub mode: BuilderMode,
+    pub multiclass_entries: Vec<BuilderClassEntry>,
     pub step: CharacterCreationStep,
     pub name: TextInputState,
     pub race_id: Option<i32>,
@@ -314,6 +326,7 @@ impl Default for BuilderState {
     fn default() -> Self {
         Self {
             mode: BuilderMode::Create,
+            multiclass_entries: Vec::new(),
             step: CharacterCreationStep::Class,
             name: TextInputState::new(60),
             race_id: None,
@@ -548,16 +561,87 @@ pub enum ActionsSubTab {
 }
 
 impl BuilderState {
+    pub fn total_builder_level(&self) -> i32 {
+        if self.multiclass_entries.is_empty() {
+            self.level
+        } else {
+            self.multiclass_entries.iter().map(|e| e.level).sum()
+        }
+    }
+
     pub fn is_manual_mode(&self) -> bool {
         matches!(self.ability_method, AbilityMethod::Manual)
     }
 
     pub fn can_increase_level(&self) -> bool {
-        self.is_manual_mode() || self.level < MAX_STANDARD_TOTAL_LEVEL
+        self.is_manual_mode() || self.total_builder_level() < MAX_STANDARD_TOTAL_LEVEL
     }
 
     pub fn exceeds_standard_level_cap(&self) -> bool {
-        self.level > MAX_STANDARD_TOTAL_LEVEL
+        self.total_builder_level() > MAX_STANDARD_TOTAL_LEVEL
+    }
+
+    #[allow(dead_code)]
+    pub fn add_multiclass_entry(&mut self, entry: BuilderClassEntry) -> Result<(), &'static str> {
+        if entry.level < 1 {
+            return Err("class level must be at least 1");
+        }
+        if self
+            .multiclass_entries
+            .iter()
+            .any(|e| e.class_id == entry.class_id)
+        {
+            return Err("class is already in multiclass list");
+        }
+        let is_2024 = entry.source_slug.eq_ignore_ascii_case("XPHB");
+        let is_2014 = entry.source_slug.eq_ignore_ascii_case("PHB");
+        let has_2024 = self
+            .multiclass_entries
+            .iter()
+            .any(|e| e.source_slug.eq_ignore_ascii_case("XPHB"));
+        let has_2014 = self
+            .multiclass_entries
+            .iter()
+            .any(|e| e.source_slug.eq_ignore_ascii_case("PHB"));
+        if (is_2024 && has_2014) || (is_2014 && has_2024) {
+            return Err("2024 (XPHB) and 2014 (PHB) classes cannot be multiclassed together");
+        }
+        if !self.is_manual_mode()
+            && self.total_builder_level() + entry.level > MAX_STANDARD_TOTAL_LEVEL
+        {
+            return Err("total level cannot exceed 20 outside Manual mode");
+        }
+        self.multiclass_entries.push(entry);
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn adjust_multiclass_level(&mut self, class_id: i32, delta: i32) -> bool {
+        let total = self.total_builder_level();
+        let manual = self.is_manual_mode();
+        let Some(entry) = self
+            .multiclass_entries
+            .iter_mut()
+            .find(|e| e.class_id == class_id)
+        else {
+            return false;
+        };
+        let next = entry.level + delta;
+        if next < 1 {
+            return false;
+        }
+        if delta > 0 && !manual && total + delta > MAX_STANDARD_TOTAL_LEVEL {
+            return false;
+        }
+        entry.level = next;
+        true
+    }
+
+    #[allow(dead_code)]
+    pub fn remove_multiclass_entry(&mut self, class_id: i32) -> bool {
+        let before = self.multiclass_entries.len();
+        self.multiclass_entries.retain(|e| e.class_id != class_id);
+        self.multiclass_entries.len() != before
     }
 }
 
@@ -587,5 +671,77 @@ mod tests {
         assert!(st.can_increase_level());
         st.level = 21;
         assert!(st.exceeds_standard_level_cap());
+    }
+
+    #[test]
+    fn multiclass_entries_compute_total_level_and_enforce_cap() {
+        let mut st = BuilderState {
+            ability_method: AbilityMethod::StandardArray,
+            ..BuilderState::default()
+        };
+        st.add_multiclass_entry(BuilderClassEntry {
+            class_id: 1,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level: 5,
+            subclass_id: None,
+            subclass_short_name: None,
+        })
+        .unwrap();
+        st.add_multiclass_entry(BuilderClassEntry {
+            class_id: 2,
+            class_name: "Tactician".into(),
+            source_slug: "TacticianR20".into(),
+            level: 3,
+            subclass_id: None,
+            subclass_short_name: Some("Scholar".into()),
+        })
+        .unwrap();
+        assert_eq!(st.total_builder_level(), 8);
+        assert!(st.adjust_multiclass_level(1, 12));
+        assert_eq!(st.total_builder_level(), 20);
+        assert!(!st.adjust_multiclass_level(1, 1));
+
+        st.ability_method = AbilityMethod::Manual;
+        assert!(st.adjust_multiclass_level(1, 1));
+        assert_eq!(st.total_builder_level(), 21);
+        assert!(st.exceeds_standard_level_cap());
+    }
+
+    #[test]
+    fn multiclass_rejects_duplicate_and_2024_2014_mix() {
+        let mut st = BuilderState::default();
+        st.add_multiclass_entry(BuilderClassEntry {
+            class_id: 1,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level: 1,
+            subclass_id: None,
+            subclass_short_name: None,
+        })
+        .unwrap();
+
+        assert!(
+            st.add_multiclass_entry(BuilderClassEntry {
+                class_id: 1,
+                class_name: "Wizard".into(),
+                source_slug: "XPHB".into(),
+                level: 1,
+                subclass_id: None,
+                subclass_short_name: None,
+            })
+            .is_err()
+        );
+        assert!(
+            st.add_multiclass_entry(BuilderClassEntry {
+                class_id: 2,
+                class_name: "Fighter".into(),
+                source_slug: "PHB".into(),
+                level: 1,
+                subclass_id: None,
+                subclass_short_name: None,
+            })
+            .is_err()
+        );
     }
 }
