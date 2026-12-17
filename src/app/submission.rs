@@ -434,9 +434,74 @@ pub enum RunOutcome {
     },
 }
 
-/// Run a plan sequentially, stopping at the first failure.
-pub fn execute_plan<E: PlanExecutor>(plan: &SubmissionPlan, exec: &mut E) -> RunOutcome {
-    let mut character_id: Option<String> = None;
+/// Snapshot of an existing character before editing, used by `build_edit_plan`.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditBaseline {
+    pub character_id: uuid::Uuid,
+    pub name: String,
+    pub class_id: Option<i32>,
+    pub level: i32,
+    pub subclass_id: Option<i32>,
+    pub weapon_mastery_choices: Vec<String>,
+    pub known_spells: Vec<i32>,
+}
+
+/// Build an incremental edit plan comparing `b` against `baseline`.
+#[allow(dead_code)]
+pub fn build_edit_plan(baseline: &EditBaseline, b: &BuilderState) -> SubmissionPlan {
+    let mut steps: Vec<PlanStep> = Vec::new();
+
+    if (b.level != baseline.level || b.subclass_id != baseline.subclass_id)
+        && let Some(class_id) = b.class_id.or(baseline.class_id)
+    {
+        steps.push(PlanStep::new(
+            "update class level",
+            Method::Patch,
+            format!("/characters/{{id}}/classes/{class_id}"),
+            json!({ "level": b.level, "subclass_id": b.subclass_id }),
+        ));
+    }
+
+    if b.weapon_mastery_choices != baseline.weapon_mastery_choices {
+        let masteries: Vec<serde_json::Value> = b
+            .weapon_mastery_choices
+            .iter()
+            .map(|name| json!({ "mastery_name": name, "source_level": 1 }))
+            .collect();
+        steps.push(PlanStep::new(
+            "set weapon masteries",
+            Method::Put,
+            "/characters/{id}/weapon-masteries",
+            json!({ "masteries": masteries }),
+        ));
+    }
+
+    for spell_id in &b.known_spells {
+        if !baseline.known_spells.contains(spell_id) {
+            steps.push(PlanStep::new(
+                format!("add spell {spell_id}"),
+                Method::Post,
+                "/characters/{id}/spells",
+                json!({ "spell_id": spell_id, "is_prepared": true }),
+            ));
+        }
+    }
+
+    SubmissionPlan {
+        steps,
+        skipped: Vec::new(),
+    }
+}
+
+/// Run a plan sequentially, starting from an optional `existing_id` (Edit mode).
+#[allow(dead_code)]
+pub fn execute_plan_for_character<E: PlanExecutor>(
+    plan: &SubmissionPlan,
+    existing_id: Option<String>,
+    exec: &mut E,
+) -> RunOutcome {
+    let mut character_id: Option<String> = existing_id;
     let mut completed = 0usize;
 
     for step in &plan.steps {
@@ -474,6 +539,11 @@ pub fn execute_plan<E: PlanExecutor>(plan: &SubmissionPlan, exec: &mut E) -> Run
             completed,
         },
     }
+}
+
+/// Run a plan sequentially, stopping at the first failure.
+pub fn execute_plan<E: PlanExecutor>(plan: &SubmissionPlan, exec: &mut E) -> RunOutcome {
+    execute_plan_for_character(plan, None, exec)
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -962,5 +1032,73 @@ mod tests {
             .expect("background replacement skill must be emitted");
         assert_eq!(stealth["level"], "proficiency");
         assert_eq!(stealth["source"], "background");
+    }
+
+    #[test]
+    fn edit_plan_no_changes_is_empty_and_succeeds() {
+        let b = base_builder();
+        let baseline = EditBaseline {
+            character_id: uuid::Uuid::nil(),
+            name: b.name.value().to_string(),
+            class_id: b.class_id,
+            level: b.level,
+            subclass_id: b.subclass_id,
+            weapon_mastery_choices: b.weapon_mastery_choices.clone(),
+            known_spells: b.known_spells.clone(),
+        };
+        let p = build_edit_plan(&baseline, &b);
+        assert!(p.steps.is_empty());
+
+        let mut exec = FakeExecutor {
+            fail_at: None,
+            calls: Vec::new(),
+        };
+        let out = execute_plan_for_character(&p, Some("char-1".into()), &mut exec);
+        assert_eq!(
+            out,
+            RunOutcome::Success {
+                character_id: "char-1".into()
+            }
+        );
+        assert!(exec.calls.is_empty());
+    }
+
+    #[test]
+    fn edit_plan_emits_only_changed_steps_and_executes() {
+        let mut b = base_builder();
+        let baseline = EditBaseline {
+            character_id: uuid::Uuid::nil(),
+            name: b.name.value().to_string(),
+            class_id: b.class_id,
+            level: b.level,
+            subclass_id: b.subclass_id,
+            weapon_mastery_choices: b.weapon_mastery_choices.clone(),
+            known_spells: b.known_spells.clone(),
+        };
+        b.level += 1;
+        b.weapon_mastery_choices.push("Shortsword (Vex)".into());
+        b.known_spells.push(999);
+
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 3);
+        assert_eq!(p.steps[0].method, Method::Patch);
+        assert!(p.steps[0].path.contains("/classes/"));
+        assert_eq!(p.steps[1].method, Method::Put);
+        assert_eq!(p.steps[1].path, "/characters/{id}/weapon-masteries");
+        assert_eq!(p.steps[2].method, Method::Post);
+        assert_eq!(p.steps[2].path, "/characters/{id}/spells");
+
+        let mut exec = FakeExecutor {
+            fail_at: None,
+            calls: Vec::new(),
+        };
+        let out = execute_plan_for_character(&p, Some("char-42".into()), &mut exec);
+        assert_eq!(
+            out,
+            RunOutcome::Success {
+                character_id: "char-42".into()
+            }
+        );
+        assert_eq!(exec.calls.len(), 3);
     }
 }
