@@ -1,0 +1,4 @@
+# S0 smoke scenario: login screen renders and test backend responds
+size 120 40
+expect "Email"
+api_get /classes
