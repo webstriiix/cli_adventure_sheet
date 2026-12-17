@@ -202,6 +202,8 @@ pub struct CreateCharacterRequest {
     /// whole request with 400.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skills: Option<Vec<SkillGrant>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gp: Option<i32>,
 }
 
 // ── Skill grants (POST /characters `skills` array) ───────────────────────────

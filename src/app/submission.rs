@@ -239,7 +239,7 @@ pub struct LineageSelection {
 /// Build the ordered submission plan. Pure: no I/O, no network.
 pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> SubmissionPlan {
     let mut steps: Vec<PlanStep> = Vec::new();
-    let mut skipped: Vec<String> = Vec::new();
+    let skipped: Vec<String> = Vec::new();
 
     let Some(class_id) = b.class_id else {
         return SubmissionPlan { steps, skipped };
@@ -271,6 +271,11 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
             None
         } else {
             Some(skills)
+        },
+        gp: if b.equipment_option == Some(1) && inputs.gold_gp > 0 {
+            Some(inputs.gold_gp)
+        } else {
+            None
         },
     };
     let mut create_step = PlanStep::new(
@@ -355,11 +360,6 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
                 json!({ "item_id": item_id, "quantity": qty }),
             ));
         }
-    } else if b.equipment_option == Some(1) && inputs.gold_gp > 0 {
-        skipped.push(format!(
-            "starting gold ({} gp) — no coins endpoint documented",
-            inputs.gold_gp
-        ));
     }
 
     SubmissionPlan { steps, skipped }
@@ -783,8 +783,9 @@ mod tests {
             .expect("weapon masteries must be submitted via PUT");
         assert_eq!(wm.method, Method::Put);
         assert!(!wm.body["masteries"].as_array().unwrap().is_empty());
-        // Gold is still reported as skipped, not invented.
-        assert!(p.skipped.iter().any(|s| s.contains("gold")));
+        // Gold Option B is emitted directly on POST /characters `gp`.
+        assert_eq!(p.steps[0].body["gp"], 50);
+        assert!(p.skipped.is_empty());
     }
 
     #[test]
