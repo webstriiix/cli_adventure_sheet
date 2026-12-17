@@ -6,6 +6,7 @@ pub mod compendium;
 pub mod error;
 pub mod expertise;
 pub mod features;
+pub mod grant_picker;
 pub mod rules;
 
 pub use auth::{AuthResponse, LoginRequest, SignupRequest};

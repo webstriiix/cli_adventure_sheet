@@ -316,9 +316,16 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
 
     // ── 4. Weapon masteries ──
     if !b.weapon_mastery_choices.is_empty() {
-        skipped.push(format!(
-            "weapon masteries ({}) — no backend endpoint documented",
-            b.weapon_mastery_choices.join(", ")
+        let masteries: Vec<serde_json::Value> = b
+            .weapon_mastery_choices
+            .iter()
+            .map(|name| json!({ "mastery_name": name, "source_level": 1 }))
+            .collect();
+        steps.push(PlanStep::new(
+            "set weapon masteries",
+            Method::Put,
+            "/characters/{id}/weapon-masteries",
+            json!({ "masteries": masteries }),
         ));
     }
 
@@ -761,14 +768,19 @@ mod tests {
             race_lineage: None,
         };
         let p = build_submission_plan(&b, &inp);
-        // No inventory step (Option B), no mastery step.
+        // No inventory step (Option B); weapon masteries use PUT /weapon-masteries.
         assert!(
             !p.steps.iter().any(|s| s.path.contains("/inventory")),
             "Option B must not add inventory"
         );
-        assert!(!p.steps.iter().any(|s| s.name.contains("mastery")));
-        // Both are reported as skipped, not invented.
-        assert!(p.skipped.iter().any(|s| s.contains("weapon masteries")));
+        let wm = p
+            .steps
+            .iter()
+            .find(|s| s.path == "/characters/{id}/weapon-masteries")
+            .expect("weapon masteries must be submitted via PUT");
+        assert_eq!(wm.method, Method::Put);
+        assert!(!wm.body["masteries"].as_array().unwrap().is_empty());
+        // Gold is still reported as skipped, not invented.
         assert!(p.skipped.iter().any(|s| s.contains("gold")));
     }
 
