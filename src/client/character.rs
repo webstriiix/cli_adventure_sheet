@@ -329,6 +329,36 @@ impl ApiClient {
         self.handle_response(resp).await
     }
 
+    /// POST /progression/preview
+    /// Stateless progression preview of decision points for a class/level list.
+    pub async fn preview_progression(
+        &self,
+        req: &crate::models::character::ProgressionPreviewRequest,
+    ) -> Result<crate::models::character::ProgressionPreviewResponse, ApiError> {
+        let resp = self
+            .auth_post("/progression/preview")
+            .json(req)
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    /// PUT /characters/{id}/weapon-masteries
+    /// Replace weapon masteries for a character.
+    #[allow(dead_code)]
+    pub async fn set_weapon_masteries(
+        &self,
+        character_id: Uuid,
+        req: &crate::models::character::SetWeaponMasteriesRequest,
+    ) -> Result<Vec<serde_json::Value>, ApiError> {
+        let resp = self
+            .auth_put(&format!("/characters/{character_id}/weapon-masteries"))
+            .json(req)
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
     // ── Character Classes ──
 
     /// GET /characters/{id}/classes — list all classes for a character with subclass info.

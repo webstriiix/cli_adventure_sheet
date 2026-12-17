@@ -726,7 +726,8 @@ impl App {
         }
     }
 
-    /// Fetch and refresh the progression manifest from the backend if a draft or character is active.
+    /// Fetch and refresh the progression manifest from the backend if a draft or character is active,
+    /// or fall back to stateless `POST /progression/preview` in Create mode.
     pub fn refresh_progression_manifest(&mut self) {
         let char_id = self
             .builder
@@ -746,6 +747,42 @@ impl App {
                     // Don't clobber a good existing manifest on a transient failure;
                     // just log and let the tree continue with synthetic slots.
                     tracing::warn!("Could not fetch progression manifest: {}", e);
+                }
+            }
+            return;
+        }
+
+        if let Some(class_id) = self.builder.class_id
+            && let Some(cls) = self.classes.iter().find(|c| c.id == class_id)
+        {
+            let subclass_short_name = self.builder.subclass_id.and_then(|sc_id| {
+                self.class_detail
+                    .as_ref()
+                    .and_then(|d| d.subclasses.iter().find(|s| s.subclass.id == sc_id))
+                    .map(|s| s.subclass.short_name.clone())
+            });
+            let req = crate::models::character::ProgressionPreviewRequest {
+                classes: vec![crate::models::character::ClassLevelInput {
+                    class_name: cls.name.clone(),
+                    source_slug: cls.source_slug.clone(),
+                    level: self.builder.level,
+                    subclass_short_name,
+                }],
+            };
+            let rt = self.rt.clone();
+            let client = self.client.clone();
+            match rt.block_on(client.preview_progression(&req)) {
+                Ok(preview) => {
+                    self.builder.progression_manifest = Some(crate::models::ProgressionManifest {
+                        character_id: uuid::Uuid::nil(),
+                        total_level: preview.total_level,
+                        class_name: cls.name.clone(),
+                        class_source: cls.source_slug.clone(),
+                        decision_points: preview.decision_points,
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("Could not preview progression manifest: {}", e);
                 }
             }
         }
