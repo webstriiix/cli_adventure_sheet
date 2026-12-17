@@ -87,6 +87,7 @@ pub struct App {
     /// The active character's total level (sum of class levels), from the
     /// sheet response. `None` = unknown.
     pub active_total_level: Option<i32>,
+    pub active_sheet_spellcasting: Vec<crate::models::character_sheet::SheetSpellcasting>,
     /// The active character's proficiency bonus, from the sheet response.
     /// `None` = unknown, then it is derived from `active_total_level`.
     pub active_proficiency_bonus: Option<i32>,
@@ -201,6 +202,7 @@ impl App {
 
             active_character: None,
             active_total_level: None,
+            active_sheet_spellcasting: Vec::new(),
             active_proficiency_bonus: None,
             char_feats: Vec::new(),
             char_weapon_masteries: Vec::new(),
@@ -805,6 +807,9 @@ impl App {
     }
 
     pub fn spell_save_dc(&self) -> Option<i32> {
+        if let Some(first) = self.active_sheet_spellcasting.first() {
+            return Some(first.save_dc);
+        }
         let ability = self.spellcasting_ability()?;
         let character = self.active_character.as_ref()?;
         let score = crate::models::rules::ch_ability_score(character, ability);
@@ -817,6 +822,9 @@ impl App {
     }
 
     pub fn spell_attack_bonus(&self) -> Option<i32> {
+        if let Some(first) = self.active_sheet_spellcasting.first() {
+            return Some(first.attack_bonus);
+        }
         let ability = self.spellcasting_ability()?;
         let character = self.active_character.as_ref()?;
         let score = crate::models::rules::ch_ability_score(character, ability);
@@ -1622,5 +1630,18 @@ mod tests {
     fn test_merge_empty_builder_returns_empty() {
         let app = test_app();
         assert!(app.aggregate_skill_proficiencies().is_empty());
+    }
+
+    #[test]
+    fn test_spellcasting_prefers_backend_sheet_values() {
+        let mut app = test_app();
+        app.active_sheet_spellcasting = vec![crate::models::character_sheet::SheetSpellcasting {
+            class_name: "Wizard".into(),
+            ability: "int".into(),
+            save_dc: 16,
+            attack_bonus: 8,
+        }];
+        assert_eq!(app.spell_save_dc(), Some(16));
+        assert_eq!(app.spell_attack_bonus(), Some(8));
     }
 }
