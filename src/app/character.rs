@@ -141,8 +141,14 @@ impl App {
                 // proficiency bonus; XP says nothing about the real level.
                 let sheet_result = rt.block_on(self.client.get_character_sheet(c.id));
                 let (total_level, proficiency_bonus) = match &sheet_result {
-                    Ok(sheet) => (Some(sheet.total_level()), Some(sheet.proficiency_bonus)),
-                    Err(_) => (None, None),
+                    Ok(sheet) => {
+                        self.active_sheet_spellcasting = sheet.spellcasting.clone();
+                        (Some(sheet.total_level()), Some(sheet.proficiency_bonus))
+                    }
+                    Err(_) => {
+                        self.active_sheet_spellcasting.clear();
+                        (None, None)
+                    }
                 };
 
                 let level = total_level

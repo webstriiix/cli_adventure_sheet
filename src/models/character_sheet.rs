@@ -4,8 +4,20 @@ use serde::{Deserialize, Serialize};
 /// character. `total_level` is the sum of the character's class levels and
 /// `proficiency_bonus` is derived from it, so both are authoritative and
 /// independent of XP.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SheetSpellcasting {
+    #[serde(default)]
+    pub class_name: String,
+    #[serde(default)]
+    pub ability: String,
+    pub save_dc: i32,
+    pub attack_bonus: i32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CharacterSheetResponse {
+    #[serde(default)]
+    pub spellcasting: Vec<SheetSpellcasting>,
     pub character_id: uuid::Uuid,
     pub name: String,
     pub total_level: i32,
