@@ -188,42 +188,6 @@ fn finalize_success(
     plan: &crate::app::submission::SubmissionPlan,
 ) {
     tracing::info!("character created: {character_id}");
-    // Persist the free-text lore into `notes` via a single PUT (the create
-    // body has no notes field); this is allowed to be best-effort EXCEPT we
-    // check it too so nothing is silently lost.
-    let notes = build_notes(&app.builder);
-    if let Some(notes_text) = notes {
-        let rt = app.rt.clone();
-        let client = app.client.clone();
-        let body = json!({ "notes": notes_text });
-        let req = client
-            .raw_put(&format!("/characters/{character_id}"))
-            .json(&body);
-        match rt.block_on(req.send()) {
-            Ok(resp) if resp.status().is_success() => {}
-            Ok(resp) => {
-                let status = resp.status().as_u16();
-                let text = rt.block_on(resp.text()).unwrap_or_default();
-                let err = map_error(status, &text);
-                app.submission_failure = Some(crate::app::ui_state::SubmissionFailure {
-                    character_id: Some(character_id.clone()),
-                    step_name: "save notes".to_string(),
-                    message: err.display("save notes"),
-                });
-                app.status_msg = err.display("save notes");
-                return;
-            }
-            Err(e) => {
-                app.submission_failure = Some(crate::app::ui_state::SubmissionFailure {
-                    character_id: Some(character_id.clone()),
-                    step_name: "save notes".to_string(),
-                    message: format!("network error: {e}"),
-                });
-                app.status_msg = format!("network error saving notes: {e}");
-                return;
-            }
-        }
-    }
 
     // Every step succeeded → the local draft is no longer needed.
     app.discard_draft();
@@ -242,7 +206,7 @@ fn finalize_success(
     let _ = plan; // plan retained for future telemetry; no per-step data needed here
 }
 
-fn build_notes(b: &crate::models::app_state::BuilderState) -> Option<String> {
+pub(crate) fn build_notes(b: &crate::models::app_state::BuilderState) -> Option<String> {
     let mut parts = Vec::new();
     for (label, v) in [
         ("Age", &b.age),
