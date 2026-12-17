@@ -277,6 +277,7 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
         } else {
             None
         },
+        notes: crate::app::events::builder::build_notes(b),
     };
     let mut create_step = PlanStep::new(
         "create character",
@@ -1100,5 +1101,21 @@ mod tests {
             }
         );
         assert_eq!(exec.calls.len(), 3);
+    }
+
+    #[test]
+    fn create_payload_includes_notes_when_present() {
+        let mut b = base_builder();
+        b.alignment = "Neutral Good".into();
+        let inp = PlanInputs {
+            subclass_unlock_level: 3,
+            subclass_id: None,
+            equipment_items: Vec::new(),
+            gold_gp: 0,
+            race_lineage: None,
+        };
+        let p = build_submission_plan(&b, &inp);
+        let notes = p.steps[0].body["notes"].as_str().unwrap_or("");
+        assert!(notes.contains("Neutral Good"));
     }
 }
