@@ -326,6 +326,10 @@ fn render_hero_card(app: &App, frame: &mut Frame, area: Rect) {
             lines.push(ability_desc);
         }
     }
+    let active_asi = format_active_origin_asi(&app.builder.bg_ability_bonuses);
+    if !active_asi.is_empty() {
+        lines.push(format!("Origin ASI: {active_asi}"));
+    }
 
     let content = lines.join("\n");
     let p = Paragraph::new(content)
@@ -542,6 +546,69 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         _ => {}
     }
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OriginAsiMode {
+    PlusTwoPlusOne { plus_two: usize, plus_one: usize },
+    PlusOneAllThree,
+}
+
+#[allow(dead_code)]
+pub fn compute_origin_ability_bonuses(
+    allowed: &[usize],
+    mode: OriginAsiMode,
+) -> Result<[i32; 6], &'static str> {
+    if allowed.iter().any(|&idx| idx >= 6) {
+        return Err("ability index out of range");
+    }
+    let mut bonuses = [0i32; 6];
+    match mode {
+        OriginAsiMode::PlusOneAllThree => {
+            if allowed.len() != 3 {
+                return Err("PlusOneAllThree requires exactly 3 allowed abilities");
+            }
+            for &idx in allowed {
+                bonuses[idx] = 1;
+            }
+        }
+        OriginAsiMode::PlusTwoPlusOne { plus_two, plus_one } => {
+            if plus_two >= 6 || plus_one >= 6 {
+                return Err("ability index out of range");
+            }
+            if plus_two == plus_one {
+                return Err("+2 and +1 must target different abilities");
+            }
+            if !allowed.contains(&plus_two) || !allowed.contains(&plus_one) {
+                return Err("selected ability is not allowed by this background");
+            }
+            bonuses[plus_two] = 2;
+            bonuses[plus_one] = 1;
+        }
+    }
+    Ok(bonuses)
+}
+
+#[allow(dead_code)]
+pub fn apply_origin_asi_to_builder(
+    b: &mut crate::models::app_state::BuilderState,
+    allowed: &[usize],
+    mode: OriginAsiMode,
+) -> Result<(), &'static str> {
+    b.bg_ability_bonuses = compute_origin_ability_bonuses(allowed, mode)?;
+    Ok(())
+}
+
+fn format_active_origin_asi(bonuses: &[i32; 6]) -> String {
+    const NAMES: [&str; 6] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
+    bonuses
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| **v > 0)
+        .map(|(i, v)| format!("{} +{}", NAMES[i], v))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
@@ -854,5 +921,52 @@ mod tests {
         let text = buffer_text(&terminal);
         assert!(text.contains("[XPHB]"));
         assert!(!text.contains("[PHB]"), "PHB filtered: {text}");
+    }
+
+    #[test]
+    fn origin_asi_plus_one_all_three_applies_to_sage_abilities() {
+        let mut b = crate::models::app_state::BuilderState::default();
+        apply_origin_asi_to_builder(&mut b, &[2, 3, 4], OriginAsiMode::PlusOneAllThree).unwrap();
+        assert_eq!(b.bg_ability_bonuses, [0, 0, 1, 1, 1, 0]);
+        assert_eq!(
+            format_active_origin_asi(&b.bg_ability_bonuses),
+            "CON +1, INT +1, WIS +1"
+        );
+    }
+
+    #[test]
+    fn origin_asi_plus_two_plus_one_applies_and_rejects_invalid() {
+        let mut b = crate::models::app_state::BuilderState::default();
+        apply_origin_asi_to_builder(
+            &mut b,
+            &[2, 3, 4],
+            OriginAsiMode::PlusTwoPlusOne {
+                plus_two: 3,
+                plus_one: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(b.bg_ability_bonuses, [0, 0, 1, 2, 0, 0]);
+
+        assert!(
+            compute_origin_ability_bonuses(
+                &[2, 3, 4],
+                OriginAsiMode::PlusTwoPlusOne {
+                    plus_two: 3,
+                    plus_one: 3,
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            compute_origin_ability_bonuses(
+                &[2, 3, 4],
+                OriginAsiMode::PlusTwoPlusOne {
+                    plus_two: 0,
+                    plus_one: 2,
+                },
+            )
+            .is_err()
+        );
     }
 }
