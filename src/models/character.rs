@@ -552,11 +552,58 @@ pub struct DecisionPointChoice {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DecisionPoint {
+    #[serde(default)]
+    pub name: String,
     pub level: i32,
-    pub choice_type: String, // "asi" or "weapon_mastery"
+    pub choice_type: String, // "asi", "weapon_mastery", "expertise", "language", etc.
     pub required_count: i32,
     pub current_choices: Vec<DecisionPointChoice>,
     pub status: DecisionStatus,
+    #[serde(default)]
+    pub grant_key: Option<String>,
+    #[serde(default)]
+    pub class_name: Option<String>,
+    #[serde(default)]
+    pub source_slug: Option<String>,
+    #[serde(default)]
+    pub subclass_short_name: Option<String>,
+    #[serde(default)]
+    pub options: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassLevelInput {
+    pub class_name: String,
+    pub source_slug: String,
+    pub level: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subclass_short_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionPreviewRequest {
+    pub classes: Vec<ClassLevelInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionPreviewResponse {
+    pub total_level: i32,
+    pub decision_points: Vec<DecisionPoint>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeaponMasteryItemInput {
+    pub mastery_name: String,
+    pub source_level: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grant_key: Option<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetWeaponMasteriesRequest {
+    pub masteries: Vec<WeaponMasteryItemInput>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -668,5 +715,58 @@ mod tests {
         assert!(!is_prof);
         assert!(!is_exp);
         assert_eq!(bonus, 2);
+    }
+
+    #[test]
+    fn decision_point_deserializes_legacy_and_extended_fields() {
+        let legacy = r#"{"level":4,"choice_type":"asi","required_count":1,"current_choices":[],"status":"pending"}"#;
+        let dp_legacy: DecisionPoint = serde_json::from_str(legacy).unwrap();
+        assert_eq!(dp_legacy.level, 4);
+        assert!(dp_legacy.grant_key.is_none());
+        assert!(dp_legacy.name.is_empty());
+
+        let extended = r#"{
+            "name": "Scholar",
+            "level": 2,
+            "choice_type": "expertise",
+            "required_count": 1,
+            "current_choices": [],
+            "status": "pending",
+            "grant_key": "class:xphb:wizard:scholar:2:expertise",
+            "class_name": "Wizard",
+            "source_slug": "XPHB"
+        }"#;
+        let dp_ext: DecisionPoint = serde_json::from_str(extended).unwrap();
+        assert_eq!(dp_ext.name, "Scholar");
+        assert_eq!(
+            dp_ext.grant_key.as_deref(),
+            Some("class:xphb:wizard:scholar:2:expertise")
+        );
+        assert_eq!(dp_ext.class_name.as_deref(), Some("Wizard"));
+        assert_eq!(dp_ext.source_slug.as_deref(), Some("XPHB"));
+    }
+
+    #[test]
+    fn progression_preview_response_deserializes() {
+        let payload = r#"{
+            "total_level": 8,
+            "decision_points": [
+                {
+                    "name": "Polyglot",
+                    "level": 1,
+                    "choice_type": "language",
+                    "required_count": 2,
+                    "current_choices": [],
+                    "status": "pending",
+                    "grant_key": "class:tacticianr20:tactician:polyglot:1:language",
+                    "class_name": "Tactician",
+                    "source_slug": "TacticianR20"
+                }
+            ]
+        }"#;
+        let resp: ProgressionPreviewResponse = serde_json::from_str(payload).unwrap();
+        assert_eq!(resp.total_level, 8);
+        assert_eq!(resp.decision_points.len(), 1);
+        assert_eq!(resp.decision_points[0].required_count, 2);
     }
 }
