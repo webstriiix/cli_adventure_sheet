@@ -776,11 +776,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         String::new()
     };
 
-    let level_text = if app.builder.exceeds_standard_level_cap() {
-        format!("{} (!>20)", app.builder.level)
-    } else {
-        format!("{}", app.builder.level)
-    };
+    let level_text = format_level_header_text(&app.builder);
     let level_style = if app.builder.exceeds_standard_level_cap() {
         theme::error_text().add_modifier(Modifier::BOLD)
     } else {
@@ -1779,6 +1775,26 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
 
 // ── Unit Tests ───────────────────────────────────────────────────────────────
 
+pub fn format_level_header_text(b: &crate::models::app_state::BuilderState) -> String {
+    let total = b.total_builder_level();
+    let base = if b.multiclass_entries.is_empty() {
+        format!("{total}")
+    } else {
+        let breakdown = b
+            .multiclass_entries
+            .iter()
+            .map(|e| format!("{} {}", e.class_name, e.level))
+            .collect::<Vec<_>>()
+            .join(" / ");
+        format!("{total} ({breakdown})")
+    };
+    if b.exceeds_standard_level_cap() {
+        format!("{base} (!>20)")
+    } else {
+        base
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2260,6 +2276,42 @@ mod expertise_tests {
         assert!(
             eligible.contains(&"arcana".to_string()) && eligible.contains(&"history".to_string()),
             "expertise must be available before the class row is confirmed: {eligible:?}"
+        );
+    }
+
+    #[test]
+    fn level_header_formats_single_multiclass_and_over_cap() {
+        let mut b = crate::models::app_state::BuilderState {
+            level: 3,
+            ..Default::default()
+        };
+        assert_eq!(format_level_header_text(&b), "3");
+
+        b.add_multiclass_entry(crate::models::app_state::BuilderClassEntry {
+            class_id: 1,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level: 5,
+            subclass_id: None,
+            subclass_short_name: None,
+        })
+        .unwrap();
+        b.add_multiclass_entry(crate::models::app_state::BuilderClassEntry {
+            class_id: 2,
+            class_name: "Tactician".into(),
+            source_slug: "TacticianR20".into(),
+            level: 3,
+            subclass_id: None,
+            subclass_short_name: Some("Scholar".into()),
+        })
+        .unwrap();
+        assert_eq!(format_level_header_text(&b), "8 (Wizard 5 / Tactician 3)");
+
+        b.ability_method = crate::models::app_state::AbilityMethod::Manual;
+        assert!(b.adjust_multiclass_level(1, 13));
+        assert_eq!(
+            format_level_header_text(&b),
+            "21 (Wizard 18 / Tactician 3) (!>20)"
         );
     }
 }
