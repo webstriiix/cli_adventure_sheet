@@ -90,7 +90,19 @@ pub struct FeatureChoiceModal {
 // will wire those steps back in.  `dead_code` is silenced at the struct level
 // until then.
 #[allow(dead_code)]
+pub const MAX_STANDARD_TOTAL_LEVEL: i32 = 20;
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum BuilderMode {
+    #[default]
+    Create,
+    #[allow(dead_code)]
+    Edit { character_id: uuid::Uuid },
+}
+
+#[allow(dead_code)]
 pub struct BuilderState {
+    pub mode: BuilderMode,
     pub step: CharacterCreationStep,
     pub name: TextInputState,
     pub race_id: Option<i32>,
@@ -301,6 +313,7 @@ pub enum AsiModalStage {
 impl Default for BuilderState {
     fn default() -> Self {
         Self {
+            mode: BuilderMode::Create,
             step: CharacterCreationStep::Class,
             name: TextInputState::new(60),
             race_id: None,
@@ -532,4 +545,47 @@ pub enum ActionsSubTab {
     Reaction,
     Other,
     LimitedUse,
+}
+
+impl BuilderState {
+    pub fn is_manual_mode(&self) -> bool {
+        matches!(self.ability_method, AbilityMethod::Manual)
+    }
+
+    pub fn can_increase_level(&self) -> bool {
+        self.is_manual_mode() || self.level < MAX_STANDARD_TOTAL_LEVEL
+    }
+
+    pub fn exceeds_standard_level_cap(&self) -> bool {
+        self.level > MAX_STANDARD_TOTAL_LEVEL
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builder_mode_defaults_to_create() {
+        assert_eq!(BuilderState::default().mode, BuilderMode::Create);
+    }
+
+    #[test]
+    fn level_cap_enforced_for_standard_and_point_buy_only() {
+        let mut st = BuilderState::default();
+        for method in [AbilityMethod::StandardArray, AbilityMethod::PointBuy] {
+            st.ability_method = method;
+            st.level = 19;
+            assert!(st.can_increase_level());
+            st.level = 20;
+            assert!(!st.can_increase_level());
+            assert!(!st.exceeds_standard_level_cap());
+        }
+
+        st.ability_method = AbilityMethod::Manual;
+        st.level = 20;
+        assert!(st.can_increase_level());
+        st.level = 21;
+        assert!(st.exceeds_standard_level_cap());
+    }
 }

@@ -776,12 +776,20 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         String::new()
     };
 
+    let level_text = if app.builder.exceeds_standard_level_cap() {
+        format!("{} (!>20)", app.builder.level)
+    } else {
+        format!("{}", app.builder.level)
+    };
+    let level_style = if app.builder.exceeds_standard_level_cap() {
+        theme::error_text().add_modifier(Modifier::BOLD)
+    } else {
+        theme::warning_text().add_modifier(Modifier::BOLD)
+    };
+
     let level_header = Paragraph::new(Line::from(vec![
         Span::styled("Level: ", theme::muted_text()),
-        Span::styled(
-            format!("{}", app.builder.level),
-            theme::warning_text().add_modifier(Modifier::BOLD),
-        ),
+        Span::styled(level_text, level_style),
         Span::styled("  (-/+ to change)", theme::muted_text()),
         Span::styled(subclass_indicator, theme::section_title()),
     ]))
@@ -1432,7 +1440,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char('+') | KeyCode::Char('=') => {
-            if app.builder.level < 20 {
+            if app.builder.can_increase_level() {
                 app.builder.level += 1;
             }
             // Persist the new level so the backend can return the correct
