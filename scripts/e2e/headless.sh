@@ -4,7 +4,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLI_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BACKEND_ROOT="${CAD_BACKEND_ROOT:-$(cd "$CLI_ROOT/../adventure_sheets" && pwd)}"
-SCENARIO="${1:-$CLI_ROOT/scripts/e2e/scenarios/s0_smoke.scenario}"
+SCENARIOS=()
+if [[ "$#" -gt 0 ]]; then
+    SCENARIOS=("$@")
+else
+    for f in "$CLI_ROOT"/scripts/e2e/scenarios/*.scenario; do
+        SCENARIOS+=("$f")
+    done
+fi
 
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/cad-target}"
 E2E_PG_CONTAINER="${CAD_E2E_PG_CONTAINER:-cad_e2e_pg}"
@@ -64,5 +71,7 @@ rm -f "$BACKEND_LOG"
 echo "== Building CLI (--features headless) =="
 cargo build --manifest-path "$CLI_ROOT/Cargo.toml" --features headless --bin cli_adventure_sheet
 
-echo "== Running headless scenario: $SCENARIO =="
-CAD_API_URL="$E2E_API_URL" "$CARGO_TARGET_DIR/debug/cli_adventure_sheet" --headless "$SCENARIO"
+for sc in "${SCENARIOS[@]}"; do
+    echo "== Running headless scenario: $sc =="
+    CAD_API_URL="$E2E_API_URL" "$CARGO_TARGET_DIR/debug/cli_adventure_sheet" --headless "$sc"
+done
