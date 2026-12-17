@@ -1623,21 +1623,29 @@ fn render_expertise_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
-    let list = if items.is_empty() {
-        List::new(vec![ListItem::new(if all.is_empty() {
-            "No proficient skill from the allowed list yet."
-        } else {
-            "No match for the search."
-        })])
-    } else {
-        List::new(items).highlight_symbol(">> ")
-    };
-
     let block = Block::default()
         .borders(Borders::ALL)
         .title(title)
         .border_style(theme::section_title());
-    frame.render_widget(list.block(block).style(theme::normal_text()), popup_area);
+
+    if items.is_empty() {
+        let list = List::new(vec![ListItem::new(if all.is_empty() {
+            "No proficient skill from the allowed list yet."
+        } else {
+            "No match for the search."
+        })]);
+        frame.render_widget(list.block(block).style(theme::normal_text()), popup_area);
+    } else {
+        let list = List::new(items)
+            .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD))
+            .highlight_symbol(">> ");
+        let mut list_state = ratatui::widgets::ListState::default().with_selected(Some(cursor));
+        frame.render_stateful_widget(
+            list.block(block).style(theme::normal_text()),
+            popup_area,
+            &mut list_state,
+        );
+    }
 }
 
 fn handle_expertise_modal_key(app: &mut App, key: KeyEvent) {
@@ -1745,5 +1753,58 @@ mod tests {
         let filtered = get_valid_asi_feats(&feats, 4, "act");
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].name, "Actor");
+    }
+
+    #[test]
+    fn expertise_modal_renders_hover_indicator_on_cursor_row() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut app = App::new(
+            crate::client::ApiClient::with_base_url("http://127.0.0.1:0".into()),
+            rt.handle().clone(),
+        );
+        app.classes.push(
+            serde_json::from_value(serde_json::json!({
+                "id": 1,
+                "name": "Wizard",
+                "hit_die": 6,
+                "source_slug": "XPHB",
+                "skill_choices": null,
+                "proficiency_saves": [],
+                "starting_equipment": null,
+                "class_table": null,
+                "spell_slots": null
+            }))
+            .unwrap(),
+        );
+        app.builder.class_id = Some(1);
+        app.builder.level = 2;
+        app.builder.skill_choices = vec!["Arcana".into(), "History".into()];
+        app.builder.expertise_cursor = 1;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                render_expertise_modal(&mut app, frame, area);
+            })
+            .unwrap();
+
+        let buf = terminal.backend().buffer();
+        let rows: Vec<String> = (0..24)
+            .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect();
+        let arcana_row = rows
+            .iter()
+            .find(|r| r.contains("Arcana"))
+            .expect("Arcana row");
+        let history_row = rows
+            .iter()
+            .find(|r| r.contains("History"))
+            .expect("History row");
+        assert!(!arcana_row.contains(">> "));
+        assert!(history_row.contains(">> "));
     }
 }
