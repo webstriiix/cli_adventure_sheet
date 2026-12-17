@@ -186,6 +186,9 @@ fn skills_section(b: &BuilderState) -> Vec<SkillGrant> {
     for s in &b.feat_skill_choices {
         push(s, SkillLevel::Proficiency, SkillSource::Feat);
     }
+    for s in &b.background_skill_replacements {
+        push(s, SkillLevel::Proficiency, SkillSource::Background);
+    }
     // Expertise last: upgrade the matching proficiency in place if we already
     // grant it, otherwise emit it on its own. Never invents a proficiency the
     // player did not take (the picker only offers the intersection).
@@ -937,5 +940,26 @@ mod tests {
             }
             other => panic!("expected Failed, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn background_skill_replacements_are_emitted_in_skills_payload() {
+        let mut b = base_builder();
+        b.background_skill_replacements = vec!["Stealth".into()];
+        let inp = PlanInputs {
+            subclass_unlock_level: 3,
+            subclass_id: None,
+            equipment_items: Vec::new(),
+            gold_gp: 0,
+            race_lineage: None,
+        };
+        let p = build_submission_plan(&b, &inp);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        let stealth = skills
+            .iter()
+            .find(|g| g["skill"] == "stealth")
+            .expect("background replacement skill must be emitted");
+        assert_eq!(stealth["level"], "proficiency");
+        assert_eq!(stealth["source"], "background");
     }
 }
