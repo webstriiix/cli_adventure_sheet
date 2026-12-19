@@ -12,7 +12,10 @@
 //! type "teks"          ; double-quoted, escapes: \" \\ \n
 //! expect "teks"        ; substring must be in screen()
 //! expect_not "teks"    ; substring must NOT be in screen()
+//! expect_styled "teks" ; substring must be in styled_screen() (<hl>, <err>, <ok>, <focus>)
+//! expect_not_styled "teks" ; substring must NOT be in styled_screen()
 //! dump                 ; append screen() to the report log
+//! dump_styled          ; append styled_screen() to the report log
 //! api_get /path        ; GET base_url+path with the app's session token;
 //!                       ; body JSON becomes the "last response" (1 check)
 //! expect_json /p "v"   ; JSON pointer on the last response == literal JSON
@@ -204,7 +207,18 @@ pub enum Command {
         line: usize,
         text: String,
     },
+    ExpectStyled {
+        line: usize,
+        text: String,
+    },
+    ExpectNotStyled {
+        line: usize,
+        text: String,
+    },
     Dump {
+        line: usize,
+    },
+    DumpStyled {
         line: usize,
     },
     Size {
@@ -233,7 +247,10 @@ impl Command {
             | Self::Type { line, .. }
             | Self::Expect { line, .. }
             | Self::ExpectNot { line, .. }
+            | Self::ExpectStyled { line, .. }
+            | Self::ExpectNotStyled { line, .. }
             | Self::Dump { line }
+            | Self::DumpStyled { line }
             | Self::Size { line, .. }
             | Self::ApiGet { line, .. }
             | Self::ExpectJson { line, .. }
@@ -248,7 +265,10 @@ impl Command {
             Self::Type { text, .. } => format!("type {text:?}"),
             Self::Expect { text, .. } => format!("expect {text:?}"),
             Self::ExpectNot { text, .. } => format!("expect_not {text:?}"),
+            Self::ExpectStyled { text, .. } => format!("expect_styled {text:?}"),
+            Self::ExpectNotStyled { text, .. } => format!("expect_not_styled {text:?}"),
             Self::Dump { .. } => "dump".to_string(),
+            Self::DumpStyled { .. } => "dump_styled".to_string(),
             Self::Size { width, height, .. } => format!("size {width} {height}"),
             Self::ApiGet { path, .. } => format!("api_get {path}"),
             Self::ExpectJson {
@@ -307,7 +327,7 @@ pub fn parse(source: &str) -> Result<Scenario, String> {
                 seen_input = true;
                 commands.push(Command::Key { line, key });
             }
-            "type" | "expect" | "expect_not" => {
+            "type" | "expect" | "expect_not" | "expect_styled" | "expect_not_styled" => {
                 let (text, after) = parse_quoted(rest, line)?;
                 if !after.is_empty() {
                     return Err(line_err(
@@ -321,7 +341,9 @@ pub fn parse(source: &str) -> Result<Scenario, String> {
                 let cmd = match word {
                     "type" => Command::Type { line, text },
                     "expect" => Command::Expect { line, text },
-                    _ => Command::ExpectNot { line, text },
+                    "expect_not" => Command::ExpectNot { line, text },
+                    "expect_styled" => Command::ExpectStyled { line, text },
+                    _ => Command::ExpectNotStyled { line, text },
                 };
                 commands.push(cmd);
             }
@@ -330,6 +352,12 @@ pub fn parse(source: &str) -> Result<Scenario, String> {
                     return Err(line_err(line, "\"dump\" tidak menerima argumen"));
                 }
                 commands.push(Command::Dump { line });
+            }
+            "dump_styled" => {
+                if !rest.is_empty() {
+                    return Err(line_err(line, "\"dump_styled\" tidak menerima argumen"));
+                }
+                commands.push(Command::DumpStyled { line });
             }
             "api_get" => {
                 if rest.is_empty() {
@@ -585,9 +613,25 @@ pub fn run(driver: &mut Driver, scenario: &Scenario) -> Report {
                 Err(e) => Some((false, e)),
                 Ok(t) => Some((!driver.screen().contains(&t), String::new())),
             },
+            Command::ExpectStyled { text, .. } => match sub(text, &vars) {
+                Err(e) => Some((false, e)),
+                Ok(t) => Some((driver.styled_screen().contains(&t), String::new())),
+            },
+            Command::ExpectNotStyled { text, .. } => match sub(text, &vars) {
+                Err(e) => Some((false, e)),
+                Ok(t) => Some((!driver.styled_screen().contains(&t), String::new())),
+            },
             Command::Dump { line, .. } => {
                 let screen = driver.screen();
                 let _ = writeln!(report.log, "dump (baris {line}):");
+                for row in screen.lines() {
+                    let _ = writeln!(report.log, "  {row}");
+                }
+                None
+            }
+            Command::DumpStyled { line, .. } => {
+                let screen = driver.styled_screen();
+                let _ = writeln!(report.log, "dump_styled (baris {line}):");
                 for row in screen.lines() {
                     let _ = writeln!(report.log, "  {row}");
                 }
@@ -719,6 +763,15 @@ pub fn run(driver: &mut Driver, scenario: &Scenario) -> Report {
         let _ = writeln!(report.log, "layar saat gagal (baris {line}):");
         for row in driver.screen().lines() {
             let _ = writeln!(report.log, "  {row}");
+        }
+        if matches!(
+            cmd,
+            Command::ExpectStyled { .. } | Command::ExpectNotStyled { .. }
+        ) {
+            let _ = writeln!(report.log, "layar bergaya saat gagal (baris {line}):");
+            for row in driver.styled_screen().lines() {
+                let _ = writeln!(report.log, "  {row}");
+            }
         }
         let _ = writeln!(report.log, "5 perintah terakhir yang dieksekusi:");
         for prev in executed.iter().rev().take(5).rev() {
@@ -1215,5 +1268,31 @@ mod tests {
         let err = parse("expect_json name \"x\"\n").unwrap_err();
         assert!(err.contains("baris 1"), "got: {err}");
         assert!(err.contains("harus diawali"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_styled_commands_and_reject_bad_args() {
+        let s = parse(
+            "expect_styled \"<hl>a</hl>\"\nexpect_not_styled \"<err>b</err>\"\ndump_styled\n",
+        )
+        .unwrap();
+        assert_eq!(s.commands().len(), 3);
+        assert!(parse("dump_styled extra").unwrap_err().contains("baris 1"));
+    }
+
+    #[test]
+    fn expect_styled_fails_when_plain_text_lacks_style_and_passes_when_styled() {
+        let mut d = Driver::new(80, 24);
+        let red_scenario = parse("expect_styled \"<hl>Email</hl>\"").unwrap();
+        let red_report = run(&mut d, &red_scenario);
+        assert_eq!(red_report.failures, 1);
+        assert!(red_report.log.contains("layar bergaya saat gagal"));
+
+        let green_scenario =
+            parse("expect_styled \"<focus>\"\nexpect_not_styled \"<err>FATAL</err>\"\ndump_styled")
+                .unwrap();
+        let green_report = run(&mut d, &green_scenario);
+        assert_eq!(green_report.failures, 0, "{}", green_report.log);
+        assert!(green_report.log.contains("dump_styled (baris 3):"));
     }
 }
