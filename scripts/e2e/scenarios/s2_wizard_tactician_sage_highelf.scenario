@@ -1,0 +1,111 @@
+# S2 E2E: Multiclass Wizard 5 (Evoker) + Tactician 3, Sage (XPHB), High Elf (XPHB)
+size 120 40
+
+# 1. Login
+expect_styled "<focus>┌ Login"
+type "test@gmail.com"
+key Tab
+expect "│_"
+type "test"
+key Enter
+expect "Characters"
+
+# 2. Start new character builder
+key n
+expect_styled "<focus>[1. Class]</focus>"
+
+# 3. Class: Wizard (XPHB) -> Level 5 (Evoker)
+key x
+type "Wizard"
+expect "Wizard"
+key Enter
+expect_styled "<focus>"
+
+# Raise level to 2 -> Arcane Tradition modal appears, pick first subclass
+key +
+expect "Choose Arcane Tradition"
+key Enter
+
+# Raise level to 5
+key +
+key +
+key +
+expect "Level: 5"
+
+# Fill 2 Wizard Skill Proficiencies (slots 1 and 2 at L1), then Tab to Background
+key Down
+key Down
+key Enter
+expect_styled "<hl>>> Arcana"
+key Enter
+key Down
+key Enter
+key Down
+expect_styled "<hl>>> History"
+key Enter
+key Tab
+expect_styled "<ok>1. Class✓</ok>"
+expect_styled "<focus>[2. Background]</focus>"
+
+# 4. Background: Sage (XPHB)
+type "Sage"
+expect "Sage"
+key Enter
+expect_styled "<focus>[3. Species]</focus>"
+
+# 5. Species: Elf (XPHB)
+type "Elf"
+expect "Elf"
+key Enter
+expect_styled "<hl>>> Elf [XPHB]"
+key Enter
+expect_styled "<focus>[4. Languages]</focus>"
+
+# 6. Languages
+key Enter
+expect_styled "<focus>[5. Abilities]</focus>"
+
+# 7. Abilities: switch to Manual Entry (Tab x2), move to INT (Down x3), raise to 16 (+ x6)
+key Tab
+key Tab
+key Down
+key Down
+key Down
+key +
+key +
+key +
+key +
+key +
+key +
+key Enter
+expect_styled "<focus>[6. Equipment]</focus>"
+
+# 8. Equipment: Option B (Gold) via Tab, then Enter to Summary
+key Tab
+key Enter
+expect_styled "<focus>┌ Character Name *"
+
+# 9. Summary: type name and Save
+type "Biru E2E"
+key Enter
+expect "Biru E2E"
+
+# 10. Multiclass to Tactician 3 via EditCharacter
+key e
+expect "Edit Character"
+key BackTab
+key a
+type "Tactician"
+key Enter
+key +
+key +
+
+# 11. Verify backend truth
+newest_character
+api_get /characters/{id}
+expect_json /name "Biru E2E"
+expect_json /background_id 21
+api_get /characters/{id}/sheet
+expect_json /total_level 8
+expect_json /proficiency_bonus 3
+api_get /characters/{id}/classes

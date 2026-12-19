@@ -207,6 +207,7 @@ impl Driver {
 
     /// Send a key press to the app and redraw.
     pub fn press(&mut self, code: KeyCode, modifiers: KeyModifiers) {
+        let _guard = self._rt.enter();
         let event = Event::Key(KeyEvent::new(code, modifiers));
         self.app.handle_event(event);
         self.redraw();
@@ -235,6 +236,64 @@ impl Driver {
             lines.push(line);
         }
         lines.join("\n")
+    }
+
+    /// The current screen with semantic style tags (`<hl>`, `<err>`, `<ok>`,
+    /// `<focus>`) wrapping styled spans, right-hand plain spaces trimmed.
+    pub fn styled_screen(&self) -> String {
+        let buf = self.terminal.backend().buffer();
+        let mut lines: Vec<String> = Vec::with_capacity(buf.area.height as usize);
+
+        for y in 0..buf.area.height {
+            let mut end = buf.area.width as usize;
+            while end > 0 {
+                let cell = &buf[((end - 1) as u16, y)];
+                if cell.symbol() == " " && cell_style_tag(cell).is_none() {
+                    end -= 1;
+                } else {
+                    break;
+                }
+            }
+
+            let mut line = String::new();
+            let mut open_tag: Option<&'static str> = None;
+            for x in 0..end {
+                let cell = &buf[(x as u16, y)];
+                let tag = cell_style_tag(cell);
+                if tag != open_tag {
+                    if let Some(prev) = open_tag {
+                        line.push_str(&format!("</{prev}>"));
+                    }
+                    if let Some(next) = tag {
+                        line.push_str(&format!("<{next}>"));
+                    }
+                    open_tag = tag;
+                }
+                line.push_str(cell.symbol());
+            }
+            if let Some(prev) = open_tag {
+                line.push_str(&format!("</{prev}>"));
+            }
+            lines.push(line);
+        }
+
+        lines.join("\n")
+    }
+}
+
+fn cell_style_tag(cell: &ratatui::buffer::Cell) -> Option<&'static str> {
+    use ratatui::style::{Color, Modifier};
+
+    if cell.bg != Color::Reset || cell.modifier.contains(Modifier::REVERSED) {
+        Some("hl")
+    } else if cell.fg == Color::Red {
+        Some("err")
+    } else if cell.fg == Color::Green {
+        Some("ok")
+    } else if cell.fg == Color::Cyan {
+        Some("focus")
+    } else {
+        None
     }
 }
 
@@ -489,5 +548,57 @@ mod tests {
         let m = if mp < 10 { mp + 3 } else { mp - 9 };
         let y = if m <= 2 { y + 1 } else { y };
         format!("{y:04}-{m:02}-{d:02} {h:02}:{mi:02}:{s:02}")
+    }
+
+    #[test]
+    fn styled_screen_marks_highlight_focus_error_and_ok_spans() {
+        use ratatui::{
+            style::{Color, Modifier, Style},
+            text::{Line, Span},
+            widgets::Paragraph,
+        };
+
+        let mut d = Driver::new(60, 5);
+        d.terminal
+            .draw(|f| {
+                let p = Paragraph::new(vec![
+                    Line::from(Span::styled(
+                        ">> History",
+                        Style::default().bg(Color::Cyan).fg(Color::Black),
+                    )),
+                    Line::from(vec![
+                        Span::styled(
+                            "[1. Class]",
+                            Style::default()
+                                .fg(Color::Cyan)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Span::raw(" "),
+                        Span::styled("OK", Style::default().fg(Color::Green)),
+                        Span::raw(" "),
+                        Span::styled("ERR", Style::default().fg(Color::Red)),
+                    ]),
+                ]);
+                f.render_widget(p, f.area());
+            })
+            .unwrap();
+
+        let styled = d.styled_screen();
+        assert!(styled.contains("<hl>>> History</hl>"), "styled:\n{styled}");
+        assert!(
+            styled.contains("<focus>[1. Class]</focus> <ok>OK</ok> <err>ERR</err>"),
+            "styled:\n{styled}"
+        );
+    }
+
+    #[test]
+    fn styled_screen_detects_login_tab_focus_shift() {
+        let mut d = Driver::new(100, 30);
+        let before = d.styled_screen();
+        d.press(KeyCode::Tab, KeyModifiers::NONE);
+        let after = d.styled_screen();
+        assert_ne!(before, after, "Tab on login screen must shift styled focus");
+        assert!(before.contains("<focus>"), "before must have <focus>");
+        assert!(after.contains("<focus>"), "after must have <focus>");
     }
 }
