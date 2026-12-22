@@ -11,9 +11,9 @@ pub mod rules;
 
 pub use auth::{AuthResponse, LoginRequest, SignupRequest};
 pub use character::{
-    AddProficiencyRequest, AsiChoiceRequest, CharacterFeat, CharacterHitDice, CharacterProficiency,
-    DecisionPoint, DecisionPointChoice, DecisionStatus, PatchProficiencyRequest,
-    ProgressionManifest, UpdateCharacterRequest,
+    AddProficiencyRequest, CharacterFeat, CharacterHitDice, CharacterProficiency, DecisionPoint,
+    DecisionPointChoice, DecisionStatus, PatchProficiencyRequest, ProgressionManifest,
+    UpdateCharacterRequest,
 };
 pub use character_sheet::total_level_from_class_responses;
 pub use compendium::{

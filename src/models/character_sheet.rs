@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 /// independent of XP.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SheetSpellcasting {
+    /// `None` in caches written before the id was kept.
+    #[serde(default)]
+    pub class_id: Option<i32>,
     #[serde(default)]
     pub class_name: String,
     #[serde(default)]
