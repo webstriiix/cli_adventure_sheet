@@ -37,12 +37,8 @@ pub fn property_description(code: &str) -> &'static str {
         "L" => {
             "Attacking with it in the Attack action allows one extra attack as a Bonus Action with a different Light weapon. That attack's damage leaves out your ability modifier unless it is negative."
         }
-        "LD" => {
-            "Fires once per action, Bonus Action or Reaction, even if you have more attacks."
-        }
-        "R" => {
-            "Your reach is 5 ft. longer with this weapon, including for Opportunity Attacks."
-        }
+        "LD" => "Fires once per action, Bonus Action or Reaction, even if you have more attacks.",
+        "R" => "Your reach is 5 ft. longer with this weapon, including for Opportunity Attacks.",
         "RLD" => {
             "Fires the number of shots shown in the property, then must be reloaded before it fires again."
         }
@@ -88,11 +84,15 @@ pub fn weapon_damage(item: &Item, ability_mod: i32) -> String {
         "B" => " Bludgeoning",
         "P" => " Piercing",
         "S" => " Slashing",
-        "R" => " Radiant",
+        "R" => "Your reach is 5 ft. longer with this weapon, including for Opportunity Attacks.",
         "N" => " Necrotic",
-        "F" => " Fire",
+        "F" => {
+            "Choose Strength or Dexterity for the attack. The same modifier applies to the attack roll and the damage roll."
+        }
         "C" => " Cold",
-        "L" => " Lightning",
+        "L" => {
+            "Attacking with it in the Attack action allows one extra attack as a Bonus Action with a different Light weapon. That attack's damage leaves out your ability modifier unless it is negative."
+        }
         "O" => " Force",
         _ => "",
     };

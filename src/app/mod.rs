@@ -776,7 +776,8 @@ impl App {
         let unarmed_desc = "A melee attack with your own body. Pick one effect:\n\n\
             Damage: make an attack roll. A hit deals Bludgeoning damage of 1 + your Strength modifier.\n\n\
             Grapple: the target saves with Strength or Dexterity, its choice, or is Grappled.\n\n\
-            Shove: the target makes the same save, or you knock it Prone or push it 5 feet away. Both saves use DC 8 + your Strength modifier + your Proficiency Bonus.";
+            Shove: the target makes the same save, or you knock it Prone or push it 5 feet away.\n\n\
+            Both saves use DC 8 + your Strength modifier + your Proficiency Bonus.";
 
         let (unarmed_mod, unarmed_damage) = self.unarmed_strike(str_mod, dex_mod);
         derived.push(crate::models::actions::ActionEntry {
