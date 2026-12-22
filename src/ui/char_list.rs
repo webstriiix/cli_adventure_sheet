@@ -28,13 +28,15 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     frame.render_widget(title, chunks[0]);
 
     if app.characters.is_empty() {
-        let empty = Paragraph::new("  No characters yet. Press N to create one.")
-            .style(Style::default().fg(Color::DarkGray))
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_style(Style::default().fg(Color::Gray)),
-            );
+        let empty = Paragraph::new(
+            "  No characters yet. Press N to create one or I to import a JSON file.",
+        )
+        .style(Style::default().fg(Color::DarkGray))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Gray)),
+        );
         frame.render_widget(empty, chunks[1]);
     } else {
         let items: Vec<ListItem> = app
@@ -116,12 +118,16 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         Span::raw(" navigate  "),
         Span::styled("Enter", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(" view/resume  "),
-        Span::styled("E", Style::default().add_modifier(Modifier::BOLD)),
+        Span::styled("e", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(" edit  "),
+        Span::styled("E", Style::default().add_modifier(Modifier::BOLD)),
+        Span::raw(" raw edit  "),
         Span::styled("D", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(" delete  "),
         Span::styled("N", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(" new  "),
+        Span::styled("I", Style::default().add_modifier(Modifier::BOLD)),
+        Span::raw(" import  "),
         Span::styled("R", Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(" refresh  "),
         Span::styled("L", Style::default().add_modifier(Modifier::BOLD)),
@@ -196,6 +202,88 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         frame.render_widget(Clear, popup_area);
         frame.render_widget(popup, popup_area);
     }
+
+    if let Some(prompt) = &app.ui.import_prompt {
+        render_import_prompt(prompt, frame, area);
+    }
+}
+
+/// Popup for importing a character from a JSON file.
+fn render_import_prompt(
+    prompt: &crate::app::ui_state::ImportPrompt,
+    frame: &mut Frame,
+    area: ratatui::layout::Rect,
+) {
+    use crate::app::ui_state::ImportPrompt;
+
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let (title, lines) = match prompt {
+        ImportPrompt::Path { input, errors } => {
+            let mut lines = vec![
+                Line::from("Path to the character JSON file:"),
+                Line::from(Span::styled(
+                    input.display_with_cursor(),
+                    Style::default().fg(Color::Yellow),
+                )),
+                Line::from(""),
+            ];
+            lines.extend(errors.iter().map(|e| {
+                Line::from(Span::styled(
+                    format!("✗ {e}"),
+                    Style::default().fg(Color::Red),
+                ))
+            }));
+            lines.push(Line::from(Span::styled(
+                "[Enter] Check file    [Esc] Cancel",
+                bold,
+            )));
+            (" Import Character ", lines)
+        }
+        ImportPrompt::Review(prepared) => {
+            let mut lines: Vec<Line> = prepared
+                .summary
+                .iter()
+                .map(|s| Line::from(s.as_str()))
+                .collect();
+            lines.push(Line::from(""));
+            lines.extend(prepared.warnings.iter().map(|w| {
+                Line::from(Span::styled(
+                    format!("! {w}"),
+                    Style::default().fg(Color::Yellow),
+                ))
+            }));
+            lines.push(Line::from(Span::styled(
+                "[Enter] Import    [Esc] Back",
+                bold,
+            )));
+            (" Import This Character? ", lines)
+        }
+    };
+
+    let width = (area.width * 80 / 100).max(20).min(area.width);
+    let inner_width = usize::from(width.saturating_sub(2)).max(1);
+    // Word wrapping can need one more row than the plain character count.
+    let rows: usize = lines
+        .iter()
+        .map(|l| match l.width().div_ceil(inner_width) {
+            0 | 1 => 1,
+            n => n + 1,
+        })
+        .sum();
+    let height = u16::try_from(rows + 2).unwrap_or(u16::MAX).min(area.height);
+    let popup_area = centered_popup(area, 80, height);
+    let popup = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
+        Block::default()
+            .title(title)
+            .borders(Borders::ALL)
+            .border_style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+    );
+    frame.render_widget(Clear, popup_area);
+    frame.render_widget(popup, popup_area);
 }
 
 fn centered_popup(
