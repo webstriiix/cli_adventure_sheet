@@ -19,9 +19,12 @@
 //!   `API_DOCUMENTATION.md`, so those steps are not emitted (see the
 //!   `skipped` notes on [`SubmissionPlan`]).
 
-use crate::models::app_state::BuilderState;
+use crate::models::app_state::{
+    BuilderAsiChoice, BuilderClassEntry, BuilderMode, BuilderSpellPick, BuilderState,
+};
 use crate::models::character::{
-    CreateCharacterRequest, LevelUpRequest, SkillGrant, SkillLevel, SkillSource,
+    AsiChoiceRequest, CreateCharacterRequest, LevelUpRequest, SkillGrant, SkillLevel, SkillSource,
+    UpdateCharacterRequest,
 };
 use serde_json::json;
 
@@ -31,11 +34,8 @@ use serde_json::json;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Post,
-    #[allow(dead_code)] // planned-but-unused methods kept for API completeness
     Patch,
-    #[allow(dead_code)]
     Put,
-    #[allow(dead_code)]
     Delete,
 }
 
@@ -67,7 +67,7 @@ pub struct PlanStep {
 }
 
 impl PlanStep {
-    fn new(
+    pub fn new(
         name: impl Into<String>,
         method: Method,
         path: impl Into<String>,
@@ -163,14 +163,25 @@ pub fn canonical_skill(name: &str) -> Option<&'static str> {
     STANDARD_SKILLS_LOWER.iter().copied().find(|s| *s == norm)
 }
 
-fn skills_section(b: &BuilderState) -> Vec<SkillGrant> {
+/// Display name ("Sleight of Hand") for a canonical lowercase skill name, taken
+/// from the builder's standard skill list. Unknown names pass through unchanged.
+pub fn skill_display_name(canonical: &'static str) -> &'static str {
+    crate::ui::builder::step_class::ALL_STANDARD_SKILLS
+        .iter()
+        .copied()
+        .find(|display| display.to_lowercase() == canonical)
+        .unwrap_or(canonical)
+}
+
+fn skills_section(b: &BuilderState, background_fixed: &[String]) -> Vec<SkillGrant> {
     let mut out: Vec<SkillGrant> = Vec::new();
-    let mut push = |name: &str, level: SkillLevel, source: SkillSource| {
+    let mut push = |name: &str, level: SkillLevel, source: SkillSource, grant_key: Option<&str>| {
         if let Some(lower) = canonical_skill(name) {
             let grant = SkillGrant {
                 skill: lower.to_string(),
                 level,
                 source,
+                grant_key: grant_key.map(str::to_string),
             };
             if !out.iter().any(|g| g.skill == grant.skill) {
                 out.push(grant);
@@ -178,35 +189,119 @@ fn skills_section(b: &BuilderState) -> Vec<SkillGrant> {
         }
     };
     for s in &b.skill_choices {
-        push(s, SkillLevel::Proficiency, SkillSource::Class);
+        push(s, SkillLevel::Proficiency, SkillSource::Class, None);
     }
     if let Some(ref s) = b.race_skill_choice {
-        push(s, SkillLevel::Proficiency, SkillSource::Species);
+        push(s, SkillLevel::Proficiency, SkillSource::Species, None);
+    }
+    if let Some(ref s) = b.keen_senses_choice {
+        push(s, SkillLevel::Proficiency, SkillSource::Species, None);
+    }
+    for s in b
+        .grant_choices
+        .get(crate::app::species_options::SKILL_KEY)
+        .into_iter()
+        .flatten()
+    {
+        push(s, SkillLevel::Proficiency, SkillSource::Species, None);
     }
     for s in &b.feat_skill_choices {
-        push(s, SkillLevel::Proficiency, SkillSource::Feat);
+        push(s, SkillLevel::Proficiency, SkillSource::Feat, None);
+    }
+    // Class/subclass grants that pick skills (e.g. Tactician Scholar bonus
+    // proficiencies) are class-sourced proficiencies, keyed by their grant.
+    for (gk, picks) in &b.grant_choices {
+        if gk.ends_with(":skill") {
+            for s in picks {
+                push(s, SkillLevel::Proficiency, SkillSource::Class, Some(gk));
+            }
+        }
+    }
+    // Fixed background proficiencies. A duplicate of a skill granted earlier
+    // (class, species, feat) is dropped by `push`, so the replacement pick
+    // below is the only extra proficiency the background adds in that case.
+    for s in background_fixed {
+        push(s, SkillLevel::Proficiency, SkillSource::Background, None);
     }
     for s in &b.background_skill_replacements {
-        push(s, SkillLevel::Proficiency, SkillSource::Background);
+        push(s, SkillLevel::Proficiency, SkillSource::Background, None);
     }
     // Expertise last: upgrade the matching proficiency in place if we already
     // grant it, otherwise emit it on its own. Never invents a proficiency the
     // player did not take (the picker only offers the intersection).
-    if let Some(ref s) = b.expertise_choice
-        && let Some(lower) = canonical_skill(s)
-    {
-        match out.iter_mut().find(|g| g.skill == lower) {
-            Some(existing) => existing.level = SkillLevel::Expertise,
-            None => out.push(SkillGrant {
-                skill: lower.to_string(),
-                level: SkillLevel::Expertise,
-                source: SkillSource::Class,
-            }),
+    // Each pick keeps the key of the grant that produced it (`None` for the
+    // standalone expertise choice).
+    let expertise: Vec<(String, Option<String>)> = b
+        .grant_choices
+        .iter()
+        .filter(|(gk, _)| gk.ends_with(":expertise"))
+        .flat_map(|(gk, picks)| picks.iter().map(move |p| (p.clone(), Some(gk.clone()))))
+        .chain(b.expertise_choice.iter().map(|p| (p.clone(), None)))
+        .collect();
+    for (s, gk) in &expertise {
+        if let Some(lower) = canonical_skill(s) {
+            match out.iter_mut().find(|g| g.skill == lower) {
+                Some(existing) => {
+                    existing.level = SkillLevel::Expertise;
+                    if gk.is_some() {
+                        existing.grant_key = gk.clone();
+                    }
+                }
+                None => out.push(SkillGrant {
+                    skill: lower.to_string(),
+                    level: SkillLevel::Expertise,
+                    source: SkillSource::Class,
+                    grant_key: gk.clone(),
+                }),
+            }
         }
     }
-    // NOTE: background fixed skills are applied server-side from the
-    // background_id; only player-chosen background skills would need a grant.
     out
+}
+
+/// Languages for `CreateCharacterRequest.languages`: the picked standard
+/// languages first, then any `:language` grant picks, deduplicated in order.
+fn merged_languages(b: &BuilderState) -> Vec<String> {
+    let mut langs = b.chosen_languages.clone();
+    for (gk, picks) in &b.grant_choices {
+        if gk.ends_with(":language") {
+            for l in picks {
+                if !langs.contains(l) {
+                    langs.push(l.clone());
+                }
+            }
+        }
+    }
+    langs
+}
+
+/// The source level encoded in a grant key
+/// (`class:<src>:<class>:<feature>:<level>:<type>`).
+fn grant_key_level(gk: &str) -> Option<i32> {
+    gk.split(':').nth(4)?.parse().ok()
+}
+
+/// `masteries` payload items. Grant-driven picks carry their `grant_key` and
+/// source level; without any `:weapon_mastery` grant the legacy flat list is
+/// sent unchanged (source level 1, no grant key).
+fn weapon_mastery_items(b: &BuilderState) -> Vec<serde_json::Value> {
+    let mut items: Vec<serde_json::Value> = Vec::new();
+    for (gk, picks) in &b.grant_choices {
+        if gk.ends_with(":weapon_mastery") {
+            let level = grant_key_level(gk).unwrap_or(1);
+            for name in picks {
+                items.push(json!({ "mastery_name": name, "source_level": level, "grant_key": gk }));
+            }
+        }
+    }
+    if items.is_empty() {
+        items = b
+            .weapon_mastery_choices
+            .iter()
+            .map(|name| json!({ "mastery_name": name, "source_level": 1 }))
+            .collect();
+    }
+    items
 }
 
 // ── Planner ───────────────────────────────────────────────────────────────────
@@ -219,13 +314,28 @@ pub struct PlanInputs {
     /// Concrete subclass id to take when the character reaches the unlock
     /// level, resolved by the caller from the compendium.
     pub subclass_id: Option<i32>,
-    /// Inventory items in the player's chosen Option A package, already
-    /// resolved to item ids: `(item_id, quantity)`.
+    /// Starting items: `(item_id, quantity)`.
     pub equipment_items: Vec<(i32, i32)>,
-    /// Gold awarded for Option B (0 when Option A was chosen).
+    /// Starting gold of the chosen class and background packages.
     pub gold_gp: i32,
     /// Backend ids for the race lineage (if a lineage was selected).
     pub race_lineage: Option<LineageSelection>,
+    /// Fixed skill proficiencies granted by the selected background
+    /// (mechanic keys such as `"arcana"`), sent as Background-sourced skills.
+    pub background_fixed_skills: Vec<String>,
+    /// Multiclass classes after the primary one, in the order they were added.
+    pub additional_classes: Vec<MulticlassPlanInput>,
+}
+
+/// One additional class (multiclass entry after the primary) to add to the character.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MulticlassPlanInput {
+    pub class_id: i32,
+    /// Final level of this class.
+    pub level: i32,
+    /// Level at which this class takes its subclass.
+    pub subclass_unlock_level: i32,
+    pub subclass_id: Option<i32>,
 }
 
 /// A resolved race lineage selection.
@@ -234,6 +344,70 @@ pub struct LineageSelection {
     pub race_lineage_id: i32,
     pub spellcasting_ability: Option<String>,
     pub chosen_cantrip_name: Option<String>,
+}
+
+/// One `POST /characters/{id}/asi-choice` step for a structured choice.
+fn asi_choice_step(c: &BuilderAsiChoice) -> PlanStep {
+    let req = if let Some(feat_id) = c.feat_id {
+        AsiChoiceRequest {
+            bump_str: None,
+            bump_dex: None,
+            bump_con: None,
+            bump_int: None,
+            bump_wis: None,
+            bump_cha: None,
+            feat_id: Some(feat_id),
+            source_type: Some("asi".to_string()),
+            gained_at_level: Some(c.level),
+            class_id: Some(c.class_id),
+        }
+    } else {
+        let bump = |i: usize| (c.bumps[i] > 0).then_some(c.bumps[i]);
+        AsiChoiceRequest {
+            bump_str: bump(0),
+            bump_dex: bump(1),
+            bump_con: bump(2),
+            bump_int: bump(3),
+            bump_wis: bump(4),
+            bump_cha: bump(5),
+            feat_id: None,
+            source_type: Some("level".to_string()),
+            gained_at_level: Some(c.level),
+            class_id: Some(c.class_id),
+        }
+    };
+    PlanStep::new(
+        format!("asi choice at level {}", c.level),
+        Method::Post,
+        "/characters/{id}/asi-choice",
+        serde_json::to_value(&req).unwrap_or_default(),
+    )
+}
+
+/// `POST /characters/{id}/spells` for one pick of the Spells step.
+fn spell_pick_step(pick: &BuilderSpellPick) -> Option<PlanStep> {
+    let (kind, id) = pick.source.split_once(':')?;
+    let id: i32 = id.parse().ok()?;
+    let mut body = json!({
+        "spell_id": pick.spell_id,
+        "is_prepared": pick.prepared,
+        "source_type": kind,
+        "in_spellbook": pick.in_spellbook,
+        // Feat spells do not count against a class's prepared spells.
+        "always_prepared": kind == "feat",
+    });
+    let source_field = if kind == "feat" {
+        "source_feat_id"
+    } else {
+        "source_class_id"
+    };
+    body[source_field] = json!(id);
+    Some(PlanStep::new(
+        format!("add spell {}", pick.spell_id),
+        Method::Post,
+        "/characters/{id}/spells",
+        body,
+    ))
 }
 
 /// Build the ordered submission plan. Pure: no I/O, no network.
@@ -247,7 +421,7 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
 
     // ── 1. Create character (with skills; no max_hp) ──
     let total = |i: usize| b.abilities[i] + b.bg_ability_bonuses[i];
-    let skills = skills_section(b);
+    let skills = skills_section(b, &inputs.background_fixed_skills);
     let create = CreateCharacterRequest {
         name: b.name.value().trim().to_string(),
         class_id,
@@ -262,22 +436,25 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
         charisma: total(5),
         bonus_feat_id: b.bonus_feat_id,
         background_feat_id: b.background_feat_id,
-        languages: if b.chosen_languages.is_empty() {
-            None
-        } else {
-            Some(b.chosen_languages.clone())
+        languages: {
+            let langs = merged_languages(b);
+            if langs.is_empty() { None } else { Some(langs) }
         },
         skills: if skills.is_empty() {
             None
         } else {
             Some(skills)
         },
-        gp: if b.equipment_option == Some(1) && inputs.gold_gp > 0 {
+        gp: if inputs.gold_gp > 0 {
             Some(inputs.gold_gp)
         } else {
             None
         },
         notes: crate::app::events::builder::build_notes(b),
+        size: b
+            .grant_choices
+            .get(crate::app::species_options::SIZE_KEY)
+            .and_then(|picks| picks.first().cloned()),
     };
     let mut create_step = PlanStep::new(
         "create character",
@@ -287,6 +464,53 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
     );
     create_step.creates_character = true;
     steps.push(create_step);
+
+    // ── 1b. Ability of an origin Magic Initiate ──
+    // Creating the character adds the feat without one, and no endpoint edits
+    // a feat, so it is replaced before anything else depends on it.
+    for (feat, ability, source) in [
+        (
+            b.background_feat_id,
+            &b.background_feat_ability,
+            "background",
+        ),
+        (b.bonus_feat_id, &b.bonus_feat_ability, "race"),
+    ] {
+        let (Some(feat_id), Some(ability)) = (feat, ability) else {
+            continue;
+        };
+        steps.push(PlanStep::new(
+            format!("replace {source} feat"),
+            Method::Delete,
+            format!("/characters/{{id}}/feats/{feat_id}"),
+            json!({}),
+        ));
+        steps.push(PlanStep::new(
+            format!("set {source} feat ability"),
+            Method::Post,
+            "/characters/{id}/feats",
+            json!({
+                "feat_id": feat_id,
+                "chosen_ability": ability,
+                "source_type": source,
+            }),
+        ));
+    }
+
+    // ── 1c. Tool the background lets the player choose ──
+    for tool in b
+        .grant_choices
+        .get(crate::app::equipment::BG_TOOL_KEY)
+        .into_iter()
+        .flatten()
+    {
+        steps.push(PlanStep::new(
+            format!("add tool proficiency {tool}"),
+            Method::Post,
+            "/characters/{id}/proficiencies",
+            json!({ "category": "tool", "name": tool, "source": "background" }),
+        ));
+    }
 
     // ── 2. Level-ups, one per level 2..=N ──
     let hp_method = b.hp_method.as_wire();
@@ -309,6 +533,73 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
         ));
     }
 
+    // ── 2b. Structured ASI / feat choices for the primary class ──
+    // Sent AFTER the level-ups: the backend increments stats in SQL, so the
+    // create request never carries these bumps.
+    let mut asi_choices: Vec<&BuilderAsiChoice> = b
+        .structured_asi_choices
+        .iter()
+        .filter(|c| c.class_id == class_id && c.level <= b.level)
+        .collect();
+    asi_choices.sort_by_key(|c| c.level);
+    for choice in asi_choices {
+        steps.push(asi_choice_step(choice));
+    }
+
+    // ── 2c. Additional (multiclass) classes, in entry order ──
+    // Each class is added at level 1, then leveled to its final level. Its
+    // subclass is sent with the level-up at its unlock level; its ASI choices
+    // follow. These come after the primary's ASI so prerequisites can use them.
+    for mc in &inputs.additional_classes {
+        let mc_class = mc.class_id;
+        steps.push(PlanStep::new(
+            format!("add class {mc_class}"),
+            Method::Post,
+            "/characters/{id}/classes",
+            json!({
+                "class_id": mc_class,
+                "ignore_prerequisites": b.is_manual_mode(),
+            }),
+        ));
+        if mc.subclass_unlock_level == 1
+            && let Some(sc) = mc.subclass_id
+        {
+            steps.push(PlanStep::new(
+                format!("set class {mc_class} to level 1 with subclass"),
+                Method::Patch,
+                format!("/characters/{{id}}/classes/{mc_class}"),
+                json!({ "level": 1, "subclass_id": sc }),
+            ));
+        }
+        for level in 2..=mc.level {
+            let subclass_for_call = if level == mc.subclass_unlock_level {
+                mc.subclass_id
+            } else {
+                None
+            };
+            let req = LevelUpRequest {
+                hp_method: hp_method.to_string(),
+                hp_roll: None,
+                subclass_id: subclass_for_call,
+            };
+            steps.push(PlanStep::new(
+                format!("class {mc_class} level up to {level}"),
+                Method::Post,
+                format!("/characters/{{id}}/classes/{mc_class}/level-up"),
+                serde_json::to_value(&req).unwrap_or_default(),
+            ));
+        }
+        let mut mc_asi: Vec<&BuilderAsiChoice> = b
+            .structured_asi_choices
+            .iter()
+            .filter(|c| c.class_id == mc_class && c.level <= mc.level)
+            .collect();
+        mc_asi.sort_by_key(|c| c.level);
+        for choice in mc_asi {
+            steps.push(asi_choice_step(choice));
+        }
+    }
+
     // ── 3. Race lineage ──
     if let Some(l) = &inputs.race_lineage {
         steps.push(PlanStep::new(
@@ -324,12 +615,8 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
     }
 
     // ── 4. Weapon masteries ──
-    if !b.weapon_mastery_choices.is_empty() {
-        let masteries: Vec<serde_json::Value> = b
-            .weapon_mastery_choices
-            .iter()
-            .map(|name| json!({ "mastery_name": name, "source_level": 1 }))
-            .collect();
+    let masteries = weapon_mastery_items(b);
+    if !masteries.is_empty() {
         steps.push(PlanStep::new(
             "set weapon masteries",
             Method::Put,
@@ -339,9 +626,7 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
     }
 
     // ── 5. Spells ──
-    // TODO(Batch 7b): distinguish known vs prepared spells once the backend
-    // exposes it. Until then every chosen spell is added with
-    // `is_prepared: true`, matching the previous behaviour.
+    steps.extend(b.spell_picks.iter().filter_map(spell_pick_step));
     for spell_id in &b.known_spells {
         steps.push(PlanStep::new(
             format!("add spell {spell_id}"),
@@ -352,15 +637,13 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
     }
 
     // ── 6. Equipment ──
-    if b.equipment_option == Some(0) {
-        for (item_id, qty) in &inputs.equipment_items {
-            steps.push(PlanStep::new(
-                format!("add inventory item {item_id}"),
-                Method::Post,
-                "/characters/{id}/inventory",
-                json!({ "item_id": item_id, "quantity": qty }),
-            ));
-        }
+    for (item_id, qty) in &inputs.equipment_items {
+        steps.push(PlanStep::new(
+            format!("add inventory item {item_id}"),
+            Method::Post,
+            "/characters/{id}/inventory",
+            json!({ "item_id": item_id, "quantity": qty }),
+        ));
     }
 
     SubmissionPlan { steps, skipped }
@@ -436,48 +719,312 @@ pub enum RunOutcome {
 }
 
 /// Snapshot of an existing character before editing, used by `build_edit_plan`.
-#[allow(dead_code)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Captured once by `App::open_builder_edit` (via `hydrate_edit_builder`) and
+/// stored in `BuilderMode::Edit`. Everything here is the server's state at open
+/// time; the live builder state is compared against it when saving.
+#[derive(Debug, Clone, PartialEq)]
 pub struct EditBaseline {
     pub character_id: uuid::Uuid,
+    /// Full character as fetched (name, languages, ability scores, ...).
+    pub character: crate::models::character::Character,
     pub name: String,
+    /// Primary class / level / subclass (mirrors `classes[0]`).
     pub class_id: Option<i32>,
     pub level: i32,
     pub subclass_id: Option<i32>,
+    /// Every class the character had, primary first.
+    pub classes: Vec<crate::models::app_state::BuilderClassEntry>,
+    pub proficiencies: Vec<crate::models::character::CharacterProficiency>,
+    /// Decision points the manifest reported as `Complete` when the builder was
+    /// opened (ASI picks, grants, weapon masteries, ...). Keyed by
+    /// (class_name, source_slug, level, choice_type, grant_key) when merged, so
+    /// they keep their completed state while the live preview is re-computed.
+    /// Replaces an `asi_levels_filled` list: a plain (class, level) pair cannot
+    /// tell a skill grant from an ASI at the same level.
+    pub completed_points: Vec<crate::models::character::DecisionPoint>,
     pub weapon_mastery_choices: Vec<String>,
     pub known_spells: Vec<i32>,
 }
 
+/// Live class list of the builder (primary first). Falls back to the primary
+/// class fields when no multiclass entries exist (legacy single-class state).
+fn live_class_entries(b: &BuilderState) -> Vec<BuilderClassEntry> {
+    if !b.multiclass_entries.is_empty() {
+        return b.multiclass_entries.clone();
+    }
+    b.class_id
+        .map(|class_id| BuilderClassEntry {
+            class_id,
+            class_name: String::new(),
+            source_slug: String::new(),
+            level: b.level,
+            subclass_id: b.subclass_id,
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        })
+        .into_iter()
+        .collect()
+}
+
+/// Server class list captured at open time, with the same fallback.
+fn baseline_class_entries(baseline: &EditBaseline) -> Vec<BuilderClassEntry> {
+    if !baseline.classes.is_empty() {
+        return baseline.classes.clone();
+    }
+    baseline
+        .class_id
+        .map(|class_id| BuilderClassEntry {
+            class_id,
+            class_name: String::new(),
+            source_slug: String::new(),
+            level: baseline.level,
+            subclass_id: baseline.subclass_id,
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        })
+        .into_iter()
+        .collect()
+}
+
+/// One `level-up` step for `class_id` at `level`, with the subclass attached
+/// when `level` is the class's unlock level.
+fn level_up_step(b: &BuilderState, class_id: i32, level: i32, e: &BuilderClassEntry) -> PlanStep {
+    let req = LevelUpRequest {
+        hp_method: b.hp_method.as_wire().to_string(),
+        hp_roll: None,
+        subclass_id: if level == e.subclass_unlock_level {
+            e.subclass_id
+        } else {
+            None
+        },
+    };
+    PlanStep::new(
+        format!("class {class_id} level up to {level}"),
+        Method::Post,
+        format!("/characters/{{id}}/classes/{class_id}/level-up"),
+        serde_json::to_value(&req).unwrap_or_default(),
+    )
+}
+
+/// The class level recorded in the baseline for `class_id`, if any.
+pub fn baseline_class_level(baseline: &EditBaseline, class_id: i32) -> Option<i32> {
+    baseline_class_entries(baseline)
+        .iter()
+        .find(|e| e.class_id == class_id)
+        .map(|e| e.level)
+}
+
+/// True when a row at `row_level` was already validated at creation: the
+/// class is in the baseline at a level at or above the row's level.
+pub fn past_baseline_level(baseline_level: Option<i32>, row_level: i32) -> bool {
+    matches!(baseline_level, Some(b) if row_level <= b)
+}
+
 /// Build an incremental edit plan comparing `b` against `baseline`.
-#[allow(dead_code)]
+///
+/// Never emits `POST /characters`: the character already exists. Classes that
+/// disappeared from the builder are reported in `skipped`, never deleted.
 pub fn build_edit_plan(baseline: &EditBaseline, b: &BuilderState) -> SubmissionPlan {
     let mut steps: Vec<PlanStep> = Vec::new();
+    let base_classes = baseline_class_entries(baseline);
+    let entries = live_class_entries(b);
 
-    if (b.level != baseline.level || b.subclass_id != baseline.subclass_id)
-        && let Some(class_id) = b.class_id.or(baseline.class_id)
-    {
+    // ── 0. Shrinks first: removed classes, then lowered levels ──
+    // The backend drops everything above a lowered level (ASIs, feats,
+    // masteries, HP) and deletes removed classes, so these run before the
+    // name change and before any level-up or new class.
+    for base in &base_classes {
+        if !entries.iter().any(|e| e.class_id == base.class_id) {
+            let name = if base.class_name.is_empty() {
+                format!("class {}", base.class_id)
+            } else {
+                base.class_name.clone()
+            };
+            steps.push(PlanStep::new(
+                format!("remove class {name}"),
+                Method::Delete,
+                format!("/characters/{{id}}/classes/{}", base.class_id),
+                json!(null),
+            ));
+        }
+    }
+    for e in &entries {
+        if let Some(base) = base_classes.iter().find(|c| c.class_id == e.class_id)
+            && e.level < base.level
+        {
+            steps.push(PlanStep::new(
+                format!("lower class {} to level {}", e.class_id, e.level),
+                Method::Post,
+                format!("/characters/{{id}}/classes/{}/level-down", e.class_id),
+                json!({ "level": e.level }),
+            ));
+        }
+    }
+
+    // ── a. Character row: name and `:language` grant picks ──
+    let mut merged_languages = baseline.character.languages.clone().unwrap_or_default();
+    let before_languages = merged_languages.len();
+    for (gk, picks) in &b.grant_choices {
+        if gk.ends_with(":language") {
+            for lang in picks {
+                if !merged_languages.contains(lang) {
+                    merged_languages.push(lang.clone());
+                }
+            }
+        }
+    }
+    let languages_changed = merged_languages.len() != before_languages;
+    let name_changed = b.name.value().trim() != baseline.name.trim();
+    if name_changed || languages_changed {
+        let mut req = UpdateCharacterRequest::from_character(&baseline.character);
+        req.name = b.name.value().trim().to_string();
+        req.languages = if merged_languages.is_empty() {
+            None
+        } else {
+            Some(merged_languages)
+        };
         steps.push(PlanStep::new(
-            "update class level",
-            Method::Patch,
-            format!("/characters/{{id}}/classes/{class_id}"),
-            json!({ "level": b.level, "subclass_id": b.subclass_id }),
+            "update character",
+            Method::Put,
+            "/characters/{id}",
+            serde_json::to_value(&req).unwrap_or_default(),
         ));
     }
 
-    if b.weapon_mastery_choices != baseline.weapon_mastery_choices {
-        let masteries: Vec<serde_json::Value> = b
-            .weapon_mastery_choices
-            .iter()
-            .map(|name| json!({ "mastery_name": name, "source_level": 1 }))
-            .collect();
+    // ── b. Classes: level-ups, PATCH for decreases / subclass changes, new classes ──
+    for e in &entries {
+        match base_classes.iter().find(|c| c.class_id == e.class_id) {
+            Some(base) => {
+                let mut subclass_sent = false;
+                if e.level > base.level {
+                    for level in (base.level + 1)..=e.level {
+                        if level == e.subclass_unlock_level && e.subclass_id.is_some() {
+                            subclass_sent = true;
+                        }
+                        steps.push(level_up_step(b, e.class_id, level, e));
+                    }
+                }
+                // Lowering is done by `level-down` above. A subclass change is
+                // PATCHed unless the class drops below its unlock level, where
+                // the backend clears the subclass itself.
+                let lowered = e.level < base.level;
+                let subclass_kept = !lowered || e.level >= e.subclass_unlock_level;
+                if e.subclass_id != base.subclass_id && !subclass_sent && subclass_kept {
+                    steps.push(PlanStep::new(
+                        format!("update class {} subclass", e.class_id),
+                        Method::Patch,
+                        format!("/characters/{{id}}/classes/{}", e.class_id),
+                        json!({ "level": e.level, "subclass_id": e.subclass_id }),
+                    ));
+                }
+            }
+            None => {
+                steps.push(PlanStep::new(
+                    format!("add class {}", e.class_id),
+                    Method::Post,
+                    "/characters/{id}/classes",
+                    json!({
+                        "class_id": e.class_id,
+                        "ignore_prerequisites": b.is_manual_mode(),
+                    }),
+                ));
+                if e.subclass_unlock_level == 1
+                    && let Some(sc) = e.subclass_id
+                {
+                    steps.push(PlanStep::new(
+                        format!("set class {} to level 1 with subclass", e.class_id),
+                        Method::Patch,
+                        format!("/characters/{{id}}/classes/{}", e.class_id),
+                        json!({ "level": 1, "subclass_id": sc }),
+                    ));
+                }
+                for level in 2..=e.level {
+                    steps.push(level_up_step(b, e.class_id, level, e));
+                }
+            }
+        }
+    }
+    // ── c. New structured ASI / feat choices ──
+    for c in &b.structured_asi_choices {
+        let Some(entry) = entries.iter().find(|e| e.class_id == c.class_id) else {
+            continue;
+        };
+        if c.level > entry.level {
+            continue;
+        }
+        let already_completed = baseline.completed_points.iter().any(|p| {
+            p.choice_type == "asi"
+                && p.level == c.level
+                && p.class_name
+                    .as_deref()
+                    .is_none_or(|n| n == entry.class_name || entry.class_name.is_empty())
+        });
+        if !already_completed {
+            steps.push(asi_choice_step(c));
+        }
+    }
+
+    // ── d. New `:skill` / `:expertise` picks ──
+    let mut seen: Vec<(String, &'static str)> = Vec::new();
+    for (gk, picks) in &b.grant_choices {
+        let proficiency_type = if gk.ends_with(":expertise") {
+            "expertise"
+        } else if gk.ends_with(":skill") {
+            "proficiency"
+        } else {
+            continue;
+        };
+        for pick in picks {
+            let Some(name) = canonical_skill(pick) else {
+                continue;
+            };
+            let already = baseline.proficiencies.iter().any(|p| {
+                p.category == "skill"
+                    && canonical_skill(&p.name) == Some(name)
+                    && (proficiency_type == "proficiency" || p.proficiency_type == "expertise")
+            });
+            if already
+                || seen
+                    .iter()
+                    .any(|(n, t)| n == name && *t == proficiency_type)
+            {
+                continue;
+            }
+            seen.push((name.to_string(), proficiency_type));
+            steps.push(PlanStep::new(
+                format!("add {proficiency_type} in {name}"),
+                Method::Post,
+                "/characters/{id}/proficiencies",
+                json!({
+                    "category": "skill",
+                    "name": name,
+                    "proficiency_type": proficiency_type,
+                    "source": "class",
+                    "grant_key": gk,
+                }),
+            ));
+        }
+    }
+
+    // ── e. Weapon masteries (changed set only) ──
+    let mut live_masteries: Vec<String> = weapon_mastery_items(b)
+        .iter()
+        .filter_map(|m| m["mastery_name"].as_str().map(str::to_string))
+        .collect();
+    let mut base_masteries = baseline.weapon_mastery_choices.clone();
+    live_masteries.sort();
+    base_masteries.sort();
+    if live_masteries != base_masteries {
         steps.push(PlanStep::new(
             "set weapon masteries",
             Method::Put,
             "/characters/{id}/weapon-masteries",
-            json!({ "masteries": masteries }),
+            json!({ "masteries": weapon_mastery_items(b) }),
         ));
     }
 
+    // ── f. New known spells ──
     for spell_id in &b.known_spells {
         if !baseline.known_spells.contains(spell_id) {
             steps.push(PlanStep::new(
@@ -492,6 +1039,15 @@ pub fn build_edit_plan(baseline: &EditBaseline, b: &BuilderState) -> SubmissionP
     SubmissionPlan {
         steps,
         skipped: Vec::new(),
+    }
+}
+
+/// The plan for whatever mode the builder is in: Create runs the create plan,
+/// Edit runs the incremental edit plan. Never produces `POST /characters` in Edit.
+pub fn plan_for_builder(b: &BuilderState, inputs: &PlanInputs) -> SubmissionPlan {
+    match &b.mode {
+        BuilderMode::Create => build_submission_plan(b, inputs),
+        BuilderMode::Edit { baseline, .. } => build_edit_plan(baseline, b),
     }
 }
 
@@ -571,13 +1127,45 @@ mod tests {
     /// Helper to run the planner with builder wired in.
     fn plan(b: &BuilderState, unlock: i32, subclass: Option<i32>) -> SubmissionPlan {
         let inp = PlanInputs {
+            additional_classes: Vec::new(),
             subclass_unlock_level: unlock,
             subclass_id: subclass,
             equipment_items: Vec::new(),
             gold_gp: 0,
             race_lineage: None,
+            background_fixed_skills: Vec::new(),
         };
         build_submission_plan(b, &inp)
+    }
+
+    #[test]
+    fn skills_section_json_carries_grant_keys_only_for_grant_picks() {
+        let mut b = base_builder();
+        b.skill_choices = vec!["Stealth".into()];
+        b.grant_choices
+            .insert("class:x:skill".into(), vec!["Arcana".into()]);
+        b.grant_choices
+            .insert("class:x:expertise".into(), vec!["History".into()]);
+        let json = serde_json::to_value(skills_section(&b, &[])).expect("serialize");
+        let find = |name: &str| -> serde_json::Value {
+            json.as_array()
+                .expect("array")
+                .iter()
+                .find(|v| v["skill"] == name)
+                .cloned()
+                .unwrap_or_else(|| panic!("missing {name} in {json}"))
+        };
+        let arcana = find("arcana");
+        assert_eq!(arcana["level"], "proficiency");
+        assert_eq!(arcana["grant_key"], "class:x:skill");
+        let history = find("history");
+        assert_eq!(history["level"], "expertise");
+        assert_eq!(history["grant_key"], "class:x:expertise");
+        let stealth = find("stealth");
+        assert!(
+            stealth.get("grant_key").is_none(),
+            "non-grant skill must omit grant_key: {stealth}"
+        );
     }
 
     #[test]
@@ -833,13 +1421,14 @@ mod tests {
     fn weapon_masteries_and_gold_are_skipped_not_invented() {
         let mut b = base_builder();
         b.weapon_mastery_choices = vec!["Longsword".into()];
-        b.equipment_option = Some(1);
         let inp = PlanInputs {
+            additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
             equipment_items: Vec::new(),
             gold_gp: 50,
             race_lineage: None,
+            background_fixed_skills: Vec::new(),
         };
         let p = build_submission_plan(&b, &inp);
         // No inventory step (Option B); weapon masteries use PUT /weapon-masteries.
@@ -861,14 +1450,15 @@ mod tests {
 
     #[test]
     fn option_a_equipment_adds_inventory_steps() {
-        let mut b = base_builder();
-        b.equipment_option = Some(0);
+        let b = base_builder();
         let inp = PlanInputs {
+            additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
             equipment_items: vec![(7, 1), (12, 2)],
             gold_gp: 0,
             race_lineage: None,
+            background_fixed_skills: Vec::new(),
         };
         let p = build_submission_plan(&b, &inp);
         let inv: Vec<&PlanStep> = p
@@ -879,6 +1469,45 @@ mod tests {
         assert_eq!(inv.len(), 2);
         assert_eq!(inv[0].body["item_id"], 7);
         assert_eq!(inv[1].body["quantity"], 2);
+    }
+
+    #[test]
+    fn spell_picks_carry_their_source() {
+        let pick = |source: &str, spell_id, prepared, in_spellbook| BuilderSpellPick {
+            source: source.into(),
+            spell_id,
+            prepared,
+            in_spellbook,
+        };
+        let mut b = base_builder();
+        b.background_feat_id = Some(153);
+        b.background_feat_ability = Some("int".into());
+        b.spell_picks = vec![
+            pick("class:28", 1, false, true),
+            pick("subclass:24", 2, true, false),
+            pick("feat:153", 3, true, false),
+        ];
+        b.grant_choices.insert(
+            crate::app::equipment::BG_TOOL_KEY.into(),
+            vec!["Dice Set".into()],
+        );
+        let p = plan(&b, 3, None);
+        let bodies: Vec<&serde_json::Value> = p
+            .steps
+            .iter()
+            .filter(|s| s.path.ends_with("/spells"))
+            .map(|s| &s.body)
+            .collect();
+        assert_eq!(bodies[0]["source_class_id"], 28);
+        assert_eq!(bodies[0]["is_prepared"], false);
+        assert_eq!(bodies[0]["in_spellbook"], true);
+        assert_eq!(bodies[1]["source_type"], "subclass");
+        assert_eq!(bodies[2]["source_feat_id"], 153);
+        assert_eq!(bodies[2]["always_prepared"], true);
+        // The feat is replaced right after create, to store its ability.
+        assert_eq!(p.steps[1].method, Method::Delete);
+        assert_eq!(p.steps[2].body["chosen_ability"], "int");
+        assert_eq!(p.steps[3].body["name"], "Dice Set");
     }
 
     #[test]
@@ -1019,11 +1648,13 @@ mod tests {
         let mut b = base_builder();
         b.background_skill_replacements = vec!["Stealth".into()];
         let inp = PlanInputs {
+            additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
             equipment_items: Vec::new(),
             gold_gp: 0,
             race_lineage: None,
+            background_fixed_skills: Vec::new(),
         };
         let p = build_submission_plan(&b, &inp);
         let skills = p.steps[0].body["skills"].as_array().unwrap();
@@ -1035,15 +1666,66 @@ mod tests {
         assert_eq!(stealth["source"], "background");
     }
 
+    fn skill_grant_for(skills: &[serde_json::Value], name: &str) -> Option<serde_json::Value> {
+        skills.iter().find(|g| g["skill"] == name).cloned()
+    }
+
+    #[test]
+    fn keen_senses_choice_is_emitted_as_species_skill() {
+        let mut b = base_builder();
+        b.keen_senses_choice = Some("Perception".into());
+        let inp = PlanInputs {
+            additional_classes: Vec::new(),
+            subclass_unlock_level: 3,
+            subclass_id: None,
+            equipment_items: Vec::new(),
+            gold_gp: 0,
+            race_lineage: None,
+            background_fixed_skills: Vec::new(),
+        };
+        let p = build_submission_plan(&b, &inp);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        let perception =
+            skill_grant_for(skills, "perception").expect("keen senses skill must be emitted");
+        assert_eq!(perception["level"], "proficiency");
+        assert_eq!(perception["source"], "species");
+    }
+
+    #[test]
+    fn background_fixed_skills_are_emitted_as_background_skills() {
+        let b = base_builder();
+        let inp = PlanInputs {
+            additional_classes: Vec::new(),
+            subclass_unlock_level: 3,
+            subclass_id: None,
+            equipment_items: Vec::new(),
+            gold_gp: 0,
+            race_lineage: None,
+            background_fixed_skills: vec!["arcana".into(), "history".into()],
+        };
+        let p = build_submission_plan(&b, &inp);
+        let skills = p.steps[0].body["skills"].as_array().unwrap();
+        for name in ["arcana", "history"] {
+            let g = skill_grant_for(skills, name)
+                .unwrap_or_else(|| panic!("background fixed skill {name} must be emitted"));
+            assert_eq!(g["level"], "proficiency");
+            assert_eq!(g["source"], "background");
+        }
+    }
+
     #[test]
     fn edit_plan_no_changes_is_empty_and_succeeds() {
         let b = base_builder();
         let baseline = EditBaseline {
             character_id: uuid::Uuid::nil(),
+            character: crate::models::character::Character::default(),
             name: b.name.value().to_string(),
             class_id: b.class_id,
             level: b.level,
             subclass_id: b.subclass_id,
+            classes: Vec::new(),
+            proficiencies: Vec::new(),
+            completed_points: Vec::new(),
             weapon_mastery_choices: b.weapon_mastery_choices.clone(),
             known_spells: b.known_spells.clone(),
         };
@@ -1069,10 +1751,14 @@ mod tests {
         let mut b = base_builder();
         let baseline = EditBaseline {
             character_id: uuid::Uuid::nil(),
+            character: crate::models::character::Character::default(),
             name: b.name.value().to_string(),
             class_id: b.class_id,
             level: b.level,
             subclass_id: b.subclass_id,
+            classes: Vec::new(),
+            proficiencies: Vec::new(),
+            completed_points: Vec::new(),
             weapon_mastery_choices: b.weapon_mastery_choices.clone(),
             known_spells: b.known_spells.clone(),
         };
@@ -1082,8 +1768,9 @@ mod tests {
 
         let p = build_edit_plan(&baseline, &b);
         assert_eq!(p.steps.len(), 3);
-        assert_eq!(p.steps[0].method, Method::Patch);
-        assert!(p.steps[0].path.contains("/classes/"));
+        // A level increase is a level-up call, not a PATCH.
+        assert_eq!(p.steps[0].method, Method::Post);
+        assert!(p.steps[0].path.ends_with("/level-up"));
         assert_eq!(p.steps[1].method, Method::Put);
         assert_eq!(p.steps[1].path, "/characters/{id}/weapon-masteries");
         assert_eq!(p.steps[2].method, Method::Post);
@@ -1108,14 +1795,729 @@ mod tests {
         let mut b = base_builder();
         b.alignment = "Neutral Good".into();
         let inp = PlanInputs {
+            additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
             equipment_items: Vec::new(),
             gold_gp: 0,
             race_lineage: None,
+            background_fixed_skills: Vec::new(),
         };
         let p = build_submission_plan(&b, &inp);
         let notes = p.steps[0].body["notes"].as_str().unwrap_or("");
         assert!(notes.contains("Neutral Good"));
+    }
+
+    fn asi_plan_input() -> PlanInputs {
+        PlanInputs {
+            additional_classes: Vec::new(),
+            subclass_unlock_level: 3,
+            subclass_id: None,
+            equipment_items: Vec::new(),
+            gold_gp: 0,
+            race_lineage: None,
+            background_fixed_skills: Vec::new(),
+        }
+    }
+
+    fn stat_choice(level: i32, bumps: [i32; 6]) -> BuilderAsiChoice {
+        BuilderAsiChoice {
+            class_id: 1,
+            level,
+            bumps,
+            feat_id: None,
+            label: "+2 Intelligence".into(),
+        }
+    }
+
+    #[test]
+    fn plan_emits_asi_after_levelups_with_stat_bump_json() {
+        let mut b = base_builder();
+        b.level = 5;
+        b.structured_asi_choices = vec![stat_choice(4, [0, 0, 0, 2, 0, 0])];
+        let p = build_submission_plan(&b, &asi_plan_input());
+        let asi_idx = p
+            .steps
+            .iter()
+            .position(|s| s.path == "/characters/{id}/asi-choice")
+            .expect("asi-choice step");
+        let lvl4_idx = p
+            .steps
+            .iter()
+            .position(|s| {
+                s.path == "/characters/{id}/classes/1/level-up" && s.name == "level up to 4"
+            })
+            .expect("level 4 level-up");
+        assert!(asi_idx > lvl4_idx, "asi must come after level-ups");
+        let step = &p.steps[asi_idx];
+        assert_eq!(step.method, Method::Post);
+        assert_eq!(
+            step.body,
+            json!({"bump_int": 2, "source_type": "level", "gained_at_level": 4, "class_id": 1})
+        );
+    }
+
+    #[test]
+    fn plan_emits_feat_asi_with_feat_id_json() {
+        let mut b = base_builder();
+        b.level = 4;
+        b.structured_asi_choices = vec![BuilderAsiChoice {
+            class_id: 1,
+            level: 4,
+            bumps: [0; 6],
+            feat_id: Some(42),
+            label: "Alert".into(),
+        }];
+        let p = build_submission_plan(&b, &asi_plan_input());
+        let step = p
+            .steps
+            .iter()
+            .find(|s| s.path == "/characters/{id}/asi-choice")
+            .expect("asi-choice step");
+        assert_eq!(
+            step.body,
+            json!({"feat_id": 42, "source_type": "asi", "gained_at_level": 4, "class_id": 1})
+        );
+    }
+
+    fn multiclass_inputs(extra: Vec<MulticlassPlanInput>) -> PlanInputs {
+        PlanInputs {
+            additional_classes: extra,
+            subclass_unlock_level: 3,
+            subclass_id: None,
+            equipment_items: Vec::new(),
+            gold_gp: 0,
+            race_lineage: None,
+            background_fixed_skills: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn multiclass_plan_orders_primary_then_secondary_classes() {
+        let mut b = base_builder();
+        b.class_id = Some(7);
+        b.level = 5;
+        b.structured_asi_choices = vec![
+            BuilderAsiChoice {
+                class_id: 7,
+                level: 4,
+                bumps: [0, 0, 0, 2, 0, 0],
+                feat_id: None,
+                label: "+2 Intelligence".into(),
+            },
+            BuilderAsiChoice {
+                class_id: 9,
+                level: 4,
+                bumps: [0, 2, 0, 0, 0, 0],
+                feat_id: None,
+                label: "+2 Dexterity".into(),
+            },
+        ];
+        let inp = multiclass_inputs(vec![MulticlassPlanInput {
+            class_id: 9,
+            level: 4,
+            subclass_unlock_level: 3,
+            subclass_id: Some(113),
+        }]);
+        let p = build_submission_plan(&b, &inp);
+        let shape: Vec<(Method, &str)> = p
+            .steps
+            .iter()
+            .map(|s| (s.method, s.path.as_str()))
+            .collect();
+        let expected: Vec<(Method, &str)> = vec![
+            (Method::Post, "/characters"),
+            (Method::Post, "/characters/{id}/classes/7/level-up"),
+            (Method::Post, "/characters/{id}/classes/7/level-up"),
+            (Method::Post, "/characters/{id}/classes/7/level-up"),
+            (Method::Post, "/characters/{id}/classes/7/level-up"),
+            (Method::Post, "/characters/{id}/asi-choice"),
+            (Method::Post, "/characters/{id}/classes"),
+            (Method::Post, "/characters/{id}/classes/9/level-up"),
+            (Method::Post, "/characters/{id}/classes/9/level-up"),
+            (Method::Post, "/characters/{id}/classes/9/level-up"),
+            (Method::Post, "/characters/{id}/asi-choice"),
+        ];
+        assert_eq!(shape, expected);
+        assert_eq!(p.steps[6].body["class_id"], 9);
+        assert_eq!(p.steps[6].body["ignore_prerequisites"], false);
+        assert_eq!(p.steps[7].body["subclass_id"], serde_json::Value::Null);
+        assert_eq!(
+            p.steps[8].body["subclass_id"], 113,
+            "subclass at unlock level 3"
+        );
+        assert_eq!(p.steps[9].body["subclass_id"], serde_json::Value::Null);
+        assert_eq!(p.steps[10].body["bump_dex"], 2);
+        assert_eq!(p.steps[10].body["gained_at_level"], 4);
+        assert_eq!(
+            p.steps[5].body["bump_int"], 2,
+            "primary ASI stays on primary"
+        );
+    }
+
+    #[test]
+    fn multiclass_unlock_level_one_patches_subclass_at_level_one() {
+        let mut b = base_builder();
+        b.class_id = Some(7);
+        b.level = 2;
+        let inp = multiclass_inputs(vec![MulticlassPlanInput {
+            class_id: 9,
+            level: 2,
+            subclass_unlock_level: 1,
+            subclass_id: Some(200),
+        }]);
+        let p = build_submission_plan(&b, &inp);
+        let tail: Vec<(Method, &str)> = p.steps[1..]
+            .iter()
+            .map(|s| (s.method, s.path.as_str()))
+            .collect();
+        assert_eq!(
+            tail,
+            vec![
+                (Method::Post, "/characters/{id}/classes/7/level-up"),
+                (Method::Post, "/characters/{id}/classes"),
+                (Method::Patch, "/characters/{id}/classes/9"),
+                (Method::Post, "/characters/{id}/classes/9/level-up"),
+            ]
+        );
+        assert_eq!(p.steps[3].body["level"], 1);
+        assert_eq!(p.steps[3].body["subclass_id"], 200);
+        assert_eq!(p.steps[4].body["subclass_id"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn plan_skips_asi_above_primary_level() {
+        let mut b = base_builder();
+        b.level = 3;
+        b.structured_asi_choices = vec![stat_choice(4, [0, 0, 0, 2, 0, 0])];
+        let p = build_submission_plan(&b, &asi_plan_input());
+        assert!(!p.steps.iter().any(|s| s.path.contains("asi-choice")));
+    }
+
+    #[test]
+    fn create_request_excludes_structured_asi_bumps() {
+        let mut b = base_builder();
+        b.level = 5;
+        b.abilities = [10, 10, 10, 10, 10, 10];
+        b.structured_asi_choices = vec![stat_choice(4, [0, 0, 0, 2, 0, 0])];
+        let p = build_submission_plan(&b, &asi_plan_input());
+        assert_eq!(p.steps[0].body["int"], 10);
+    }
+
+    fn create_skills(p: &SubmissionPlan) -> Vec<serde_json::Value> {
+        p.steps[0].body["skills"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn grant_skill_key_emits_class_proficiency() {
+        let mut b = base_builder();
+        b.grant_choices.insert(
+            "subclass:xphb:tactician:scholar:3:skill".into(),
+            vec!["Arcana".into(), "History".into()],
+        );
+        let skills = create_skills(&plan(&b, 3, None));
+        for name in ["arcana", "history"] {
+            let g = skill_grant_for(&skills, name).expect("grant skill emitted");
+            assert_eq!(g["level"], "proficiency");
+            assert_eq!(g["source"], "class");
+        }
+    }
+
+    #[test]
+    fn expertise_grant_wins_over_background_fixed_skill() {
+        let mut b = base_builder();
+        b.grant_choices.insert(
+            "class:xphb:wizard:scholar:2:expertise".into(),
+            vec!["Arcana".into()],
+        );
+        let inp = PlanInputs {
+            additional_classes: Vec::new(),
+            subclass_unlock_level: 3,
+            subclass_id: None,
+            equipment_items: Vec::new(),
+            gold_gp: 0,
+            race_lineage: None,
+            background_fixed_skills: vec!["arcana".into(), "history".into()],
+        };
+        let skills = create_skills(&build_submission_plan(&b, &inp));
+        let arcana = skill_grant_for(&skills, "arcana").expect("arcana emitted");
+        assert_eq!(
+            arcana["level"], "expertise",
+            "expertise must beat background duplicate"
+        );
+        let history = skill_grant_for(&skills, "history").expect("history emitted");
+        assert_eq!(history["level"], "proficiency");
+        assert_eq!(
+            skills.iter().filter(|g| g["skill"] == "arcana").count(),
+            1,
+            "no duplicate arcana entry"
+        );
+    }
+
+    #[test]
+    fn language_grants_merge_after_chosen_and_dedupe() {
+        let mut b = base_builder();
+        b.chosen_languages = vec!["Elvish".into(), "Draconic".into()];
+        b.grant_choices.insert(
+            "class:xphb:tactician:polyglot:1:language".into(),
+            vec!["Draconic".into(), "Abyssal".into()],
+        );
+        let p = plan(&b, 3, None);
+        assert_eq!(
+            p.steps[0].body["languages"],
+            json!(["Elvish", "Draconic", "Abyssal"])
+        );
+    }
+
+    #[test]
+    fn weapon_mastery_grant_sends_grant_key_and_source_level() {
+        let mut b = base_builder();
+        let gk = "class:xphb:fighter:mastery:3:weapon_mastery";
+        b.grant_choices
+            .insert(gk.into(), vec!["Dagger".into(), "Shortsword".into()]);
+        let p = plan(&b, 3, None);
+        let wm = p
+            .steps
+            .iter()
+            .find(|s| s.path == "/characters/{id}/weapon-masteries")
+            .expect("PUT weapon masteries");
+        assert_eq!(
+            wm.body["masteries"],
+            json!([
+                { "mastery_name": "Dagger", "source_level": 3, "grant_key": gk },
+                { "mastery_name": "Shortsword", "source_level": 3, "grant_key": gk }
+            ])
+        );
+    }
+
+    #[test]
+    fn weapon_mastery_fallback_without_grant_keys_is_unchanged() {
+        let mut b = base_builder();
+        b.weapon_mastery_choices = vec!["Longsword".into()];
+        let p = plan(&b, 3, None);
+        let wm = p
+            .steps
+            .iter()
+            .find(|s| s.path == "/characters/{id}/weapon-masteries")
+            .expect("PUT weapon masteries");
+        assert_eq!(
+            wm.body["masteries"],
+            json!([{ "mastery_name": "Longsword", "source_level": 1 }])
+        );
+    }
+}
+
+#[cfg(test)]
+mod edit_plan_tests {
+    use super::*;
+    use crate::models::app_state::{BuilderAsiChoice, BuilderClassEntry, BuilderState};
+    use crate::models::character::{Character, DecisionPoint, DecisionPointChoice, DecisionStatus};
+
+    fn entry(class_id: i32, name: &str, level: i32, sub: Option<i32>) -> BuilderClassEntry {
+        BuilderClassEntry {
+            class_id,
+            class_name: name.to_string(),
+            source_slug: "XPHB".to_string(),
+            level,
+            subclass_id: sub,
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        }
+    }
+
+    /// Builder whose class list is `entries` (primary first), name "Biru E2E".
+    fn live(entries: Vec<BuilderClassEntry>) -> BuilderState {
+        let mut b = BuilderState {
+            multiclass_entries: entries,
+            ..BuilderState::default()
+        };
+        b.name.set_value("Biru E2E");
+        b.sync_primary_fields_from_entries();
+        b
+    }
+
+    /// Baseline mirroring what `hydrate_edit_builder` captures for `b`.
+    fn baseline_of(b: &BuilderState) -> EditBaseline {
+        let character = Character {
+            name: b.name.value().to_string(),
+            ..Character::default()
+        };
+        EditBaseline {
+            character_id: uuid::Uuid::nil(),
+            character,
+            name: b.name.value().to_string(),
+            class_id: b.class_id,
+            level: b.level,
+            subclass_id: b.subclass_id,
+            classes: b.multiclass_entries.clone(),
+            proficiencies: Vec::new(),
+            completed_points: Vec::new(),
+            weapon_mastery_choices: b.weapon_mastery_choices.clone(),
+            known_spells: b.known_spells.clone(),
+        }
+    }
+
+    fn wizard_3() -> Vec<BuilderClassEntry> {
+        vec![entry(28, "Wizard", 3, Some(133))]
+    }
+
+    fn completed_asi(level: i32, class_name: &str) -> DecisionPoint {
+        DecisionPoint {
+            name: "Ability Score Improvement".into(),
+            level,
+            choice_type: "asi".into(),
+            required_count: 1,
+            current_choices: vec![DecisionPointChoice {
+                id: "x".into(),
+                description: "+2 Intelligence".into(),
+            }],
+            status: DecisionStatus::Complete,
+            grant_key: None,
+            class_name: Some(class_name.into()),
+            source_slug: Some("XPHB".into()),
+            subclass_short_name: None,
+            options: None,
+        }
+    }
+
+    #[test]
+    fn level_up_existing_class_3_to_4_emits_one_level_up() {
+        let base_b = live(wizard_3());
+        let baseline = baseline_of(&base_b);
+        let b = live(vec![entry(28, "Wizard", 4, Some(133))]);
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
+        assert_eq!(p.steps[0].method, Method::Post);
+        assert_eq!(p.steps[0].path, "/characters/{id}/classes/28/level-up");
+        assert!(p.steps[0].body["subclass_id"].is_null());
+    }
+
+    #[test]
+    fn new_multiclass_emits_add_class_then_levelups_with_subclass_at_unlock() {
+        let base_b = live(wizard_3());
+        let baseline = baseline_of(&base_b);
+        let b = live(vec![
+            entry(28, "Wizard", 3, Some(133)),
+            BuilderClassEntry {
+                subclass_unlock_level: 3,
+                ..entry(24, "Tactician", 3, Some(113))
+            },
+        ]);
+        let p = build_edit_plan(&baseline, &b);
+        let paths: Vec<(Method, &str)> = p
+            .steps
+            .iter()
+            .map(|s| (s.method, s.path.as_str()))
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                (Method::Post, "/characters/{id}/classes"),
+                (Method::Post, "/characters/{id}/classes/24/level-up"),
+                (Method::Post, "/characters/{id}/classes/24/level-up"),
+            ],
+            "{:?}",
+            p.steps
+        );
+        assert_eq!(p.steps[0].body["class_id"], 24);
+        assert_eq!(p.steps[0].body["ignore_prerequisites"], false);
+        assert!(
+            p.steps[1].body["subclass_id"].is_null(),
+            "level 2 has no subclass"
+        );
+        assert_eq!(
+            p.steps[2].body["subclass_id"], 113,
+            "subclass at unlock level 3"
+        );
+    }
+
+    #[test]
+    fn new_asi_emits_asi_choice_and_baseline_complete_asi_does_not() {
+        let base_b = live(vec![entry(28, "Wizard", 4, Some(133))]);
+        let mut b = live(vec![entry(28, "Wizard", 4, Some(133))]);
+        b.structured_asi_choices.push(BuilderAsiChoice {
+            class_id: 28,
+            level: 4,
+            bumps: [0, 0, 0, 2, 0, 0],
+            feat_id: None,
+            label: "+2 Intelligence".into(),
+        });
+
+        // New pick at L4 with nothing completed in the baseline → asi-choice.
+        let p = build_edit_plan(&baseline_of(&base_b), &b);
+        assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
+        assert_eq!(p.steps[0].method, Method::Post);
+        assert_eq!(p.steps[0].path, "/characters/{id}/asi-choice");
+        assert_eq!(p.steps[0].body["bump_int"], 2);
+        assert_eq!(p.steps[0].body["class_id"], 28);
+
+        // Same pick, but the baseline already has a completed L4 Wizard ASI.
+        let mut baseline = baseline_of(&base_b);
+        baseline.completed_points.push(completed_asi(4, "Wizard"));
+        let p = build_edit_plan(&baseline, &b);
+        assert!(p.steps.is_empty(), "{:?}", p.steps);
+    }
+
+    #[test]
+    fn new_expertise_emits_post_proficiency_with_expertise_type() {
+        let base_b = live(wizard_3());
+        let baseline = baseline_of(&base_b);
+        let mut b = live(wizard_3());
+        b.grant_choices.insert(
+            "class:xphb:wizard:scholar:2:expertise".into(),
+            vec!["Investigation".into()],
+        );
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
+        assert_eq!(p.steps[0].method, Method::Post);
+        assert_eq!(p.steps[0].path, "/characters/{id}/proficiencies");
+        assert_eq!(p.steps[0].body["category"], "skill");
+        assert_eq!(p.steps[0].body["name"], "investigation");
+        assert_eq!(p.steps[0].body["proficiency_type"], "expertise");
+        assert_eq!(p.steps[0].body["source"], "class");
+        assert_eq!(
+            p.steps[0].body["grant_key"],
+            "class:xphb:wizard:scholar:2:expertise"
+        );
+    }
+
+    #[test]
+    fn name_change_emits_put_character() {
+        let base_b = live(wizard_3());
+        let baseline = baseline_of(&base_b);
+        let mut b = live(wizard_3());
+        b.name.set_value("Biru Edited E2E");
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
+        assert_eq!(p.steps[0].method, Method::Put);
+        assert_eq!(p.steps[0].path, "/characters/{id}");
+        assert_eq!(p.steps[0].body["name"], "Biru Edited E2E");
+        assert!(
+            p.steps[0].body.get("class_id").is_none(),
+            "a rename must not touch the classes"
+        );
+    }
+
+    #[test]
+    fn new_language_grant_merges_into_put_languages() {
+        let base_b = live(wizard_3());
+        let mut baseline = baseline_of(&base_b);
+        baseline.character.languages = Some(vec!["Common".into()]);
+        let mut b = live(wizard_3());
+        b.grant_choices.insert(
+            "class:tacticianr20:tactician:polyglot:1:language".into(),
+            vec!["Draconic".into(), "Common".into()],
+        );
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
+        assert_eq!(p.steps[0].method, Method::Put);
+        assert_eq!(p.steps[0].body["languages"], json!(["Common", "Draconic"]));
+    }
+
+    #[test]
+    fn no_change_is_empty_plan() {
+        let base_b = live(wizard_3());
+        let p = build_edit_plan(&baseline_of(&base_b), &base_b);
+        assert!(p.steps.is_empty());
+        assert!(p.skipped.is_empty());
+    }
+
+    #[test]
+    fn removed_baseline_class_emits_delete_first_and_no_skip() {
+        let base_b = live(vec![
+            entry(28, "Wizard", 3, Some(133)),
+            entry(24, "Tactician", 3, Some(113)),
+        ]);
+        let baseline = baseline_of(&base_b);
+        let b = live(wizard_3());
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
+        assert_eq!(p.steps[0].method, Method::Delete);
+        assert_eq!(p.steps[0].path, "/characters/{id}/classes/24");
+        assert_eq!(p.steps[0].name, "remove class Tactician");
+        assert!(p.skipped.is_empty(), "{:?}", p.skipped);
+    }
+
+    #[test]
+    fn lowering_wizard_5_to_3_emits_level_down_first_and_no_patch() {
+        let base_b = live(vec![entry(28, "Wizard", 5, Some(133))]);
+        let baseline = baseline_of(&base_b);
+        let b = live(vec![entry(28, "Wizard", 3, Some(133))]);
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
+        assert_eq!(p.steps[0].method, Method::Post);
+        assert_eq!(p.steps[0].path, "/characters/{id}/classes/28/level-down");
+        assert_eq!(p.steps[0].body, json!({ "level": 3 }));
+        assert!(p.steps.iter().all(|s| s.method != Method::Patch));
+    }
+
+    #[test]
+    fn removing_tactician_while_lowering_wizard_puts_delete_before_level_down() {
+        let base_b = live(vec![
+            entry(28, "Wizard", 5, Some(133)),
+            entry(24, "Tactician", 2, Some(113)),
+        ]);
+        let baseline = baseline_of(&base_b);
+        let b = live(vec![entry(28, "Wizard", 3, Some(133))]);
+        let p = build_edit_plan(&baseline, &b);
+        let paths: Vec<(Method, &str)> = p
+            .steps
+            .iter()
+            .map(|s| (s.method, s.path.as_str()))
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                (Method::Delete, "/characters/{id}/classes/24"),
+                (Method::Post, "/characters/{id}/classes/28/level-down"),
+            ]
+        );
+    }
+
+    #[test]
+    fn lowering_below_unlock_with_subclass_kept_sends_no_patch() {
+        // Wizard 3 -> 2 with the same subclass: the backend clears it, so no
+        // PATCH must follow the level-down.
+        let base_b = live(vec![entry(28, "Wizard", 3, Some(133))]);
+        let baseline = baseline_of(&base_b);
+        let b = live(vec![entry(28, "Wizard", 2, Some(133))]);
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
+        assert_eq!(p.steps[0].path, "/characters/{id}/classes/28/level-down");
+    }
+
+    #[test]
+    fn subclass_change_after_lowering_above_unlock_is_patched_after_level_down() {
+        let base_b = live(vec![entry(28, "Wizard", 5, Some(133))]);
+        let baseline = baseline_of(&base_b);
+        let b = live(vec![entry(28, "Wizard", 4, Some(134))]);
+        let p = build_edit_plan(&baseline, &b);
+        assert_eq!(p.steps.len(), 2, "{:?}", p.steps);
+        assert_eq!(p.steps[0].path, "/characters/{id}/classes/28/level-down");
+        assert_eq!(p.steps[1].method, Method::Patch);
+        assert_eq!(p.steps[1].body["subclass_id"], 134);
+        assert_eq!(p.steps[1].body["level"], 4);
+    }
+
+    #[test]
+    fn edit_plan_never_creates_character() {
+        let base_b = live(wizard_3());
+        let baseline = baseline_of(&base_b);
+        let mut b = live(vec![
+            entry(28, "Wizard", 4, Some(133)),
+            entry(24, "Tactician", 1, None),
+        ]);
+        b.name.set_value("Renamed");
+        b.known_spells.push(999);
+        b.weapon_mastery_choices.push("Dagger".into());
+        let p = build_edit_plan(&baseline, &b);
+        assert!(!p.steps.is_empty());
+        assert!(p.steps.iter().all(|s| !s.creates_character));
+        assert!(
+            p.steps
+                .iter()
+                .all(|s| !(s.method == Method::Post && s.path == "/characters")),
+            "{:?}",
+            p.steps
+        );
+    }
+}
+
+#[cfg(test)]
+mod baseline_gate_tests {
+    use super::*;
+    use crate::models::app_state::BuilderClassEntry;
+    use crate::models::character::{CharacterProficiency, DecisionPoint};
+
+    fn base_with(class_id: i32, level: i32) -> EditBaseline {
+        EditBaseline {
+            character_id: uuid::Uuid::nil(),
+            character: crate::models::character::Character::default(),
+            name: String::new(),
+            class_id: Some(class_id),
+            level,
+            subclass_id: None,
+            classes: vec![BuilderClassEntry {
+                class_id,
+                class_name: "Wizard".into(),
+                source_slug: "XPHB".into(),
+                level,
+                subclass_id: None,
+                subclass_short_name: None,
+                subclass_unlock_level: 3,
+            }],
+            proficiencies: Vec::<CharacterProficiency>::new(),
+            completed_points: Vec::<DecisionPoint>::new(),
+            weapon_mastery_choices: Vec::new(),
+            known_spells: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn baseline_class_level_reads_the_matching_class() {
+        let base = base_with(28, 3);
+        assert_eq!(baseline_class_level(&base, 28), Some(3));
+        assert_eq!(baseline_class_level(&base, 24), None);
+    }
+
+    #[test]
+    fn past_baseline_level_covers_only_levels_at_or_below_the_baseline() {
+        assert!(past_baseline_level(Some(3), 1));
+        assert!(past_baseline_level(Some(3), 3));
+        assert!(!past_baseline_level(Some(3), 4));
+        assert!(!past_baseline_level(None, 1));
+    }
+
+    #[test]
+    fn recovered_picks_in_state_emit_no_post() {
+        use crate::app::submission::tests_support::*;
+        let mut base = base_with(28, 3);
+        base.proficiencies = vec![
+            prof("skill", "investigation", "expertise", Some("class")),
+            prof("skill", "religion", "proficiency", Some("class")),
+        ];
+        let mut b = BuilderState {
+            multiclass_entries: vec![BuilderClassEntry {
+                class_id: 28,
+                class_name: "Wizard".into(),
+                source_slug: "XPHB".into(),
+                level: 3,
+                subclass_id: None,
+                subclass_short_name: None,
+                subclass_unlock_level: 3,
+            }],
+            ..BuilderState::default()
+        };
+        b.sync_primary_fields_from_entries();
+        b.skill_choices = vec!["Investigation".into(), "Religion".into()];
+        b.grant_choices.insert(
+            "class:xphb:wizard:scholar:2:expertise".into(),
+            vec!["Investigation".into()],
+        );
+        let p = build_edit_plan(&base, &b);
+        assert!(p.steps.is_empty(), "{:?}", p.steps);
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use crate::models::character::CharacterProficiency;
+    pub fn prof(
+        category: &str,
+        name: &str,
+        ptype: &str,
+        source: Option<&str>,
+    ) -> CharacterProficiency {
+        CharacterProficiency {
+            id: 0,
+            character_id: uuid::Uuid::nil(),
+            category: category.into(),
+            name: name.into(),
+            proficiency_type: ptype.into(),
+            source: source.map(str::to_string),
+        }
     }
 }
