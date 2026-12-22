@@ -87,6 +87,8 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
                 if max > 0 && app.spell_slots_used[slot_idx] < max {
                     app.spell_slots_used[slot_idx] += 1;
                     persist_spell_slot(app, slot_idx);
+                } else {
+                    change_pact_slots(app, slot_idx, 1);
                 }
             }
         }
@@ -103,6 +105,8 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
                 if max > 0 && app.spell_slots_used[slot_idx] > 0 {
                     app.spell_slots_used[slot_idx] -= 1;
                     persist_spell_slot(app, slot_idx);
+                } else {
+                    change_pact_slots(app, slot_idx, -1);
                 }
             }
         }
@@ -148,6 +152,26 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
             Err(e) => {
                 app.status_msg = format!("Failed to save spell slot: {e}");
             }
+        }
+    }
+
+    /// Spend (+1) or recover (-1) a Pact Magic slot when the pressed level is
+    /// the warlock's slot level and no regular slot was used for it.
+    fn change_pact_slots(app: &mut App, slot_idx: usize, delta: i32) {
+        let Some(id) = app.active_character.as_ref().map(|c| c.id) else {
+            return;
+        };
+        let expended = match app.pact_magic() {
+            Some(pact) if pact.slot_level == slot_idx as i32 + 1 => pact.expended + delta,
+            _ => return,
+        };
+        if expended < 0 || app.pact_magic().is_some_and(|pact| expended > pact.max) {
+            return;
+        }
+        let rt = app.rt.clone();
+        match rt.block_on(app.client.patch_pact_slots(id, expended)) {
+            Ok(slots) => app.char_spellcasting_slots = Some(slots),
+            Err(e) => app.status_msg = format!("Failed to save pact slot: {e}"),
         }
     }
 

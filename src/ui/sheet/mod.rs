@@ -1,12 +1,13 @@
 mod actions;
-mod background_info;
-mod core_stats;
+pub mod background_info;
+pub(crate) mod core_stats;
 pub mod features;
-mod inventory;
+mod info_page;
+pub(crate) mod inventory;
 mod notes;
 pub mod proficiency;
 mod skills;
-mod spells;
+pub(crate) mod spells;
 
 use ratatui::{
     Frame,
@@ -263,8 +264,10 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             Span::raw(" navigate  "),
             Span::styled("Enter/→", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" view  "),
-            Span::styled("E", Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled("e", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" edit character  "),
+            Span::styled("E", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" raw edit  "),
             Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" back  "),
             Span::styled("q", Style::default().add_modifier(Modifier::BOLD)),
@@ -333,11 +336,29 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
                 Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" back"),
             ]),
+            SheetTab::Actions => Line::from(vec![
+                Span::styled("Left/Right", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" filter  "),
+                Span::styled("Up/Down", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" select  "),
+                Span::styled("K", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" details  "),
+                Span::styled("-/+", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" spend/recover use  "),
+                Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" back to menu  "),
+                Span::styled("q", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" quit  "),
+            ]),
             SheetTab::CoreStats => Line::from(vec![
                 Span::styled("i", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" inspiration  "),
                 Span::styled("s/d", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" death saves  "),
+                Span::styled("h/H", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" hit dice/type  "),
+                Span::styled("S/L", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" short/long rest  "),
                 Span::styled("c", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" conditions  "),
                 Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),

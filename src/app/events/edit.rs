@@ -1,10 +1,88 @@
 use crate::app::App;
 use crate::app::LevelUpPrompt;
+use crate::app::creature_size::{SIZES, race_sizes};
+use crate::models::compendium::Race;
 use crate::models::{
     UpdateCharacterRequest,
     app_state::{EditSection, MulticlassSection, Screen},
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// Index of the size among the fields; the typed ones come before it.
+pub const SIZE_FIELD: usize = 13;
+
+/// Total level and XP to save, from what was there and what was typed.
+///
+/// XP only drives the level of a character whose level matches its XP. A
+/// milestone or multiclass character keeps its level when XP changes, and
+/// keeps its XP when the level changes.
+fn resolve_level_and_xp(
+    old_level: i32,
+    old_xp: i32,
+    typed_level: Option<i32>,
+    typed_xp: i32,
+) -> (i32, i32) {
+    use crate::models::rules::{level_from_xp, xp_from_level};
+    let typed_level = typed_level.map_or(old_level, |l| l.clamp(1, 20));
+    let follows_xp = level_from_xp(old_xp) == old_level;
+    if !follows_xp {
+        (typed_level, typed_xp)
+    } else if typed_level == old_level {
+        (level_from_xp(typed_xp), typed_xp)
+    } else if level_from_xp(typed_xp) == typed_level {
+        (typed_level, typed_xp)
+    } else {
+        (typed_level, xp_from_level(typed_level))
+    }
+}
+
+impl App {
+    fn edit_race(&self) -> Option<&Race> {
+        self.races.get(self.edit_race_index)
+    }
+
+    /// What an empty size field means: the size of the picked species.
+    pub fn edit_species_size(&self) -> String {
+        match self
+            .edit_race()
+            .map(race_sizes)
+            .unwrap_or_default()
+            .as_slice()
+        {
+            [] => "Not known for this species".to_string(),
+            [size] => format!("{size} (from species)"),
+            several => format!("Not chosen ({})", several.join(" or ")),
+        }
+    }
+
+    /// Step through the sizes: those of the species if it offers several, all
+    /// of them otherwise. The empty entry leaves it to the species.
+    pub fn cycle_edit_size(&mut self, step: isize) {
+        let mut sizes = self.edit_race().map(race_sizes).unwrap_or_default();
+        if sizes.len() < 2 {
+            sizes = SIZES.to_vec();
+        }
+        sizes.insert(0, "");
+        let current = sizes
+            .iter()
+            .position(|s| *s == self.edit_buffers[SIZE_FIELD])
+            .unwrap_or(0) as isize;
+        let next = (current + step).rem_euclid(sizes.len() as isize) as usize;
+        self.edit_buffers[SIZE_FIELD] = sizes[next].to_string();
+    }
+
+    /// The size to save. A size that the newly picked species cannot have is
+    /// dropped; one the character already had with its species is kept.
+    pub fn edit_size_to_save(&self) -> String {
+        let size = self.edit_buffers[SIZE_FIELD].clone();
+        let sizes = self.edit_race().map(race_sizes).unwrap_or_default();
+        let species_changed = self.edit_race().map(|r| r.id) != self.edit_original_race_id;
+        if species_changed && !sizes.is_empty() && !sizes.contains(&size.as_str()) {
+            return String::new();
+        }
+        size
+    }
+}
 
 pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
     match app.edit_section {
@@ -19,9 +97,9 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
 
     pub fn handle_edit_fields_key(app: &mut App, key: KeyEvent) {
         // Field indices: 0=name, 1=xp, 2=level, 3=max_hp, 4=cur_hp, 5=temp_hp,
-        //                6=str, 7=dex, 8=con, 9=int, 10=wis, 11=cha, 12=inspiration
-        // After field 12: Race(13), Class(14), Subclass(15), Background(16), Multiclass(17)
-        const TOTAL_FIELDS: usize = 18; // 13 text fields + 4 list pickers + 1 multiclass manager
+        //                6=str, 7=dex, 8=con, 9=int, 10=wis, 11=cha, 12=inspiration, 13=size
+        // After field 13: Race(14), Class(15), Subclass(16), Background(17), Multiclass(18)
+        const TOTAL_FIELDS: usize = 19; // 13 text fields + size + 4 list pickers + 1 multiclass manager
 
         match key.code {
             KeyCode::Esc => {
@@ -45,7 +123,7 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
             }
             KeyCode::Enter => {
                 // Enter activates list pickers; on text fields moves to next field
-                if app.edit_field_index >= 13 {
+                if app.edit_field_index > SIZE_FIELD {
                     switch_edit_section(app);
                 } else {
                     app.edit_field_index = (app.edit_field_index + 1) % TOTAL_FIELDS;
@@ -54,6 +132,10 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
             }
             KeyCode::F(2) | KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 save_edit_character(app);
+            }
+            KeyCode::Left if app.edit_field_index == SIZE_FIELD => app.cycle_edit_size(-1),
+            KeyCode::Right | KeyCode::Char(' ') if app.edit_field_index == SIZE_FIELD => {
+                app.cycle_edit_size(1);
             }
             KeyCode::Backspace => {
                 if app.edit_field_index < 13 {
@@ -71,14 +153,14 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
 
     pub fn switch_edit_section(app: &mut App) {
         app.edit_section = match app.edit_field_index {
-            13 => EditSection::Race,
-            14 => EditSection::Class,
-            15 => {
+            14 => EditSection::Race,
+            15 => EditSection::Class,
+            16 => {
                 ensure_subclasses_loaded(app);
                 EditSection::Subclass
             }
-            16 => EditSection::Background,
-            17 => EditSection::Multiclass,
+            17 => EditSection::Background,
+            18 => EditSection::Multiclass,
             _ => EditSection::Fields,
         };
     }
@@ -104,7 +186,11 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
             let rt = app.rt.clone();
             if let Ok(detail) = rt.block_on(app.client.get_class_detail(&name, &source)) {
                 // Update edit_subclass_index based on current character's subclass
-                let current_subclass_id = app.char_classes.first().and_then(|cc| cc.subclass_id);
+                let current_subclass_id = app
+                    .char_classes
+                    .iter()
+                    .find(|cc| cc.class_id == class_id)
+                    .and_then(|cc| cc.subclass_id);
                 app.edit_subclass_index = detail
                     .subclasses
                     .iter()
@@ -139,11 +225,11 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                 }
             }
             KeyCode::Tab => {
-                app.edit_field_index = 14;
+                app.edit_field_index = 15;
                 app.edit_section = EditSection::Class;
             }
             KeyCode::BackTab => {
-                app.edit_field_index = 12;
+                app.edit_field_index = 13;
                 app.edit_section = EditSection::Fields;
             }
             _ => {}
@@ -180,11 +266,11 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                 }
             }
             KeyCode::Tab => {
-                app.edit_field_index = 15;
+                app.edit_field_index = 16;
                 switch_edit_section(app);
             }
             KeyCode::BackTab => {
-                app.edit_field_index = 13;
+                app.edit_field_index = 14;
                 app.edit_section = EditSection::Race;
             }
             _ => {}
@@ -202,6 +288,8 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
             KeyCode::Esc => {
                 app.edit_section = EditSection::Fields;
             }
+            // A class with a single subclass has nothing to move to.
+            KeyCode::Enter if count > 0 => app.edit_subclass_selected = true,
             KeyCode::Up => {
                 if app.edit_subclass_index > 0 {
                     app.edit_subclass_index -= 1;
@@ -219,11 +307,11 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                 }
             }
             KeyCode::Tab => {
-                app.edit_field_index = 16;
+                app.edit_field_index = 17;
                 app.edit_section = EditSection::Background;
             }
             KeyCode::BackTab => {
-                app.edit_field_index = 14;
+                app.edit_field_index = 15;
                 app.edit_section = EditSection::Class;
             }
             _ => {}
@@ -250,11 +338,11 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                 }
             }
             KeyCode::Tab => {
-                app.edit_field_index = 17;
+                app.edit_field_index = 18;
                 app.edit_section = EditSection::Multiclass;
             }
             KeyCode::BackTab => {
-                app.edit_field_index = 15;
+                app.edit_field_index = 16;
                 app.edit_section = EditSection::Subclass;
             }
             _ => {}
@@ -265,7 +353,7 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
         match app.multiclass_section {
             MulticlassSection::List => match key.code {
                 KeyCode::Esc | KeyCode::BackTab => {
-                    app.edit_field_index = 16;
+                    app.edit_field_index = 17;
                     app.edit_section = EditSection::Background;
                 }
                 KeyCode::Tab => {
@@ -338,23 +426,29 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
 
         // If Level was edited directly, update new_xp
         let parsed_xp = parse_i32(&app.edit_buffers[1]).unwrap_or(0);
-        let edited_lvl = parse_i32(&app.edit_buffers[2]).unwrap_or(1);
+        let edited_lvl = parse_i32(&app.edit_buffers[2]);
 
-        let old_level = app
-            .active_character
-            .as_ref()
-            .map(|c| crate::models::rules::level_from_xp(c.experience_pts))
-            .unwrap_or(edited_lvl);
+        let old_level = app.edit_original_level;
+        let (new_level, new_xp) =
+            resolve_level_and_xp(old_level, app.edit_original_xp, edited_lvl, parsed_xp);
+        let level_changed = new_level != old_level;
 
-        let new_xp = if edited_lvl != old_level
-            && edited_lvl != crate::models::rules::level_from_xp(parsed_xp)
-        {
-            crate::models::rules::xp_from_level(edited_lvl)
-        } else {
-            parsed_xp
-        };
-
-        let new_level = crate::models::rules::level_from_xp(new_xp);
+        // The change goes to the picked class; the others keep their level. A
+        // class the character does not have yet starts at the level of the XP.
+        let old_class_level = app
+            .char_classes
+            .iter()
+            .find(|cc| cc.class_id == class_id)
+            .map(|cc| cc.level)
+            .unwrap_or_else(|| crate::models::rules::level_from_xp(app.edit_original_xp));
+        let class_level = old_class_level + new_level - old_level;
+        if class_level < 1 {
+            app.status_msg = format!(
+                "Level {new_level} is too low: the other classes already have {} levels.",
+                old_level - old_class_level
+            );
+            return;
+        }
 
         let auto_max_hp = if new_level != old_level {
             let con = parse_i32(&app.edit_buffers[8]).unwrap_or(10);
@@ -394,7 +488,7 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
         // meets the gate level. If they're too low, force None and tell them why.
         let mut subclass_level_warning: Option<String> = None;
         let subclass_id: Option<i32> = if app.edit_subclass_selected {
-            if new_level >= subclass_gate {
+            if class_level >= subclass_gate {
                 app.class_detail.as_ref().and_then(|d| {
                     d.subclasses
                         .get(app.edit_subclass_index)
@@ -405,7 +499,7 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                 app.edit_subclass_selected = false;
                 subclass_level_warning = Some(format!(
                     "Subclass not applied: {} subclass unlocks at level {} (you are level {}).",
-                    app.char_class_name, subclass_gate, new_level
+                    app.char_class_name, subclass_gate, class_level
                 ));
                 None
             }
@@ -415,8 +509,11 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
 
         let req = UpdateCharacterRequest {
             name,
-            class_id,
-            subclass_id,
+            // Sent only for a deliberate change of the primary class.
+            class_id: (class_id != app.active_class_id).then_some(class_id),
+            // The backend checks the subclass against the class level, so
+            // with a new level it goes with the PATCH below instead.
+            subclass_id: subclass_id.filter(|_| !level_changed),
             experience_pts: Some(new_xp),
             max_hp: computed_max_hp,
             current_hp: parse_i32(&app.edit_buffers[4]),
@@ -444,6 +541,7 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
             gp: None,
             pp: None,
             languages: None,
+            size: Some(app.edit_size_to_save()),
         };
 
         let rt = app.rt.clone();
@@ -483,7 +581,12 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                     }
 
                     // Update local subclass state immediately
-                    if let Some(cc) = app.char_classes.first_mut() {
+                    if let Some(cc) = app
+                        .char_classes
+                        .iter_mut()
+                        .find(|cc| cc.class_id == class_id)
+                        && subclass_id.is_some()
+                    {
                         cc.subclass_id = subclass_id;
                     }
                     app.refresh_subclass_features();
@@ -493,17 +596,17 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                     app.refresh_derived_actions();
 
                     // Queue level-up prompts if level changed
-                    if new_level != old_level {
-                        app.check_level_up_prompts(old_level, new_level);
+                    if level_changed {
+                        app.check_level_up_prompts(old_class_level, class_level);
                     }
                 }
 
                 // Patch the class record when the level changed so the backend
-                // keeps its class-level in sync with the character's XP-derived level.
-                if new_level != old_level {
+                // class levels add up to the level that was typed in.
+                if level_changed {
                     let patch_req = crate::models::character::PatchCharacterClassRequest {
-                        level: Some(new_level),
-                        subclass_id: None, // subclass already handled in the PUT above
+                        level: Some(class_level),
+                        subclass_id,
                     };
                     if let Err(e) =
                         rt.block_on(app.client.patch_character_class(id, class_id, &patch_req))
@@ -512,8 +615,12 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                         return;
                     }
                     // Sync local class level
-                    if let Some(cc) = app.char_classes.first_mut() {
-                        cc.level = new_level;
+                    if let Some(cc) = app
+                        .char_classes
+                        .iter_mut()
+                        .find(|cc| cc.class_id == class_id)
+                    {
+                        cc.level = class_level;
                     }
                 }
 
@@ -523,6 +630,12 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                 if !app.level_up_queue.is_empty() {
                     advance_level_up_prompt(app);
                     return;
+                }
+
+                // The class list on the sheet comes from the backend, which knows
+                // the levels, the primary class and the subclasses.
+                if app.active_character.as_ref().map(|c| c.id) == Some(id) {
+                    app.load_character_sheet(id);
                 }
 
                 app.status_msg = if let Some(warn) = subclass_level_warning {
@@ -548,6 +661,12 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
             // All done — leave edit screen now
             app.level_up_current = None;
             app.edit_section = EditSection::Fields;
+            // Show the levels and the subclass that were just saved.
+            if let Some(id) = app.edit_character_id
+                && app.active_character.as_ref().map(|c| c.id) == Some(id)
+            {
+                app.load_character_sheet(id);
+            }
             app.status_msg = "Saved! All level-up choices done.".to_string();
             app.screen = if app.edit_return_to_sheet {
                 Screen::CharacterSheet
@@ -653,16 +772,19 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                         if let Some(swf) = detail.subclasses.get(app.picker_selected) {
                             let subclass_id = swf.subclass.id;
                             let subclass_name = swf.subclass.name.clone();
+                            let saved = if cid == app.active_class_id {
+                                app.patch_primary_class(None, Some(subclass_id))
+                            } else {
+                                app.set_multiclass_subclass(cid, subclass_id)
+                            };
+                            if !saved {
+                                // Keep the prompt open with the error in the status line.
+                                return;
+                            }
                             if cid == app.active_class_id {
-                                // Use the character's real total level, not the stale
-                                // char_classes level and not the XP-implied one.
-                                let char_level = app.active_total_level;
-                                app.patch_primary_class(char_level, Some(subclass_id));
                                 app.char_subclass_name = subclass_name.clone();
                                 // Refresh subclass features so they appear immediately
                                 app.refresh_subclass_features();
-                            } else {
-                                app.set_multiclass_subclass(cid, subclass_id);
                             }
                             app.persist_subclass_to_cache();
                             app.status_msg = format!("Subclass set: {}", subclass_name);
@@ -791,5 +913,84 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_level_and_xp;
+
+    #[test]
+    fn saving_without_touching_level_or_xp_changes_neither() {
+        assert_eq!(resolve_level_and_xp(8, 0, Some(8), 0), (8, 0));
+        assert_eq!(resolve_level_and_xp(5, 6500, Some(5), 6500), (5, 6500));
+        // An emptied Level field is not a request for level 1.
+        assert_eq!(resolve_level_and_xp(8, 0, None, 0), (8, 0));
+    }
+
+    #[test]
+    fn xp_does_not_move_a_level_that_does_not_follow_it() {
+        assert_eq!(resolve_level_and_xp(8, 0, Some(8), 300), (8, 300));
+        assert_eq!(resolve_level_and_xp(3, 64_000, Some(3), 0), (3, 0));
+        // It still moves one that does.
+        assert_eq!(resolve_level_and_xp(5, 6500, Some(5), 14_000), (6, 14_000));
+    }
+
+    #[test]
+    fn a_typed_level_wins() {
+        assert_eq!(resolve_level_and_xp(8, 0, Some(9), 0), (9, 0));
+        assert_eq!(resolve_level_and_xp(5, 6500, Some(6), 6500), (6, 14_000));
+        assert_eq!(resolve_level_and_xp(5, 6500, Some(99), 6500).0, 20);
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn app() -> App {
+        crate::test_env::ensure();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut app = App::new(crate::client::ApiClient::new(), rt.handle().clone());
+        app.races = [(1, json!(["S", "M"])), (2, json!(["M"])), (3, json!(["S"]))]
+            .map(|(id, size)| {
+                serde_json::from_value(json!({
+                    "id": id, "name": "Species", "source_id": 1, "source_slug": "XPHB",
+                    "size": size, "speed": 30, "ability_bonuses": [], "trait_tags": []
+                }))
+                .unwrap()
+            })
+            .to_vec();
+        app.edit_original_race_id = Some(1);
+        app
+    }
+
+    #[test]
+    fn the_size_field_offers_what_the_species_allows() {
+        let mut app = app();
+        assert_eq!(app.edit_species_size(), "Not chosen (Small or Medium)");
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            app.cycle_edit_size(1);
+            seen.push(app.edit_buffers[SIZE_FIELD].clone());
+        }
+        assert_eq!(seen, ["Small", "Medium", ""]);
+        // One fixed size still allows a deliberate change.
+        app.edit_race_index = 1;
+        assert_eq!(app.edit_species_size(), "Medium (from species)");
+        app.cycle_edit_size(-1);
+        assert_eq!(app.edit_buffers[SIZE_FIELD], "Gargantuan");
+    }
+
+    #[test]
+    fn a_new_species_drops_a_size_it_cannot_have() {
+        let mut app = app();
+        app.edit_buffers[SIZE_FIELD] = "Medium".into();
+        assert_eq!(app.edit_size_to_save(), "Medium");
+        app.edit_race_index = 2;
+        assert_eq!(app.edit_size_to_save(), "");
+        app.edit_race_index = 1;
+        assert_eq!(app.edit_size_to_save(), "Medium");
     }
 }

@@ -9,7 +9,7 @@ use ratatui::{
 use crate::app::App;
 
 // (Skill name, Ability abbreviation, ability index into [STR,DEX,CON,INT,WIS,CHA])
-const SKILLS: [(&str, &str, usize); 18] = [
+pub(super) const SKILLS: [(&str, &str, usize); 18] = [
     ("Acrobatics", "DEX", 1),
     ("Animal Handling", "WIS", 4),
     ("Arcana", "INT", 3),
@@ -54,14 +54,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     let rows: Vec<Row> = SKILLS
         .iter()
         .map(|(skill, ability, _idx)| {
-            let (proficient, expert, total_mod) = character.get_skill_modifier(
-                skill,
-                ability,
-                &app.char_proficiencies,
-                &app.char_chosen_skills,
-                &app.char_expertise_skills,
-                level,
-            );
+            let (proficient, expert, total_mod) = app.skill_check(character, skill, ability);
 
             let dot = if expert {
                 Span::styled("◆ ", Style::default().fg(Color::Cyan))

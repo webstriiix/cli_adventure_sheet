@@ -42,6 +42,9 @@ pub struct Character {
     pub updated_at: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub languages: Option<Vec<String>>,
+    /// `None` = the size of the species.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
 }
 
 impl Character {
@@ -169,6 +172,24 @@ pub struct CharacterHitDice {
     pub expended: i32,
 }
 
+/// Response of GET /characters/{id}/hit-dice.
+#[derive(Debug, Clone, Deserialize)]
+pub struct HitDiceResponse {
+    pub dice: Vec<HitDieState>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct HitDieState {
+    pub die_size: i32,
+    pub expended: i32,
+}
+
+/// Response of POST /characters/{id}/short-rest.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShortRestResponse {
+    pub character: Character,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateCharacterRequest {
     pub name: String,
@@ -202,6 +223,13 @@ pub struct CreateCharacterRequest {
     /// whole request with 400.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skills: Option<Vec<SkillGrant>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gp: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    /// Size picked for a species that offers several.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
 }
 
 // ── Skill grants (POST /characters `skills` array) ───────────────────────────
@@ -231,6 +259,9 @@ pub struct SkillGrant {
     pub skill: String,
     pub level: SkillLevel,
     pub source: SkillSource,
+    /// Grant key of the feature choice that produced this skill (omitted when none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_key: Option<String>,
 }
 
 /// Request for POST /characters/{id}/classes/{class_id}/level-up.
@@ -268,6 +299,10 @@ pub struct AsiChoiceRequest {
     pub feat_id: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_type: Option<String>,
+    /// Class whose ASI level this is (needed when two classes both have a
+    /// level-4 ASI). Legacy callers leave it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub class_id: Option<i32>,
     /// The ASI/feat level slot being filled (required by backend).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gained_at_level: Option<i32>,
@@ -291,7 +326,10 @@ pub struct SelectRaceLineageRequest {
 pub struct UpdateCharacterRequest {
     // Required by the API (same as create)
     pub name: String,
-    pub class_id: i32,
+    /// Only set to make another class the primary one. Saving anything else
+    /// must not touch the classes, so it is left out of the body.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub class_id: Option<i32>,
     #[serde(rename = "str")]
     pub strength: i32,
     #[serde(rename = "dex")]
@@ -340,14 +378,18 @@ pub struct UpdateCharacterRequest {
     pub pp: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub languages: Option<Vec<String>>,
+    /// Left out: keep the size. Empty: back to the size of the species.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
 }
 
 impl UpdateCharacterRequest {
-    /// Build a request pre-filled from an existing Character, with a given class_id.
-    pub fn from_character(c: &Character, class_id: i32) -> Self {
+    /// Build a request pre-filled from an existing Character. It leaves the
+    /// classes alone.
+    pub fn from_character(c: &Character) -> Self {
         Self {
             name: c.name.clone(),
-            class_id,
+            class_id: None,
             strength: c.strength,
             dexterity: c.dexterity,
             constitution: c.constitution,
@@ -372,6 +414,7 @@ impl UpdateCharacterRequest {
             gp: Some(c.gp),
             pp: Some(c.pp),
             languages: c.languages.clone(),
+            size: c.size.clone(),
         }
     }
 }
@@ -431,15 +474,71 @@ pub struct CharacterFeat {
     #[serde(default)]
     pub source_type: String,
     pub gained_at_level: Option<i32>,
+    /// Builder choice the feat was picked for (e.g. a fighting style slot).
+    #[serde(default)]
+    pub grant_key: Option<String>,
+}
+
+/// An invocation or metamagic the character has picked.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharacterOptionalFeature {
+    pub optional_feature_id: i32,
+    pub name: String,
+    pub source_slug: String,
+    pub feature_type: String,
+    pub entries: serde_json::Value,
+    pub class_id: i32,
+    pub gained_at_level: i32,
 }
 
 // ── Character Spells ──
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct CharacterSpell {
     pub character_id: Uuid,
     pub spell_id: i32,
     pub is_prepared: bool,
+    /// Row id. A spell known from two sources has two rows. `None` = the
+    /// backend predates per-source spells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<i64>,
+    /// "class", "subclass", "feat", "species", "optional_feature" or "manual";
+    /// empty = unknown.
+    #[serde(default)]
+    pub source_type: String,
+    #[serde(default)]
+    pub source_class_id: Option<i32>,
+    #[serde(default)]
+    pub source_feat_id: Option<i32>,
+    /// The invocation or other class option that grants the spell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_optional_feature_id: Option<i32>,
+    #[serde(default)]
+    pub always_prepared: bool,
+}
+
+/// Response of `GET /characters/{id}/spellcasting/slots`: the slots the
+/// character really has, multiclass and subclass casters included.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SpellcastingSlots {
+    #[serde(default)]
+    pub slots: Vec<SpellSlotLevel>,
+    #[serde(default)]
+    pub pact_magic: Option<PactMagicSlots>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellSlotLevel {
+    pub level: i32,
+    pub max: i32,
+}
+
+/// Warlock slots: one level, tracked apart from the regular slots.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PactMagicSlots {
+    pub slot_level: i32,
+    pub max: i32,
+    pub expended: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -501,6 +600,9 @@ pub struct CharacterProficiency {
     pub category: String, // "saving_throw" or "skill"
     pub name: String,
     pub proficiency_type: String, // "proficiency" or "expertise"
+    /// Where the proficiency came from ("class", "species", "background", ...).
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -542,6 +644,7 @@ pub enum DecisionStatus {
     Pending,
     Partial,
     Complete,
+    Locked,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -552,11 +655,58 @@ pub struct DecisionPointChoice {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DecisionPoint {
+    #[serde(default)]
+    pub name: String,
     pub level: i32,
-    pub choice_type: String, // "asi" or "weapon_mastery"
+    pub choice_type: String, // "asi", "weapon_mastery", "expertise", "language", etc.
     pub required_count: i32,
     pub current_choices: Vec<DecisionPointChoice>,
     pub status: DecisionStatus,
+    #[serde(default)]
+    pub grant_key: Option<String>,
+    #[serde(default)]
+    pub class_name: Option<String>,
+    #[serde(default)]
+    pub source_slug: Option<String>,
+    #[serde(default)]
+    pub subclass_short_name: Option<String>,
+    #[serde(default)]
+    pub options: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassLevelInput {
+    pub class_name: String,
+    pub source_slug: String,
+    pub level: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subclass_short_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionPreviewRequest {
+    pub classes: Vec<ClassLevelInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionPreviewResponse {
+    pub total_level: i32,
+    pub decision_points: Vec<DecisionPoint>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeaponMasteryItemInput {
+    pub mastery_name: String,
+    pub source_level: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grant_key: Option<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetWeaponMasteriesRequest {
+    pub masteries: Vec<WeaponMasteryItemInput>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -589,9 +739,35 @@ mod tests {
     }
 
     #[test]
+    fn update_request_leaves_the_class_out_unless_it_changes() {
+        let req = UpdateCharacterRequest::from_character(&make_test_character());
+        let body = serde_json::to_value(&req).unwrap();
+        assert!(body.get("class_id").is_none(), "{body}");
+
+        let req = UpdateCharacterRequest {
+            class_id: Some(7),
+            ..req
+        };
+        assert_eq!(serde_json::to_value(&req).unwrap()["class_id"], 7);
+    }
+
+    #[test]
+    fn hit_dice_response_is_an_object_with_one_entry_per_die_size() {
+        let resp: HitDiceResponse = serde_json::from_str(
+            r#"{"con_modifier":2,"dice":[
+                {"die_size":6,"total":5,"expended":1,"remaining":4},
+                {"die_size":8,"total":3,"expended":2,"remaining":1}]}"#,
+        )
+        .unwrap();
+        let spent: Vec<_> = resp.dice.iter().map(|d| (d.die_size, d.expended)).collect();
+        assert_eq!(spent, [(6, 1), (8, 2)]);
+    }
+
+    #[test]
     fn test_has_skill_proficiency_matches_case_insensitive() {
         let ch = make_test_character();
         let manual = vec![CharacterProficiency {
+            source: None,
             id: 1,
             character_id: ch.id,
             category: "skill".into(),
@@ -614,6 +790,7 @@ mod tests {
     fn test_has_skill_expertise() {
         let ch = make_test_character();
         let manual = vec![CharacterProficiency {
+            source: None,
             id: 1,
             character_id: ch.id,
             category: "skill".into(),
@@ -637,6 +814,7 @@ mod tests {
         // non-proficient: base (+2) + 0 = +2
         let ch = make_test_character();
         let manual_prof = vec![CharacterProficiency {
+            source: None,
             id: 1,
             character_id: ch.id,
             category: "skill".into(),
@@ -644,6 +822,7 @@ mod tests {
             proficiency_type: "proficiency".into(),
         }];
         let manual_exp = vec![CharacterProficiency {
+            source: None,
             id: 2,
             character_id: ch.id,
             category: "skill".into(),
@@ -668,5 +847,80 @@ mod tests {
         assert!(!is_prof);
         assert!(!is_exp);
         assert_eq!(bonus, 2);
+    }
+
+    #[test]
+    fn decision_point_deserializes_legacy_and_extended_fields() {
+        let legacy = r#"{"level":4,"choice_type":"asi","required_count":1,"current_choices":[],"status":"pending"}"#;
+        let dp_legacy: DecisionPoint = serde_json::from_str(legacy).unwrap();
+        assert_eq!(dp_legacy.level, 4);
+        assert!(dp_legacy.grant_key.is_none());
+        assert!(dp_legacy.name.is_empty());
+
+        let extended = r#"{
+            "name": "Scholar",
+            "level": 2,
+            "choice_type": "expertise",
+            "required_count": 1,
+            "current_choices": [],
+            "status": "pending",
+            "grant_key": "class:xphb:wizard:scholar:2:expertise",
+            "class_name": "Wizard",
+            "source_slug": "XPHB"
+        }"#;
+        let dp_ext: DecisionPoint = serde_json::from_str(extended).unwrap();
+        assert_eq!(dp_ext.name, "Scholar");
+        assert_eq!(
+            dp_ext.grant_key.as_deref(),
+            Some("class:xphb:wizard:scholar:2:expertise")
+        );
+        assert_eq!(dp_ext.class_name.as_deref(), Some("Wizard"));
+        assert_eq!(dp_ext.source_slug.as_deref(), Some("XPHB"));
+    }
+
+    #[test]
+    fn progression_preview_response_deserializes() {
+        let payload = r#"{
+            "total_level": 8,
+            "decision_points": [
+                {
+                    "name": "Polyglot",
+                    "level": 1,
+                    "choice_type": "language",
+                    "required_count": 2,
+                    "current_choices": [],
+                    "status": "pending",
+                    "grant_key": "class:tacticianr20:tactician:polyglot:1:language",
+                    "class_name": "Tactician",
+                    "source_slug": "TacticianR20"
+                }
+            ]
+        }"#;
+        let resp: ProgressionPreviewResponse = serde_json::from_str(payload).unwrap();
+        assert_eq!(resp.total_level, 8);
+        assert_eq!(resp.decision_points.len(), 1);
+        assert_eq!(resp.decision_points[0].required_count, 2);
+    }
+
+    #[test]
+    fn progression_preview_response_deserializes_locked_status() {
+        let payload = r#"{
+            "total_level": 4,
+            "decision_points": [
+                {
+                    "name": "Expertise",
+                    "level": 9,
+                    "choice_type": "skill_proficiency",
+                    "required_count": 2,
+                    "current_choices": [],
+                    "status": "locked",
+                    "grant_key": "class:xphb:wizard:expertise:9:skill",
+                    "class_name": "Wizard",
+                    "source_slug": "XPHB"
+                }
+            ]
+        }"#;
+        let resp: ProgressionPreviewResponse = serde_json::from_str(payload).unwrap();
+        assert_eq!(resp.decision_points[0].status, DecisionStatus::Locked);
     }
 }

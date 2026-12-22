@@ -116,6 +116,7 @@ impl App {
             feat_id: None,
             source_type: None,
             gained_at_level: Some(lvl),
+            class_id: None,
         };
 
         let rt = self.rt.clone();
@@ -194,6 +195,7 @@ impl App {
             feat_id: Some(feat_id),
             source_type: Some(self.char_class_name.clone()),
             gained_at_level: Some(lvl),
+            class_id: None,
         };
 
         let rt = self.rt.clone();

@@ -1,273 +1,429 @@
-use crate::theme;
+//! Builder step: spells, one tab per class, subclass or feat that grants them.
+
 use crate::app::App;
+use crate::app::builder_spells::{FEAT_ABILITY_KEY, FEAT_LIST_KEY, SpellSource};
 use crate::models::app_state::CharacterCreationStep;
+use crate::models::compendium::Spell;
+use crate::theme;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
-    style::{Color, Modifier, Style},
+    layout::{Constraint, Layout, Rect},
+    style::Modifier,
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Wrap},
+    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
 };
 
-pub fn render(app: &mut App, frame: &mut Frame) {
-    let area = frame.area();
+/// Open the step.
+pub fn enter(app: &mut App) {
+    app.prune_builder_spells();
+    let b = &mut app.builder;
+    b.step = CharacterCreationStep::Spells;
+    b.spell_source_idx = 0;
+    b.spell_cursor = 0;
+    b.spell_level_filter = None;
+    b.spell_search.clear();
+    b.spell_skip_armed = false;
+    b.focus_index = 0;
+}
 
-    let outer = Layout::vertical([
-        Constraint::Length(3),
-        Constraint::Min(0),
-        Constraint::Length(2),
-    ])
-    .split(area);
+/// A row the cursor can stop on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Row {
+    /// Magic Initiate: which class list.
+    SpellList,
+    /// Magic Initiate: which spellcasting ability.
+    Ability,
+    Spell(i32),
+}
 
-    let title = Paragraph::new(" Character Builder: Step 7 - Spells ")
-        .style(
-            theme::section_title(),
-        )
-        .block(Block::default().borders(Borders::BOTTOM));
-    frame.render_widget(title, outer[0]);
+fn current_source(app: &App) -> Option<SpellSource> {
+    let mut sources = app.builder_spell_sources();
+    if sources.is_empty() {
+        return None;
+    }
+    let idx = app.builder.spell_source_idx.min(sources.len() - 1);
+    Some(sources.swap_remove(idx))
+}
 
-    let body = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(outer[1]);
-
-    let mut is_caster = false;
-    let mut spell_ability = String::new();
-
-    if let Some(c_id) = app.builder.class_id {
-        if let Some(class) = app.classes.iter().find(|c| c.id == c_id) {
-            if let Some(ability) = &class.spellcasting_ability {
-                is_caster = true;
-                spell_ability = ability.clone();
-            }
+fn rows(app: &App, source: &SpellSource) -> Vec<Row> {
+    let b = &app.builder;
+    let query = b.spell_search.value().trim().to_lowercase();
+    let mut out = Vec::new();
+    if query.is_empty() && b.spell_level_filter.is_none() {
+        if !source.list_options.is_empty() {
+            out.push(Row::SpellList);
+        }
+        if !source.ability_options.is_empty() {
+            out.push(Row::Ability);
         }
     }
+    out.extend(
+        app.builder_available_spells(source)
+            .into_iter()
+            .filter(|s| b.spell_level_filter.is_none_or(|l| s.level == l))
+            .filter(|s| query.is_empty() || s.name.to_lowercase().contains(&query))
+            .map(|s| Row::Spell(s.id)),
+    );
+    out
+}
 
-    if !is_caster {
-        let msg = Paragraph::new(vec![
-            Line::from("Your selected class does not have the Spellcasting feature at Level 1."),
-            Line::from(""),
-            Line::from("Press [Enter] to skip to the next step."),
-        ])
-        .block(Block::default().borders(Borders::ALL).title(" Spells "))
-        .style(theme::muted_text())
-        .wrap(Wrap { trim: true });
-        frame.render_widget(msg, body[0]);
+fn level_label(level: i32) -> String {
+    if level == 0 {
+        "Cantrip".to_string()
+    } else {
+        format!("Level {level}")
+    }
+}
 
-        let help = Paragraph::new("Enter confirm   Esc back to equipment")
-            .style(theme::muted_text());
-        frame.render_widget(help, outer[2]);
+fn ability_name(code: &str) -> &'static str {
+    match code {
+        "wis" => "Wisdom",
+        "cha" => "Charisma",
+        _ => "Intelligence",
+    }
+}
+
+pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
+    let sources = app.builder_spell_sources();
+    let Some(source) = current_source(app) else {
+        frame.render_widget(
+            Paragraph::new("Nothing on this character lets you choose spells. Enter continues.")
+                .style(theme::muted_text())
+                .block(Block::default().borders(Borders::ALL).title(" Spells ")),
+            area,
+        );
+        return;
+    };
+    let outer = Layout::vertical([Constraint::Length(4), Constraint::Min(0)]).split(area);
+    render_header(app, frame, outer[0], &sources, &source);
+    let panes = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(outer[1]);
+
+    if !app.has_class_spell_lists() {
+        frame.render_widget(
+            Paragraph::new(
+                "The backend did not send the class spell lists. Restart the updated backend, \
+                 or continue and add spells later from the Spells tab.",
+            )
+            .style(theme::warning_text())
+            .wrap(Wrap { trim: true })
+            .block(Block::default().borders(Borders::ALL).title(" Spells ")),
+            outer[1],
+        );
         return;
     }
 
-    // Determine Spell Save DC and Attack Mod
-    // Proficiency Bonus at level 1 is +2
-    let prof_bonus = 2;
+    let rows = rows(app, &source);
+    app.builder.spell_cursor = app.builder.spell_cursor.min(rows.len().saturating_sub(1));
+    render_list(app, frame, panes[0], &source, &rows);
+    render_detail(app, frame, panes[1], rows.get(app.builder.spell_cursor));
+}
 
-    // determine index of casting ability
-    let ability_idx = match spell_ability.to_lowercase().as_str() {
-        "str" => 0,
-        "dex" => 1,
-        "con" => 2,
-        "int" => 3,
-        "wis" => 4,
-        "cha" => 5,
-        _ => 3, // fallback to int
+fn render_header(
+    app: &App,
+    frame: &mut Frame,
+    area: Rect,
+    sources: &[SpellSource],
+    source: &SpellSource,
+) {
+    let mut tabs: Vec<Span> = Vec::new();
+    for s in sources {
+        if !tabs.is_empty() {
+            tabs.push(Span::styled("  |  ", theme::muted_text()));
+        }
+        if s.key == source.key {
+            tabs.push(Span::styled(
+                format!("[{}]", s.label),
+                theme::section_title(),
+            ));
+        } else {
+            tabs.push(Span::styled(s.label.clone(), theme::muted_text()));
+        }
+    }
+    if sources.len() > 1 {
+        tabs.push(Span::styled("  (Tab to switch)", theme::muted_text()));
+    }
+
+    let (cantrips, prepared, book) = app.builder_spell_counts(source);
+    let mut counts: Vec<Span> = Vec::new();
+    for (label, have, want) in [
+        ("Cantrips", cantrips, source.cantrips),
+        ("Spellbook", book, source.spellbook.unwrap_or(0)),
+        ("Prepared", prepared, source.prepared),
+    ] {
+        if want == 0 {
+            continue;
+        }
+        let style = if have >= want {
+            theme::success_text()
+        } else {
+            theme::warning_text()
+        };
+        counts.push(Span::styled(format!("{label} {have}/{want}"), style));
+        counts.push(Span::raw("   "));
+    }
+    counts.push(Span::styled(
+        format!("Up to spell level {}", source.max_level),
+        theme::muted_text(),
+    ));
+    frame.render_widget(
+        Paragraph::new(vec![Line::from(tabs), Line::from(counts)]).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme::muted_text()),
+        ),
+        area,
+    );
+}
+
+fn render_list(app: &App, frame: &mut Frame, area: Rect, source: &SpellSource, rows: &[Row]) {
+    let items: Vec<ListItem> = rows
+        .iter()
+        .map(|row| {
+            let setting = |name: &str, value: &str| {
+                ListItem::new(Line::from(vec![
+                    Span::styled(format!("{name}: "), theme::muted_text()),
+                    Span::styled(value.to_string(), theme::success_text()),
+                    Span::styled("  (Space to change)", theme::muted_text()),
+                ]))
+            };
+            match row {
+                Row::SpellList => setting("Spell list", list_name(app, source)),
+                Row::Ability => setting(
+                    "Spellcasting ability",
+                    ability_name(app.magic_initiate_ability().as_deref().unwrap_or("int")),
+                ),
+                Row::Spell(id) => spell_item(app, source, *id),
+            }
+        })
+        .collect();
+    let filter = match app.builder.spell_level_filter {
+        None => "All levels".to_string(),
+        Some(l) => level_label(l),
     };
-
-    let score = app.builder.abilities[ability_idx];
-    let modifier = crate::models::rules::ability_modifier(score);
-
-    let spell_save_dc = 8 + prof_bonus + modifier;
-    let spell_attack = prof_bonus + modifier;
-
-    let mut info_lines = Vec::new();
-    info_lines.push(Line::from(vec![
-        Span::styled(
-            "Spellcasting Ability: ",
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(spell_ability.to_uppercase()),
-    ]));
-    info_lines.push(Line::from(vec![
-        Span::styled(
-            "Spell Save DC: ",
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(format!("{}", spell_save_dc)),
-    ]));
-    let sign = if spell_attack >= 0 { "+" } else { "" };
-    info_lines.push(Line::from(vec![
-        Span::styled(
-            "Spell Attack Mod: ",
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(format!("{}{}", sign, spell_attack)),
-    ]));
-    
-    // Show Prepared Limit for Paladins/Clerics/Druids/Wizards
-    let class_name = app.builder.class_id.and_then(|id| app.classes.iter().find(|c| c.id == id).map(|c| c.name.clone())).unwrap_or_default();
-    let max_prepared = crate::models::rules::max_prepared_spells(&class_name, 1, modifier);
-    
-    info_lines.push(Line::from(""));
-    info_lines.push(Line::from(vec![
-        Span::styled("Prepared Spells: ", Style::default().add_modifier(Modifier::BOLD)),
-        Span::styled(format!("{}/{}", app.builder.known_spells.len(), max_prepared), Style::default().fg(if app.builder.known_spells.len() == max_prepared as usize { theme::SUCCESS_COLOR } else { theme::WARNING_COLOR })),
-    ]));
-
-    let info_p = Paragraph::new(info_lines)
+    let list = List::new(items)
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(" Spellcasting Details "),
+                .title(format!(
+                    " ◀ {filter} ▶   Search: {} ",
+                    app.builder.spell_search.display_with_cursor()
+                ))
+                .border_style(theme::section_title()),
         )
-        .wrap(Wrap { trim: true });
+        .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD))
+        .highlight_symbol(">> ");
+    let mut state =
+        ListState::default().with_selected((!rows.is_empty()).then_some(app.builder.spell_cursor));
+    frame.render_stateful_widget(list, area, &mut state);
+}
 
-    frame.render_widget(info_p, body[0]);
+fn list_name<'a>(app: &'a App, source: &SpellSource) -> &'a str {
+    app.classes
+        .iter()
+        .find(|c| c.id == source.list_class_id)
+        .map_or("?", |c| c.name.as_str())
+}
 
-    // Spell Picker
-    let search = app.builder.feat_picker_search.value().to_lowercase();
-    let always_prepared = app.always_prepared_spell_ids();
-    
-    // Filter spells: Level 1 and matching class
-    let available_spells: Vec<&crate::models::compendium::Spell> = app.all_spells.iter().filter(|s| {
-        if s.level != 1 { return false; }
-        
-        // Exclude if already always prepared by a feature (even if future level)
-        if always_prepared.contains(&s.id) {
-            return false;
-        }
+fn spell_item(app: &App, source: &SpellSource, id: i32) -> ListItem<'static> {
+    let Some(spell) = app.all_spells.iter().find(|s| s.id == id) else {
+        return ListItem::new("?");
+    };
+    let pick = app
+        .builder
+        .spell_picks
+        .iter()
+        .find(|p| p.source == source.key && p.spell_id == id);
+    let (mark, style) = match pick {
+        _ if source.always.contains(&id) => ("[A]", theme::muted_text()),
+        Some(p) if !p.prepared => ("[B]", theme::warning_text()),
+        Some(p) if p.in_spellbook => ("[P]", theme::success_text()),
+        Some(_) => ("[X]", theme::success_text()),
+        None => ("[ ]", theme::normal_text()),
+    };
+    // The same spell can come from another tab, which wastes a choice.
+    let elsewhere = app
+        .builder
+        .spell_picks
+        .iter()
+        .any(|p| p.source != source.key && p.spell_id == id);
+    let mut tags = level_label(spell.level);
+    if spell.concentration == Some(true) {
+        tags.push_str(" C");
+    }
+    if spell.ritual == Some(true) {
+        tags.push_str(" R");
+    }
+    if elsewhere {
+        tags.push_str(", also in another tab");
+    }
+    ListItem::new(Line::from(vec![
+        Span::styled(format!("{mark} {}", spell.name), style),
+        Span::styled(format!("  {tags}"), theme::muted_text()),
+    ]))
+}
 
-        // Filter by class name
-        if let Some(classes) = &s.classes {
-            // Check if ANY class entry matches our class name
-            classes.iter().any(|c| {
-                c.get("name").and_then(|v| v.as_str()).map(|n| n.to_lowercase() == class_name.to_lowercase()).unwrap_or(false)
-            })
-        } else {
-            // Fallback: if no classes data, show everything? Or use hardcoded list?
-            // For now, let's show everything to avoid blocking, but maybe prefix with "?"
-            true
-        }
-    }).collect();
+fn render_detail(app: &App, frame: &mut Frame, area: Rect, row: Option<&Row>) {
+    let spell = match row {
+        Some(Row::Spell(id)) => app.all_spells.iter().find(|s| s.id == *id),
+        _ => None,
+    };
+    let (title, lines) = match spell {
+        Some(spell) => (format!(" {} ", spell.name), detail_lines(spell)),
+        None => (" Spell ".to_string(), Vec::new()),
+    };
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(title)
+                    .border_style(theme::muted_text()),
+            )
+            .wrap(Wrap { trim: false }),
+        area,
+    );
+}
 
-    let filtered: Vec<_> = available_spells.iter().filter(|s| {
-        search.is_empty() || s.name.to_lowercase().contains(&search)
-    }).collect();
+fn detail_lines(spell: &Spell) -> Vec<Line<'static>> {
+    use crate::ui::sheet::spells::{format_casting_time, format_notes, format_range};
+    let mut lines = vec![
+        Line::from(Span::styled(
+            format!(
+                "{} · {} · {}",
+                level_label(spell.level),
+                format_casting_time(spell),
+                format_range(spell)
+            ),
+            theme::section_title(),
+        )),
+        Line::from(Span::styled(format_notes(spell), theme::muted_text())),
+        Line::from(""),
+    ];
+    for entry in spell.entries.iter().flatten() {
+        lines.extend(
+            crate::utils::clean_entry_to_lines(entry)
+                .into_iter()
+                .map(Line::from),
+        );
+    }
+    lines
+}
 
-    use ratatui::widgets::{List, ListItem, ListState};
-    let items: Vec<ListItem> = filtered.iter().enumerate().map(|(i, s)| {
-        let selected = app.builder.known_spells.contains(&s.id);
-        let current = i == app.builder.feat_picker_index;
-        
-        let prefix = if selected { "✓ " } else { "  " };
-        let style = if current {
-            theme::warning_text().add_modifier(Modifier::BOLD)
-        } else if selected {
-            theme::success_text()
-        } else {
-            theme::normal_text()
-        };
-        
-        ListItem::new(format!("{}{}", prefix, s.name)).style(style)
-    }).collect();
-
-    let list = List::new(items)
-        .block(Block::default().borders(Borders::ALL).title(" Level 1 Spells "))
-        .highlight_symbol("> ");
-    
-    let mut state = ListState::default().with_selected(Some(app.builder.feat_picker_index));
-    frame.render_stateful_widget(list, body[1], &mut state);
-    
-    // Help bar update
-    let help_text = format!("Space toggle  Enter confirm ({}/{})", app.builder.known_spells.len(), max_prepared);
-    let help = Paragraph::new(help_text).style(theme::muted_text());
-    frame.render_widget(help, outer[2]);
+/// The option after `current`, wrapping around.
+fn next_option(options: &[String], current: &str) -> Option<String> {
+    let at = options.iter().position(|o| o == current);
+    options
+        .get(at.map_or(0, |i| (i + 1) % options.len().max(1)))
+        .cloned()
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
-    let mut is_caster = false;
-    if let Some(c_id) = app.builder.class_id {
-        if let Some(class) = app.classes.iter().find(|c| c.id == c_id) {
-            if class.spellcasting_ability.is_some() {
-                is_caster = true;
-            }
-        }
-    }
-
-    if !is_caster {
-        match key.code {
-            KeyCode::Esc => {
-                app.builder.step = CharacterCreationStep::Equipment;
-            }
-            KeyCode::Enter => {
-                app.builder.step = CharacterCreationStep::Details;
-                app.builder.focus_index = 0;
-            }
-            _ => {}
-        }
-        return;
-    }
-
-    // Filter spells logic (same as render)
-    let search = app.builder.feat_picker_search.value().to_lowercase();
-    let class_name = app.builder.class_id.and_then(|id| app.classes.iter().find(|c| c.id == id).map(|c| c.name.clone())).unwrap_or_default();
-    let always_prepared = app.always_prepared_spell_ids();
-    
-    let available_spells: Vec<&crate::models::compendium::Spell> = app.all_spells.iter().filter(|s| {
-        if s.level != 1 { return false; }
-        if always_prepared.contains(&s.id) { return false; }
-        if let Some(classes) = &s.classes {
-            classes.iter().any(|c| {
-                c.get("name").and_then(|v| v.as_str()).map(|n| n.to_lowercase() == class_name.to_lowercase()).unwrap_or(false)
-            })
-        } else {
-            true
-        }
-    }).collect();
-
-    let filtered: Vec<_> = available_spells.iter().filter(|s| {
-        search.is_empty() || s.name.to_lowercase().contains(&search)
-    }).collect();
-
     match key.code {
         KeyCode::Esc => {
-            app.builder.step = CharacterCreationStep::Equipment;
-            app.builder.known_spells.clear();
-            app.builder.feat_picker_search.clear();
-            app.builder.feat_picker_index = 0;
-        }
-        KeyCode::Up => {
-            if app.builder.feat_picker_index > 0 {
-                app.builder.feat_picker_index -= 1;
+            if !app.builder.spell_search.is_empty() {
+                app.builder.spell_search.clear();
+                app.builder.spell_cursor = 0;
+                return;
             }
-        }
-        KeyCode::Down => {
-            if !filtered.is_empty() && app.builder.feat_picker_index + 1 < filtered.len() {
-                app.builder.feat_picker_index += 1;
-            }
-        }
-        KeyCode::Char(c) if c != ' ' => {
-            app.builder.feat_picker_search.insert(c);
-            app.builder.feat_picker_index = 0;
-        }
-        KeyCode::Backspace => {
-            app.builder.feat_picker_search.delete_before();
-            app.builder.feat_picker_index = 0;
-        }
-        KeyCode::Char(' ') => {
-            if let Some(spell) = filtered.get(app.builder.feat_picker_index) {
-                if let Some(pos) = app.builder.known_spells.iter().position(|id| *id == spell.id) {
-                    app.builder.known_spells.remove(pos);
-                } else {
-                    app.builder.known_spells.push(spell.id);
-                }
-            }
+            app.status_msg.clear();
+            super::step_equipment::enter(app);
+            return;
         }
         KeyCode::Enter => {
-            app.builder.step = CharacterCreationStep::Details;
-            app.builder.focus_index = 0;
-            app.status_msg.clear();
+            advance(app);
+            return;
         }
         _ => {}
     }
+    app.builder.spell_skip_armed = false;
+    let Some(source) = current_source(app) else {
+        return;
+    };
+    let rows = rows(app, &source);
+    let cursor = app.builder.spell_cursor.min(rows.len().saturating_sub(1));
+    match key.code {
+        KeyCode::Tab | KeyCode::BackTab => {
+            let count = app.builder_spell_sources().len();
+            let step = if key.code == KeyCode::Tab {
+                1
+            } else {
+                count - 1
+            };
+            app.builder.spell_source_idx = (app.builder.spell_source_idx + step) % count;
+            app.builder.spell_cursor = 0;
+            app.builder.spell_level_filter = None;
+            app.builder.spell_search.clear();
+            app.status_msg.clear();
+        }
+        KeyCode::Up if !rows.is_empty() => {
+            app.builder.spell_cursor = cursor.checked_sub(1).unwrap_or(rows.len() - 1);
+        }
+        KeyCode::Down if !rows.is_empty() => {
+            app.builder.spell_cursor = (cursor + 1) % rows.len();
+        }
+        KeyCode::Left | KeyCode::Right => {
+            // All, then every level from cantrips (if any) up.
+            let first = i32::from(source.cantrips == 0);
+            let filter = app.builder.spell_level_filter;
+            app.builder.spell_level_filter = match (key.code, filter) {
+                (KeyCode::Right, None) => Some(first),
+                (KeyCode::Right, Some(l)) => (l < source.max_level).then_some(l + 1),
+                (_, None) => Some(source.max_level),
+                (_, Some(l)) => (l > first).then_some(l - 1),
+            };
+            app.builder.spell_cursor = 0;
+        }
+        // A space inside a search ("magic missile") is typed by its words;
+        // Space always acts on the highlighted row.
+        KeyCode::Char(' ') => match rows.get(cursor) {
+            Some(Row::Spell(id)) => app.toggle_builder_spell(&source, *id),
+            Some(Row::SpellList) => {
+                let next = next_option(&source.list_options, list_name(app, &source));
+                app.builder
+                    .grant_choices
+                    .insert(FEAT_LIST_KEY.into(), next.into_iter().collect());
+                app.prune_builder_spells();
+            }
+            Some(Row::Ability) => {
+                let current = app.magic_initiate_ability().unwrap_or_default();
+                let next = next_option(&source.ability_options, &current);
+                app.builder
+                    .grant_choices
+                    .insert(FEAT_ABILITY_KEY.into(), next.into_iter().collect());
+            }
+            None => {}
+        },
+        KeyCode::Backspace => {
+            app.builder.spell_search.delete_before();
+            app.builder.spell_cursor = 0;
+        }
+        KeyCode::Char(c) => {
+            app.builder.spell_search.insert(c);
+            app.builder.spell_cursor = 0;
+        }
+        _ => {}
+    }
+}
+
+/// Go to Summary. With spells still to choose, the first Enter says which.
+fn advance(app: &mut App) {
+    let missing = if app.has_class_spell_lists() {
+        app.builder_missing_spells()
+    } else {
+        Vec::new()
+    };
+    if !missing.is_empty() && !app.builder.spell_skip_armed {
+        app.builder.spell_skip_armed = true;
+        app.status_msg = format!(
+            "Still to choose: {}. Enter again to skip.",
+            missing.join(", ")
+        );
+        return;
+    }
+    app.status_msg.clear();
+    app.builder.step = CharacterCreationStep::Summary;
+    app.builder.focus_index = 0;
+    let _ = app.save_draft();
 }

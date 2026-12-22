@@ -1,16 +1,18 @@
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
 use crate::models::actions::CharacterActionsResponse;
 use crate::models::character::{
     Character, CharacterClass, CharacterFeat, CharacterHitDice, CharacterProficiency,
-    CharacterSpell, CharacterSpellSlot, InventoryItem,
+    CharacterSpell, CharacterSpellSlot, InventoryItem, SpellcastingSlots,
 };
+use crate::models::character_sheet::SheetSpellcasting;
 use crate::models::compendium::{
     Background, CharacterRaceLineageResponse, Class, ClassDetailResponse, ClassResourceResponse,
-    Feat, Item, Race, Spell, Subrace,
+    Feat, Item, OptionalFeature, Race, Spell, Subrace,
 };
 
 #[derive(Debug, Serialize, Deserialize, Default)]
@@ -50,6 +52,21 @@ pub struct FullCharacterCache {
     /// unknown, then it is derived from `total_level`.
     #[serde(default)]
     pub proficiency_bonus: Option<i32>,
+    /// Class details for every NON-primary class (multiclass), used for the
+    /// per-class Features & Traits sections. Empty for older caches.
+    #[serde(default)]
+    pub extra_class_details: Vec<ClassDetailResponse>,
+    /// Spell save DC and attack per spellcasting class, from the sheet.
+    #[serde(default)]
+    pub spellcasting: Vec<SheetSpellcasting>,
+    /// Maximum spell slots. `None` = unknown, then they are derived.
+    #[serde(default)]
+    pub spellcasting_slots: Option<SpellcastingSlots>,
+    /// Weapons the character has mastery with.
+    #[serde(default)]
+    pub weapon_masteries: Vec<String>,
+    #[serde(default)]
+    pub optional_features: Vec<crate::models::character::CharacterOptionalFeature>,
 }
 
 /// The cached character list: the characters plus the total level per
@@ -65,7 +82,7 @@ pub struct CharacterListCache {
 }
 
 /// Bump when the cached struct shapes change (e.g. new source_slug fields).
-pub const COMPENDIUM_CACHE_VERSION: u32 = 2;
+pub const COMPENDIUM_CACHE_VERSION: u32 = 3;
 
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct CompendiumCache {
@@ -78,6 +95,8 @@ pub struct CompendiumCache {
     pub items: Vec<Item>,
     pub feats: Vec<Feat>,
     pub subraces: Vec<Subrace>,
+    #[serde(default)]
+    pub optional_features: Vec<OptionalFeature>,
 }
 
 pub struct StorageManager {
@@ -90,6 +109,11 @@ impl StorageManager {
         let proj_dirs = ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")?;
         let config_dir = proj_dirs.config_dir().to_path_buf();
         let cache_dir = proj_dirs.cache_dir().to_path_buf();
+        #[cfg(test)]
+        {
+            crate::test_env::assert_test_storage_path(&config_dir);
+            crate::test_env::assert_test_storage_path(&cache_dir);
+        }
 
         // Ensure directories exist
         let _ = fs::create_dir_all(&config_dir);
@@ -136,6 +160,26 @@ impl StorageManager {
 
     pub fn clear_session(&self) {
         let _ = fs::remove_file(self.session_path()).ok();
+    }
+
+    // ── Limited uses the server does not track ──
+
+    fn spent_uses_path(&self, character_id: uuid::Uuid) -> PathBuf {
+        self.config_dir.join(format!("uses_{character_id}.json"))
+    }
+
+    /// Uses spent per counter name.
+    pub fn load_spent_uses(&self, character_id: uuid::Uuid) -> HashMap<String, i32> {
+        fs::read_to_string(self.spent_uses_path(character_id))
+            .ok()
+            .and_then(|content| serde_json::from_str(&content).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_spent_uses(&self, character_id: uuid::Uuid, spent: &HashMap<String, i32>) {
+        if let Ok(content) = serde_json::to_string_pretty(spent) {
+            let _ = fs::write(self.spent_uses_path(character_id), content);
+        }
     }
 
     // ── Cache (Characters & Compendium) ──
@@ -230,6 +274,7 @@ mod cache_version_tests {
             items: vec![],
             feats: vec![],
             subraces: vec![],
+            optional_features: vec![],
         };
         fs::write(&file, serde_json::to_string(&cache).unwrap()).unwrap();
 
@@ -281,6 +326,7 @@ mod load_cache_tests {
             items: vec![],
             feats: vec![],
             subraces: vec![],
+            optional_features: vec![],
         }
     }
 

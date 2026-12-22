@@ -20,6 +20,7 @@ pub enum CharacterCreationStep {
     Languages,
     Abilities,
     Equipment,
+    Spells,
     Summary,
 }
 
@@ -33,7 +34,8 @@ impl CharacterCreationStep {
             CharacterCreationStep::Languages => 3,
             CharacterCreationStep::Abilities => 4,
             CharacterCreationStep::Equipment => 5,
-            CharacterCreationStep::Summary => 6,
+            CharacterCreationStep::Spells => 6,
+            CharacterCreationStep::Summary => 7,
         }
     }
 
@@ -46,7 +48,8 @@ impl CharacterCreationStep {
             3 => CharacterCreationStep::Languages,
             4 => CharacterCreationStep::Abilities,
             5 => CharacterCreationStep::Equipment,
-            6 => CharacterCreationStep::Summary,
+            6 => CharacterCreationStep::Spells,
+            7 => CharacterCreationStep::Summary,
             _ => CharacterCreationStep::Class,
         }
     }
@@ -90,7 +93,76 @@ pub struct FeatureChoiceModal {
 // will wire those steps back in.  `dead_code` is silenced at the struct level
 // until then.
 #[allow(dead_code)]
+pub const MAX_STANDARD_TOTAL_LEVEL: i32 = 20;
+
+/// One structured ASI or feat choice made in the builder.
+///
+/// `bumps` are the +1/+2 stat increases (only used when `feat_id` is None).
+/// Keyed by `(class_id, level)`; re-submitting the same slot replaces it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuilderAsiChoice {
+    pub class_id: i32,
+    pub level: i32,
+    pub bumps: [i32; 6],
+    pub feat_id: Option<i32>,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum BuilderMode {
+    #[default]
+    Create,
+    /// Editing an existing character. `baseline` is the server state captured
+    /// when the builder was opened; origin steps are locked in this mode.
+    Edit {
+        character_id: uuid::Uuid,
+        baseline: Box<crate::app::submission::EditBaseline>,
+    },
+}
+
+/// One spell chosen in the builder's Spells step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuilderSpellPick {
+    /// What grants it: `class:<id>`, `subclass:<class id>` or `feat:<id>`.
+    pub source: String,
+    pub spell_id: i32,
+    /// False only for a spellbook spell that is not prepared.
+    pub prepared: bool,
+    #[serde(default)]
+    pub in_spellbook: bool,
+}
+
+fn default_unlock_level() -> i32 {
+    3
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuilderClassEntry {
+    pub class_id: i32,
+    pub class_name: String,
+    pub source_slug: String,
+    pub level: i32,
+    pub subclass_id: Option<i32>,
+    pub subclass_short_name: Option<String>,
+    /// Level at which this class picks its subclass (3 for most classes).
+    #[serde(default = "default_unlock_level")]
+    pub subclass_unlock_level: i32,
+}
+
+#[allow(dead_code)]
 pub struct BuilderState {
+    pub mode: BuilderMode,
+    pub multiclass_entries: Vec<BuilderClassEntry>,
+    /// Index into `multiclass_entries` of the class shown in the right pane.
+    pub active_multiclass_index: usize,
+    /// True while the left pane is choosing a class to add as a multiclass.
+    pub adding_multiclass: bool,
+    /// Class id highlighted in the left list when Enter was pressed with one
+    /// class already chosen; `Some` while the add-vs-replace popup is open.
+    pub class_choice_prompt: Option<i32>,
+    /// Selected option in the add-vs-replace popup (0 = add, 1 = replace).
+    pub class_choice_cursor: usize,
     pub step: CharacterCreationStep,
     pub name: TextInputState,
     pub race_id: Option<i32>,
@@ -136,7 +208,6 @@ pub struct BuilderState {
     pub show_background_skill_replacement: bool, // Whether to show replacement modal when conflict detected
 
     // Equipment & Spells
-    pub equipment_option: Option<usize>, // 0 for starting equip, 1 for gold
     /// HP method chosen on the Summary step for level-ups (Average default).
     pub hp_method: crate::app::submission::HpMethod,
     /// XPHB-only list filter toggled with `x` (Class/Background/Species).
@@ -205,6 +276,16 @@ pub struct BuilderState {
     pub chosen_languages: Vec<String>,             // 2 languages from Standard Languages
     pub show_subclass_modal: bool,
     pub show_feat_modal: bool,
+    /// Origin ASI modal (Background step): +2/+1 vs +1/+1/+1 chooser.
+    pub show_origin_asi_modal: bool,
+    /// 0 = mode pick, 1 = pick +2 ability, 2 = pick +1 ability.
+    pub origin_asi_stage: usize,
+    pub origin_asi_cursor: usize,
+    pub origin_asi_plus_two: Option<usize>,
+    /// Generic grant picker (duplicate background skill, class grants).
+    pub active_grant_picker: Option<crate::models::grant_picker::GrantPicker>,
+    /// Picks per `grant_key` (e.g. `class:...:skill`), persisted in the draft.
+    pub grant_choices: std::collections::BTreeMap<String, Vec<String>>,
     pub show_lineage_menu: bool,
     pub subclass_list_state: ListState,
     pub feat_list_state: ListState,
@@ -215,12 +296,34 @@ pub struct BuilderState {
     // --- ABILITY SCORE METHOD FIELDS ---
     pub ability_scores: [i32; 6],      // used by step_abilities
     pub ability_method: AbilityMethod, // StandardArray / PointBuy / Manual
-    pub ability_cursor: usize,         // currently highlighted ability row
+    /// The standard array as placed by the player; `None` = the class default.
+    pub standard_scores: Option<[i32; 6]>,
+    pub ability_cursor: usize, // currently highlighted ability row
 
     // --- EQUIPMENT STEP FIELDS ---
-    pub equipment_options: Vec<String>, // list of option labels for the class
-    pub equipment_choices: Vec<usize>,  // indices of chosen equipment options
-    pub starting_gold: Option<i32>,     // if the user opts for gold instead
+    /// Chosen option per equipment group (see `app::equipment`); 0 when absent.
+    pub equipment_picks: std::collections::BTreeMap<String, usize>,
+    /// The player wants no starting equipment at all.
+    pub equipment_skipped: bool,
+    pub equipment_cursor: usize,
+    /// Spellcasting ability of an origin Magic Initiate, set on save.
+    pub background_feat_ability: Option<String>,
+    /// The same for the feat granted by the species.
+    pub bonus_feat_ability: Option<String>,
+    /// Class options an edited character already had.
+    pub saved_class_options: crate::app::class_options::SavedClassOptions,
+    /// Equipment without a compendium item, written to the notes on save.
+    pub equipment_notes: Vec<String>,
+
+    // --- SPELLS STEP FIELDS ---
+    pub spell_picks: Vec<BuilderSpellPick>,
+    /// Index of the spell source (class or feat) on screen.
+    pub spell_source_idx: usize,
+    pub spell_cursor: usize,
+    pub spell_level_filter: Option<i32>,
+    pub spell_search: TextInputState,
+    /// The player was told which spells are missing; Enter now goes on.
+    pub spell_skip_armed: bool,
 
     // --- CLASS FEATURE PANEL FIELDS ---
     /// Index of the highlighted row in the feature list panel (titles + slot sub-rows).
@@ -235,6 +338,9 @@ pub struct BuilderState {
     /// ASI choices: key = character_level (4, 8, 12, 16, 20), value = description
     /// (e.g., "+2 Intelligence" or "Feat: Tough").
     pub asi_choices: std::collections::HashMap<i32, String>,
+    /// Structured ASI/feat choices, keyed by `(class_id, level)` (upserted).
+    /// Sent to the backend only at final submission (Create mode).
+    pub structured_asi_choices: Vec<BuilderAsiChoice>,
     /// `Some((title, description))` while the Ctrl+K feature detail modal is open.
     pub feature_detail_modal: Option<(String, String)>,
     /// Scroll offset for the feature detail modal body.
@@ -301,6 +407,12 @@ pub enum AsiModalStage {
 impl Default for BuilderState {
     fn default() -> Self {
         Self {
+            mode: BuilderMode::Create,
+            multiclass_entries: Vec::new(),
+            active_multiclass_index: 0,
+            adding_multiclass: false,
+            class_choice_prompt: None,
+            class_choice_cursor: 0,
             step: CharacterCreationStep::Class,
             name: TextInputState::new(60),
             race_id: None,
@@ -326,7 +438,6 @@ impl Default for BuilderState {
             ability_focus: 0,
             standard_pool: vec![true; 6],
             skill_choices: Vec::new(),
-            equipment_option: None,
             hp_method: crate::app::submission::HpMethod::default(),
             xphb_filter_on: false,
             manual_score_buf: String::new(),
@@ -371,6 +482,12 @@ impl Default for BuilderState {
             chosen_languages: Vec::new(),
             show_subclass_modal: false,
             show_feat_modal: false,
+            show_origin_asi_modal: false,
+            origin_asi_stage: 0,
+            origin_asi_cursor: 0,
+            origin_asi_plus_two: None,
+            active_grant_picker: None,
+            grant_choices: std::collections::BTreeMap::new(),
             show_lineage_menu: false,
             subclass_list_state: ListState::default().with_selected(Some(0)),
             feat_list_state: ListState::default().with_selected(Some(0)),
@@ -379,15 +496,27 @@ impl Default for BuilderState {
             progression_table_state: TableState::default().with_selected(Some(0)),
             ability_scores: [8; 6],
             ability_method: AbilityMethod::StandardArray,
+            standard_scores: None,
             ability_cursor: 0,
-            equipment_options: Vec::new(),
-            equipment_choices: Vec::new(),
-            starting_gold: None,
+            equipment_picks: std::collections::BTreeMap::new(),
+            equipment_skipped: false,
+            equipment_cursor: 0,
+            background_feat_ability: None,
+            bonus_feat_ability: None,
+            saved_class_options: Default::default(),
+            equipment_notes: Vec::new(),
+            spell_picks: Vec::new(),
+            spell_source_idx: 0,
+            spell_cursor: 0,
+            spell_level_filter: None,
+            spell_search: TextInputState::new(0),
+            spell_skip_armed: false,
             feature_cursor: 0,
             feature_list_state: ListState::default().with_selected(Some(0)),
             class_active_tab: 0,
             class_feature_choices: std::collections::HashMap::new(),
             asi_choices: std::collections::HashMap::new(),
+            structured_asi_choices: Vec::new(),
             feature_detail_modal: None,
             feature_modal_scroll: 0,
             feature_choice_modal: None,
@@ -532,4 +661,227 @@ pub enum ActionsSubTab {
     Reaction,
     Other,
     LimitedUse,
+}
+
+impl BuilderState {
+    /// The class currently shown in the right pane (multiclass-aware).
+    pub fn active_class_entry(&self) -> Option<&BuilderClassEntry> {
+        self.multiclass_entries.get(self.active_multiclass_index)
+    }
+
+    pub fn active_class_id(&self) -> Option<i32> {
+        self.active_class_entry()
+            .map(|e| e.class_id)
+            .or(self.class_id)
+    }
+
+    pub fn active_class_level(&self) -> i32 {
+        self.active_class_entry()
+            .map(|e| e.level)
+            .unwrap_or(self.level)
+    }
+
+    /// Keep the legacy primary fields (`class_id`, `level`, `subclass_id`)
+    /// mirrored with `multiclass_entries[0]` so single-class callers still work.
+    pub fn sync_primary_fields_from_entries(&mut self) {
+        if let Some(first) = self.multiclass_entries.first() {
+            self.class_id = Some(first.class_id);
+            self.level = first.level;
+            self.subclass_id = first.subclass_id;
+        }
+    }
+
+    pub fn total_builder_level(&self) -> i32 {
+        if self.multiclass_entries.is_empty() {
+            self.level
+        } else {
+            self.multiclass_entries.iter().map(|e| e.level).sum()
+        }
+    }
+
+    pub fn is_manual_mode(&self) -> bool {
+        matches!(self.ability_method, AbilityMethod::Manual)
+    }
+
+    /// True when the builder edits an existing character (`BuilderMode::Edit`).
+    pub fn is_edit_mode(&self) -> bool {
+        matches!(self.mode, BuilderMode::Edit { .. })
+    }
+
+    pub fn can_increase_level(&self) -> bool {
+        self.is_manual_mode() || self.total_builder_level() < MAX_STANDARD_TOTAL_LEVEL
+    }
+
+    pub fn exceeds_standard_level_cap(&self) -> bool {
+        self.total_builder_level() > MAX_STANDARD_TOTAL_LEVEL
+    }
+
+    #[allow(dead_code)]
+    pub fn add_multiclass_entry(&mut self, entry: BuilderClassEntry) -> Result<(), &'static str> {
+        if entry.level < 1 {
+            return Err("class level must be at least 1");
+        }
+        if self
+            .multiclass_entries
+            .iter()
+            .any(|e| e.class_id == entry.class_id)
+        {
+            return Err("class is already in multiclass list");
+        }
+        let is_2024 = entry.source_slug.eq_ignore_ascii_case("XPHB");
+        let is_2014 = entry.source_slug.eq_ignore_ascii_case("PHB");
+        let has_2024 = self
+            .multiclass_entries
+            .iter()
+            .any(|e| e.source_slug.eq_ignore_ascii_case("XPHB"));
+        let has_2014 = self
+            .multiclass_entries
+            .iter()
+            .any(|e| e.source_slug.eq_ignore_ascii_case("PHB"));
+        if (is_2024 && has_2014) || (is_2014 && has_2024) {
+            return Err("2024 (XPHB) and 2014 (PHB) classes cannot be multiclassed together");
+        }
+        if !self.is_manual_mode()
+            && self.total_builder_level() + entry.level > MAX_STANDARD_TOTAL_LEVEL
+        {
+            return Err("total level cannot exceed 20 outside Manual mode");
+        }
+        self.multiclass_entries.push(entry);
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn adjust_multiclass_level(&mut self, class_id: i32, delta: i32) -> bool {
+        let total = self.total_builder_level();
+        let manual = self.is_manual_mode();
+        let Some(entry) = self
+            .multiclass_entries
+            .iter_mut()
+            .find(|e| e.class_id == class_id)
+        else {
+            return false;
+        };
+        let next = entry.level + delta;
+        if next < 1 {
+            return false;
+        }
+        if delta > 0 && !manual && total + delta > MAX_STANDARD_TOTAL_LEVEL {
+            return false;
+        }
+        entry.level = next;
+        true
+    }
+
+    #[allow(dead_code)]
+    pub fn remove_multiclass_entry(&mut self, class_id: i32) -> bool {
+        let before = self.multiclass_entries.len();
+        self.multiclass_entries.retain(|e| e.class_id != class_id);
+        self.multiclass_entries.len() != before
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builder_mode_defaults_to_create() {
+        assert_eq!(BuilderState::default().mode, BuilderMode::Create);
+    }
+
+    #[test]
+    fn level_cap_enforced_for_standard_and_point_buy_only() {
+        let mut st = BuilderState::default();
+        for method in [AbilityMethod::StandardArray, AbilityMethod::PointBuy] {
+            st.ability_method = method;
+            st.level = 19;
+            assert!(st.can_increase_level());
+            st.level = 20;
+            assert!(!st.can_increase_level());
+            assert!(!st.exceeds_standard_level_cap());
+        }
+
+        st.ability_method = AbilityMethod::Manual;
+        st.level = 20;
+        assert!(st.can_increase_level());
+        st.level = 21;
+        assert!(st.exceeds_standard_level_cap());
+    }
+
+    #[test]
+    fn multiclass_entries_compute_total_level_and_enforce_cap() {
+        let mut st = BuilderState {
+            ability_method: AbilityMethod::StandardArray,
+            ..BuilderState::default()
+        };
+        st.add_multiclass_entry(BuilderClassEntry {
+            class_id: 1,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level: 5,
+            subclass_id: None,
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        })
+        .unwrap();
+        st.add_multiclass_entry(BuilderClassEntry {
+            class_id: 2,
+            class_name: "Tactician".into(),
+            source_slug: "TacticianR20".into(),
+            level: 3,
+            subclass_id: None,
+            subclass_short_name: Some("Scholar".into()),
+            subclass_unlock_level: 3,
+        })
+        .unwrap();
+        assert_eq!(st.total_builder_level(), 8);
+        assert!(st.adjust_multiclass_level(1, 12));
+        assert_eq!(st.total_builder_level(), 20);
+        assert!(!st.adjust_multiclass_level(1, 1));
+
+        st.ability_method = AbilityMethod::Manual;
+        assert!(st.adjust_multiclass_level(1, 1));
+        assert_eq!(st.total_builder_level(), 21);
+        assert!(st.exceeds_standard_level_cap());
+    }
+
+    #[test]
+    fn multiclass_rejects_duplicate_and_2024_2014_mix() {
+        let mut st = BuilderState::default();
+        st.add_multiclass_entry(BuilderClassEntry {
+            class_id: 1,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level: 1,
+            subclass_id: None,
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        })
+        .unwrap();
+
+        assert!(
+            st.add_multiclass_entry(BuilderClassEntry {
+                class_id: 1,
+                class_name: "Wizard".into(),
+                source_slug: "XPHB".into(),
+                level: 1,
+                subclass_id: None,
+                subclass_short_name: None,
+                subclass_unlock_level: 3,
+            })
+            .is_err()
+        );
+        assert!(
+            st.add_multiclass_entry(BuilderClassEntry {
+                class_id: 2,
+                class_name: "Fighter".into(),
+                source_slug: "PHB".into(),
+                level: 1,
+                subclass_id: None,
+                subclass_short_name: None,
+                subclass_unlock_level: 3,
+            })
+            .is_err()
+        );
+    }
 }

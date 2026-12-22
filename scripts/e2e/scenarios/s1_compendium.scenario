@@ -1,0 +1,7 @@
+# S1 compendium scenario: verify core compendium endpoints on test backend
+size 120 40
+expect "Email"
+api_get /classes
+api_get /backgrounds
+api_get /races
+api_get /spells

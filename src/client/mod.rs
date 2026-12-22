@@ -43,6 +43,33 @@ impl ApiClient {
         }
     }
 
+    /// A client that talks to `base_url` instead of the compile-time
+    /// `API_URL`. Used by the headless driver so a scenario can point at a
+    /// scratch backend without rebuilding the binary.
+    ///
+    /// The request timeout is bounded (5s by default) so a scenario never
+    /// hangs forever on an unresponsive backend.
+    #[allow(dead_code)] // used by the headless feature
+    pub fn with_base_url(base_url: String) -> Self {
+        Self::with_base_url_and_timeout(base_url, std::time::Duration::from_secs(5))
+    }
+
+    /// Same as [`ApiClient::with_base_url`] but with an explicit request
+    /// timeout.
+    #[allow(dead_code)] // used by the headless feature
+    pub fn with_base_url_and_timeout(base_url: String, timeout: std::time::Duration) -> Self {
+        let http = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        Self {
+            http,
+            base_url,
+            token: None,
+            image_cache: ImageCache::new(),
+        }
+    }
+
     pub fn set_token(&mut self, token: String) {
         self.token = Some(token);
     }

@@ -1,5 +1,6 @@
 use crate::app::App;
 use crate::models::compendium::Spell;
+use crate::utils::spell_info::{SpellCheck, spell_check, spell_effect};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout, Rect},
@@ -13,6 +14,20 @@ const LEVEL_TABS: &[&str] = &[
     "All", "- 0 -", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th",
 ];
 
+/// (class name, ability modifier, spell attack, save DC)
+type ClassStats = (String, i32, i32, i32);
+
+/// One spell line, resolved before the table is built.
+struct SpellRow<'a> {
+    spell: &'a Spell,
+    is_prepared: bool,
+    always_prepared: bool,
+    is_concentrating: bool,
+    source: String,
+    hit_dc: String,
+    effect: String,
+}
+
 // ── Main render entry ──────────────────────────────────────────────────────
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let character = match app.active_character.as_ref() {
@@ -24,13 +39,15 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .active_total_level
         .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
     let caster_prog = app.char_caster_progression.clone();
-    let is_caster = (0..9).any(|i| app.spell_slots_max_for_slot(i) > 0);
+    let is_caster =
+        (0..9).any(|i| app.spell_slots_max_for_slot(i) > 0) || app.pact_magic().is_some();
 
     // Determine how many header rows we need
     let stats_height = 4u16; // bordered boxes for modifier/attack/dc
-    let slots_height = if is_caster { 2u16 } else { 0 };
+    let slots_height = u16::from(is_caster);
+    let sources_height = u16::from(!app.spellcasting_sources().is_empty());
     let tabs_height = 1u16;
-    let header_total = stats_height + slots_height + tabs_height;
+    let header_total = stats_height + slots_height + sources_height + tabs_height;
 
     let chunks =
         Layout::vertical([Constraint::Length(header_total), Constraint::Min(0)]).split(area);
@@ -49,12 +66,14 @@ fn render_header(
     is_caster: bool,
 ) {
     let stats_height = 4u16;
-    let slots_height = if is_caster { 2u16 } else { 0 };
+    let slots_height = u16::from(is_caster);
+    let sources_height = u16::from(!app.spellcasting_sources().is_empty());
     let tabs_height = 1u16;
 
     let chunks = Layout::vertical([
         Constraint::Length(stats_height),
         Constraint::Length(slots_height),
+        Constraint::Length(sources_height),
         Constraint::Length(tabs_height),
     ])
     .split(area);
@@ -67,8 +86,12 @@ fn render_header(
         render_slots(app, frame, chunks[1], caster_prog, level);
     }
 
+    if sources_height > 0 {
+        render_sources(app, frame, chunks[2]);
+    }
+
     // ── Level tabs ──────────────────────────────────────────────────────
-    render_level_tabs(app, frame, chunks[2]);
+    render_level_tabs(app, frame, chunks[3]);
 }
 
 fn render_stats(app: &App, frame: &mut Frame, area: Rect) {
@@ -83,47 +106,36 @@ fn render_stats(app: &App, frame: &mut Frame, area: Rect) {
         .fg(Color::White)
         .add_modifier(Modifier::BOLD);
 
-    // Build box data: (title, value_string) for each stat
-    // Combine multi-class values with " / "
-    let mod_values: Vec<String> = classes
-        .iter()
-        .map(|(_, m, _, _)| crate::models::rules::format_modifier(*m))
-        .collect();
-    let atk_values: Vec<String> = classes.iter().map(|(_, _, a, _)| a.to_string()).collect();
-    let dc_values: Vec<String> = classes.iter().map(|(_, _, _, d)| d.to_string()).collect();
-
-    // Prepared count: show (current / max)
-    let Some(character) = app.active_character.as_ref() else {
-        return;
+    // One value when every class agrees, else one per class: "+8 / +5".
+    let per_class = |value: fn(&ClassStats) -> String| {
+        let mut values: Vec<String> = classes.iter().map(value).collect();
+        values.dedup();
+        values.join(" / ")
     };
-    let level = app
-        .active_total_level
-        .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
-    let always_prepared = app.always_prepared_spell_ids();
-    let prepared_current = app
-        .char_spells
-        .iter()
-        .filter(|s| s.is_prepared && !always_prepared.contains(&s.spell_id))
-        .count();
-    let prepared_values: Vec<String> = classes
-        .iter()
-        .map(|(name, m, _, _)| {
-            let max = crate::models::rules::max_prepared_spells(name, level, *m);
-            format!("{}/{}", prepared_current, max)
-        })
-        .collect();
+    let prepared = match app.prepared_spell_limit() {
+        Some(limit) => format!("{}/{limit}", app.prepared_spell_count()),
+        None => app.prepared_spell_count().to_string(),
+    };
 
     let boxes: Vec<(&str, String)> = vec![
-        ("Modifier", mod_values.join(" / ")),
-        ("Spell Attack", atk_values.join(" / ")),
-        ("Save DC", dc_values.join(" / ")),
-        ("Prepared", prepared_values.join(" / ")),
+        (
+            "Modifier",
+            per_class(|c| crate::models::rules::format_modifier(c.1)),
+        ),
+        (
+            "Spell Attack",
+            per_class(|c| crate::models::rules::format_modifier(c.2)),
+        ),
+        ("Save DC", per_class(|c| c.3.to_string())),
+        ("Prepared", prepared),
     ];
 
-    let box_count = boxes.len();
-    let box_width: u16 = 16;
+    let box_count = boxes.len() as u16;
     let gap: u16 = 1;
-    let total_width = box_width * box_count as u16 + gap * (box_count as u16 - 1);
+    let gaps = gap * (box_count - 1);
+    // Shrink the boxes before dropping one on a narrow terminal.
+    let box_width = (area.width.saturating_sub(gaps) / box_count).clamp(14, 16);
+    let total_width = box_width * box_count + gaps;
 
     // Center horizontally
     let left_pad = area.width.saturating_sub(total_width) / 2;
@@ -182,10 +194,52 @@ fn render_slots(app: &App, frame: &mut Frame, area: Rect, _caster_prog: &str, _l
         spans.push(Span::raw("  "));
     }
 
-    let rows = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(area);
+    if let Some(pact) = app.pact_magic() {
+        let used = pact.expended.clamp(0, pact.max) as usize;
+        spans.push(Span::styled(
+            format!("Pact {}▸ ", pact.slot_level),
+            label_style,
+        ));
+        spans.push(Span::styled("✗".repeat(used), used_style));
+        spans.push(Span::styled(
+            "●".repeat(pact.max.max(0) as usize - used),
+            avail_style,
+        ));
+    }
 
-    frame.render_widget(Paragraph::new(Line::from(spans)), rows[0]);
-    // rows[1] is spacer
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// What the character casts through, grouped by spellcasting ability:
+/// "Cast With  INT Wizard, Scholar, High Elf".
+fn render_sources(app: &App, frame: &mut Frame, area: Rect) {
+    let mut groups: Vec<(Option<&'static str>, Vec<String>)> = Vec::new();
+    for (name, ability) in app.spellcasting_sources() {
+        match groups.iter_mut().find(|(known, _)| *known == ability) {
+            Some((_, names)) => names.push(name),
+            None => groups.push((ability, vec![name])),
+        }
+    }
+
+    let mut spans = vec![Span::styled(
+        "  Cast With    ",
+        Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD),
+    )];
+    for (ability, names) in groups {
+        spans.push(match ability {
+            Some(ability) => Span::styled(
+                format!("{} ", ability.to_uppercase()),
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            None => Span::styled("Ability not set: ", Style::default().fg(Color::DarkGray)),
+        });
+        spans.push(Span::raw(format!("{}  ", names.join(", "))));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn render_level_tabs(app: &App, frame: &mut Frame, area: Rect) {
@@ -226,6 +280,11 @@ fn render_level_tabs(app: &App, frame: &mut Frame, area: Rect) {
         spans.push(Span::raw(" "));
     }
 
+    spans.push(Span::styled(
+        "  ◆ always  ● prepared  ○ not prepared  R ritual",
+        Style::default().fg(Color::DarkGray),
+    ));
+
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -242,24 +301,33 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
         return;
     }
 
-    // Build a sorted list of (level, spell_data, char_spell, source) tuples
-    let spell_entries: Vec<(i32, &Spell, bool, bool, String)> = app
+    let level = app.active_total_level.unwrap_or(1);
+    let spell_entries: Vec<SpellRow> = app
         .char_spells_filtered()
         .into_iter()
         .filter_map(|cs| {
             let spell = app.all_spells.iter().find(|s| s.id == cs.spell_id)?;
-            let is_conc = app.concentrating_on == Some(cs.spell_id);
-            let source = app
-                .spell_sources
-                .get(&spell.id)
-                .cloned()
-                .unwrap_or_else(|| "Spellbook".to_string());
-            Some((spell.level, spell, cs.is_prepared, is_conc, source))
+            let stats = app.spell_cast_stats(cs);
+            let hit_dc = match (spell_check(spell), stats) {
+                (Some(SpellCheck::Attack), Some((attack, _))) => {
+                    crate::models::rules::format_modifier(attack)
+                }
+                (Some(SpellCheck::Save(ability)), Some((_, dc))) => format!("{ability} {dc}"),
+                (Some(SpellCheck::Save(ability)), None) => ability.to_string(),
+                _ => "--".to_string(),
+            };
+            Some(SpellRow {
+                spell,
+                is_prepared: cs.is_prepared,
+                always_prepared: app.is_always_prepared(cs),
+                is_concentrating: app.concentrating_on == Some(cs.spell_id),
+                source: app.spell_source_label(cs),
+                hit_dc,
+                effect: spell_effect(spell, level)
+                    .map_or_else(|| "--".to_string(), |e| app.cantrip_bonus(spell, e)),
+            })
         })
         .collect();
-
-    // Get spell attack bonus for Hit/DC column
-    let spell_atk = app.spell_attack_bonus();
 
     // Build rows with level group headers, tracking which table row
     // corresponds to each spell so we can map selected_list_index correctly.
@@ -268,7 +336,9 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
     // spell_index_to_table_row[i] = table row index for the i-th filtered spell
     let mut spell_index_to_table_row: Vec<usize> = Vec::new();
 
-    for (lvl, spell, is_prepared, is_conc, source) in spell_entries.iter() {
+    for entry in &spell_entries {
+        let spell = entry.spell;
+        let lvl = &spell.level;
         // Insert level group header if level changed
         if current_level != Some(*lvl) {
             current_level = Some(*lvl);
@@ -311,22 +381,17 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
         // Record the table row index for this spell
         spell_index_to_table_row.push(rows.len());
 
-        let name = spell.name.clone();
-        let time = format_casting_time(spell);
-        let range = format_range(spell);
-        let hit_dc = if spell.school == "V" || spell.school == "E" {
-            spell_atk
-                .map(crate::models::rules::format_modifier)
-                .unwrap_or_else(|| "--".to_string())
-        } else {
-            "--".to_string()
+        // Cantrips are always ready, so only leveled spells carry a mark.
+        let mark = match entry {
+            _ if spell.level == 0 => "",
+            e if e.always_prepared => "◆ ",
+            e if e.is_prepared => "● ",
+            _ => "○ ",
         };
-        let effect = "--".to_string();
-        let notes = format_notes(spell);
 
-        let base_color = if *is_conc {
+        let base_color = if entry.is_concentrating {
             Color::Yellow
-        } else if *is_prepared {
+        } else if entry.is_prepared || entry.always_prepared {
             Color::Green
         } else {
             Color::White
@@ -334,29 +399,41 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
 
         rows.push(
             Row::new(vec![
-                name,
-                time,
-                range,
-                hit_dc,
-                effect,
-                source.clone(),
-                notes,
+                format!("{mark}{}", spell.name),
+                format_casting_time(spell),
+                format_range(spell),
+                entry.hit_dc.clone(),
+                entry.effect.clone(),
+                entry.source.clone(),
+                format_notes(spell),
             ])
             .style(Style::default().fg(base_color)),
         );
     }
 
+    // "Magic Initiate" fits; longer names take what the other columns leave.
+    let longest_source = spell_entries
+        .iter()
+        .map(|e| e.source.chars().count() as u16)
+        .max()
+        .unwrap_or(0);
+    let spare = area.width.saturating_sub(94);
+    let source_width = 14 + spare.min(longest_source.saturating_sub(14));
+
     let widths = [
-        Constraint::Min(18),    // Name
-        Constraint::Length(6),  // Time
+        Constraint::Min(22),    // Name
+        Constraint::Length(4),  // Time
         Constraint::Length(8),  // Range
         Constraint::Length(8),  // Hit / DC
-        Constraint::Length(10), // Effect
-        Constraint::Length(12), // Source
-        Constraint::Min(12),    // Notes
+        Constraint::Length(15), // Effect ("2d8 bludgeoning")
+        Constraint::Length(source_width),
+        Constraint::Min(16), // Notes ("C: 10m, V/S/M, R")
     ];
 
-    let mut table = Table::new(rows, widths);
+    // Too narrow for all seven: keep what matters in combat readable.
+    let shown = if area.width < 90 { 5 } else { widths.len() };
+
+    let mut table = Table::new(rows, widths.into_iter().take(shown));
 
     if !app.sidebar_focused {
         table = table
@@ -389,7 +466,7 @@ fn level_group_label(level: i32) -> String {
 }
 
 // ── Helper: format casting time ────────────────────────────────────────────
-fn format_casting_time(spell: &Spell) -> String {
+pub(crate) fn format_casting_time(spell: &Spell) -> String {
     if let Some(ct) = &spell.casting_time
         && let Some(first) = ct.first()
     {
@@ -411,7 +488,7 @@ fn format_casting_time(spell: &Spell) -> String {
 }
 
 // ── Helper: format range ───────────────────────────────────────────────────
-fn format_range(spell: &Spell) -> String {
+pub(crate) fn format_range(spell: &Spell) -> String {
     if let Some(range) = &spell.range
         && let Some(rtype) = range.get("type").and_then(|t| t.as_str())
     {
@@ -439,7 +516,7 @@ fn format_range(spell: &Spell) -> String {
 }
 
 // ── Helper: format notes (components + duration) ───────────────────────────
-fn format_notes(spell: &Spell) -> String {
+pub(crate) fn format_notes(spell: &Spell) -> String {
     let mut parts: Vec<String> = Vec::new();
 
     // Duration prefix
@@ -492,6 +569,10 @@ fn format_notes(spell: &Spell) -> String {
         if !comp_parts.is_empty() {
             parts.push(comp_parts.join("/"));
         }
+    }
+
+    if spell.ritual.unwrap_or(false) {
+        parts.push("R".to_string());
     }
 
     parts.join(", ")
