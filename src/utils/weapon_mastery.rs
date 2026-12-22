@@ -84,28 +84,28 @@ pub fn get_mastery_property(weapon_name: &str) -> &'static str {
 pub fn get_mastery_description(mastery_name: &str) -> &'static str {
     match mastery_name.to_lowercase().as_str() {
         "cleave" => {
-            "If you hit a creature with a melee attack roll using this weapon, you can make a second attack roll against a different creature that is within 5 feet of the first component and within your reach. On a hit, the second creature takes the weapon's damage, but don't add your ability modifier to that damage unless that modifier is negative."
+            "After a melee hit, attack a second creature within your reach and 5 ft. of the first target. It takes the weapon's damage without your ability modifier (a negative modifier still counts)."
         }
         "graze" => {
-            "If your attack roll with this weapon misses a creature, you can deal damage to that creature equal to the ability modifier you used to make the attack roll. This damage is the same type dealt by the weapon, and the damage can be increased only by increasing the ability modifier."
+            "A miss still deals damage equal to the ability modifier used for the attack, of the weapon's damage type. Only a higher modifier increases it."
         }
         "nick" => {
-            "When you make an extra attack with the Light property, you can make it as part of the Attack action instead of as a Bonus Action. You can still make only one such extra attack per turn."
+            "The extra attack from the Light property is part of the Attack action and leaves your Bonus Action free. Still one extra attack per turn."
         }
         "push" => {
-            "If you hit a creature with this weapon, you can push the creature up to 10 feet straight away from yourself if it is no more than one size larger than you."
+            "A hit moves a target up to one size larger than you as far as 10 ft. straight back."
         }
         "sap" => {
-            "If you hit a creature with this weapon, that creature has Disadvantage on its next attack roll before the start of your next turn."
+            "A hit gives the target Disadvantage on its next attack roll. Lasts until your next turn starts."
         }
         "slow" => {
-            "If you hit a creature with this weapon and deal damage, you can reduce the creature's Speed by 10 feet until the start of your next turn. If you hit the creature again before then, its Speed isn't reduced further by this property."
+            "A damaging hit lowers the target's Speed by 10 ft. until your next turn starts. More hits do not lower it further."
         }
         "topple" => {
-            "If you hit a creature with this weapon, you can force the creature to make a Constitution saving throw with a DC equal to 8 + your Proficiency Bonus + the ability modifier used to make the attack roll. On a failed save, the creature has the Prone condition."
+            "A hit calls for a Constitution save against DC 8 + Proficiency Bonus + the ability modifier of the attack. Failure knocks the target Prone."
         }
         "vex" => {
-            "If you hit a creature with this weapon and deal damage, you have Advantage on your next attack roll against that creature before the end of your next turn."
+            "A damaging hit gives you Advantage on your next attack roll against the same target. Lasts until your next turn ends."
         }
         _ => "No description available.",
     }

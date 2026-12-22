@@ -26,33 +26,29 @@ pub fn property_name(code: &str) -> String {
 pub fn property_description(code: &str) -> &'static str {
     match code.to_uppercase().as_str() {
         "A" => {
-            "You can use a weapon that has the Ammunition property to make a ranged attack only if you have ammunition to fire from the weapon. Each time you attack with the weapon, you expend one piece of ammunition. Drawing the ammunition from a quiver, case, or other container is part of the attack (you need a free hand to load a one-handed weapon). At the end of the battle, you can recover half your expended ammunition by taking a minute to search the battlefield."
+            "Needs ammunition: each ranged attack uses one piece, and drawing it is part of the attack. One-handed weapons need a free hand to load. A minute of searching after a fight recovers half of what you used."
         }
         "F" => {
-            "When making an attack with a Finesse weapon, you use your choice of your Strength or Dexterity modifier for the attack and damage rolls. You must use the same modifier for both rolls."
+            "Choose Strength or Dexterity for the attack. The same modifier applies to the attack roll and the damage roll."
         }
         "H" => {
-            "You have Disadvantage on attack rolls with a Heavy weapon if it's a Melee weapon and your Strength score isn't at least 13 or if it's a Ranged weapon and your Dexterity score isn't at least 13."
+            "Attack rolls have Disadvantage below a score of 13: Strength for Melee weapons, Dexterity for Ranged weapons."
         }
         "L" => {
-            "A Light weapon is small and easy to handle, making it ideal for use when fighting with two weapons."
+            "Attacking with it in the Attack action allows one extra attack as a Bonus Action with a different Light weapon. That attack's damage leaves out your ability modifier unless it is negative."
         }
-        "LD" => {
-            "Because of the time required to load this weapon, you can fire only one piece of ammunition from it when you use an action, Bonus Action, or Reaction to fire it, regardless of the number of attacks you can normally make."
-        }
-        "R" => {
-            "A Reach weapon adds 5 feet to your reach when you attack with it, as well as when determining your reach for Opportunity Attacks with it."
-        }
+        "LD" => "Fires once per action, Bonus Action or Reaction, even if you have more attacks.",
+        "R" => "Your reach is 5 ft. longer with this weapon, including for Opportunity Attacks.",
         "RLD" => {
-            "A weapon with the Reload property requires you to reload after each shot. It holds ammunition equal to the number in its property (for example, Reload 5), and you can reload it as part of your attack. Some reload weapons have a longer reload time (given in the property), meaning you must spend an action to reload it. If you expend all of its ammunition without reloading, the weapon becomes unusable until you reload it."
+            "Fires the number of shots shown in the property, then must be reloaded before it fires again."
         }
         "T" => {
-            "If a weapon has the Thrown property, you can throw the weapon to make a ranged attack. If the weapon is a Melee weapon, you use the same ability modifier for that ranged attack that you would use for a melee attack with the weapon. For example, if you throw a Handaxe, you use your Strength, but if you throw a Dagger, you can use either your Strength or Dexterity, since the Dagger has the Finesse property."
+            "Can be thrown for a ranged attack. A Melee weapon keeps the ability modifier it uses in melee."
         }
         "V" => {
-            "This weapon can be used with one or two hands. A damage value in parentheses appears with the property — the damage when the weapon is used with two hands to make a melee attack."
+            "Works in one hand or two. The damage in parentheses is for melee attacks made with two hands."
         }
-        "2H" => "This weapon requires two hands when you attack with it.",
+        "2H" => "Attacking with it takes both hands.",
         _ => "No description available.",
     }
 }
@@ -88,11 +84,15 @@ pub fn weapon_damage(item: &Item, ability_mod: i32) -> String {
         "B" => " Bludgeoning",
         "P" => " Piercing",
         "S" => " Slashing",
-        "R" => " Radiant",
+        "R" => "Your reach is 5 ft. longer with this weapon, including for Opportunity Attacks.",
         "N" => " Necrotic",
-        "F" => " Fire",
+        "F" => {
+            "Choose Strength or Dexterity for the attack. The same modifier applies to the attack roll and the damage roll."
+        }
         "C" => " Cold",
-        "L" => " Lightning",
+        "L" => {
+            "Attacking with it in the Attack action allows one extra attack as a Bonus Action with a different Light weapon. That attack's damage leaves out your ability modifier unless it is negative."
+        }
         "O" => " Force",
         _ => "",
     };

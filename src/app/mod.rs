@@ -700,7 +700,7 @@ impl App {
                     }
 
                     let mut desc = format!(
-                        "Proficiency with a {} allows you to add your proficiency bonus to the attack roll for any attack you make with it.",
+                        "With {} proficiency, your attack rolls with it include your Proficiency Bonus.",
                         item.name
                     );
                     if !proficient {
@@ -773,10 +773,11 @@ impl App {
         }
 
         // Add default Unarmed Strike
-        let unarmed_desc = "Instead of using a weapon to make a melee attack, you can use a punch, kick, head-butt, or similar forceful blow.\n\n\
-            Damage. You make an attack roll against the target. On a hit, the target takes Bludgeoning damage equal to 1 plus your Strength modifier.\n\n\
-            Grapple. The target must succeed on a Strength or Dexterity saving throw (it chooses which), or it has the Grappled condition. The DC equals 8 + your Strength modifier and Proficiency Bonus.\n\n\
-            Shove. The target must succeed on a Strength or Dexterity saving throw (it chooses which), or you either push it 5 feet away or cause it to have the Prone condition. The DC equals 8 + your Strength modifier and Proficiency Bonus.";
+        let unarmed_desc = "A melee attack with your own body. Pick one effect:\n\n\
+            Damage: make an attack roll. A hit deals Bludgeoning damage of 1 + your Strength modifier.\n\n\
+            Grapple: the target saves with Strength or Dexterity, its choice, or is Grappled.\n\n\
+            Shove: the target makes the same save, or you knock it Prone or push it 5 feet away.\n\n\
+            Both saves use DC 8 + your Strength modifier + your Proficiency Bonus.";
 
         let (unarmed_mod, unarmed_damage) = self.unarmed_strike(str_mod, dex_mod);
         derived.push(crate::models::actions::ActionEntry {
@@ -807,7 +808,7 @@ impl App {
                 .find(|f| f.name.eq_ignore_ascii_case("lay on hands"))
                 .and_then(|f| f.entries.as_ref())
                 .map(|e| crate::models::compendium::json_array_to_text(e))
-                .unwrap_or_else(|| "As an action, you can touch a creature and draw power from the pool to restore a number of hit points to that creature, up to the maximum amount remaining in your pool.".into());
+                .unwrap_or_else(|| "Touch a creature and spend points from this pool to heal it by the same number of hit points.".into());
 
             derived.push(crate::models::actions::ActionEntry {
                 name: "Lay on Hands".into(),
