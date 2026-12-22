@@ -94,12 +94,13 @@ _say "CLI built against $API_URL in $TARGET_DIR"
 export XDG_CACHE_HOME="$E2E_ROOT/cache"
 export XDG_CONFIG_HOME="$E2E_ROOT/config"
 export XDG_DATA_HOME="$E2E_ROOT/data"
+export XDG_STATE_HOME="$E2E_ROOT/state"
 
 # ── Login ────────────────────────────────────────────────────────────────────
 
 _say ""
 _say "── login ──"
-start "XDG_CACHE_HOME=$XDG_CACHE_HOME XDG_CONFIG_HOME=$XDG_CONFIG_HOME XDG_DATA_HOME=$XDG_DATA_HOME ${TARGET_DIR}/release/cli_adventure_sheet"
+start "XDG_CACHE_HOME=$XDG_CACHE_HOME XDG_CONFIG_HOME=$XDG_CONFIG_HOME XDG_DATA_HOME=$XDG_DATA_HOME XDG_STATE_HOME=$XDG_STATE_HOME ${TARGET_DIR}/release/cli_adventure_sheet"
 assert_screen_contains "Login" "login screen"
 
 send "e2e@example.invalid"

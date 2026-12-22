@@ -30,8 +30,6 @@ cli_adventure_sheet/
 ├── PROJECT_CONTEXT.md            # ← This file
 ├── README.md
 ├── API_DOCUMENTATION.md          # Full backend API reference
-├── logs/
-│   └── tui.log                   # TUI-only tracing output (never stdout)
 └── src/
     ├── main.rs                   # Entry point: tokio runtime, tracing-appender init
     ├── models/                   # ★ PURE DOMAIN — zero ratatui imports
@@ -183,7 +181,7 @@ UiState       →  Post-creation navigation + sheet widget state
 ### Law 4: Observability
 ```
 Backend   →  tracing::info_span! to stdout (JSON importers, wizard handlers)
-Frontend  →  tracing-appender to logs/tui.log ONLY
+Frontend  →  log files in the user's state folder ONLY (src/utils/logs.rs)
              ✗ NEVER println!() or eprintln!() in TUI code (garbles ratatui)
 ```
 

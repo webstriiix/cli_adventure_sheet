@@ -12,7 +12,7 @@
 //! * [`ENV_LOCK`] — the single process-wide lock for every test or driver
 //!   that mutates the environment (`set_var` is process-global). Everything
 //!   that redirects `HOME`/`XDG_*` takes this lock, and nothing else does.
-//! * [`ensure`] (test builds only) — points `HOME` and the three XDG
+//! * [`ensure`] (test builds only) — points `HOME` and the four XDG
 //!   variables at a temporary root, unconditionally, and
 //!   [`assert_test_storage_path`] — a guard that panics when a storage path
 //!   would resolve outside that root, so a future leak fails loudly instead
@@ -37,7 +37,7 @@ fn root() -> &'static PathBuf {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let dir = std::env::temp_dir().join(format!("cad_testenv_{}", std::process::id()));
-        for sub in ["cache", "config", "data", "home"] {
+        for sub in ["cache", "config", "data", "state", "home"] {
             let _ = std::fs::create_dir_all(dir.join(sub));
         }
         dir
@@ -53,10 +53,11 @@ pub fn ensure() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| {
         let root = root();
-        let vars: [(&str, PathBuf); 4] = [
+        let vars: [(&str, PathBuf); 5] = [
             ("XDG_CACHE_HOME", root.join("cache")),
             ("XDG_CONFIG_HOME", root.join("config")),
             ("XDG_DATA_HOME", root.join("data")),
+            ("XDG_STATE_HOME", root.join("state")),
             ("HOME", root.join("home")),
         ];
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -93,7 +94,13 @@ mod tests {
     fn ensure_points_home_and_xdg_at_the_temp_root() {
         ensure();
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for key in ["HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] {
+        for key in [
+            "HOME",
+            "XDG_CACHE_HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_STATE_HOME",
+        ] {
             let value = std::env::var_os(key).expect("variable set by ensure");
             assert!(
                 Path::new(&value).starts_with(root()),
