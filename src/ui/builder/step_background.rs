@@ -8,6 +8,7 @@
 
 use crate::app::App;
 use crate::models::app_state::CharacterCreationStep;
+use crate::models::compendium::Background;
 use crate::theme;
 use crate::ui::builder::step_class::ALL_SKILLS;
 use crate::widgets::picker::{PickerItem, handle_picker_key};
@@ -16,8 +17,9 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
+    style::Modifier,
     text::{Line, Span},
-    widgets::{Block, Borders, ListItem, Paragraph, Wrap},
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap},
 };
 
 /// Build the Picker items for the background list.
@@ -80,14 +82,9 @@ fn summarize_equipment(eq: &serde_json::Value) -> String {
     }
 }
 
-pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
-    let cols =
-        Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).split(area);
-    let chunks = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).split(cols[0]);
-
-    // Build picker items, then apply the XPHB-only toggle when active.
-    // The filter is inert when the backend did not send source_slug values
-    // (badges would all be empty) — the list behaves exactly as before.
+/// Background items after the XPHB-only toggle. Render and key handling must
+/// both use this so the picker's indices match what is on screen.
+fn xphb_filtered_background_items(app: &App) -> Vec<PickerItem> {
     let mut items = background_items(app);
     let slugs_available = items
         .iter()
@@ -100,6 +97,18 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 .unwrap_or(false)
         });
     }
+    items
+}
+
+pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
+    let cols =
+        Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).split(area);
+    let chunks = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).split(cols[0]);
+
+    // Build picker items, then apply the XPHB-only toggle when active.
+    // The filter is inert when the backend did not send source_slug values
+    // (badges would all be empty) — the list behaves exactly as before.
+    let mut items = xphb_filtered_background_items(app);
     // Case-insensitive substring filter on the search box (live).
     let search_query = app.builder.bg_picker.search.value().to_lowercase();
     if !search_query.is_empty() {
@@ -211,7 +220,7 @@ fn render_hero_card(app: &App, frame: &mut Frame, area: Rect) {
     if !conflicts.is_empty() {
         if app.builder.background_skill_replacements.is_empty() {
             lines.push(format!(
-                "[!] Skill Conflict Detected: {} — press F in Details to choose replacement",
+                "[!] Skill Conflict Detected: {} — press R on the list to choose replacement",
                 conflicts.join(", ")
             ));
         } else {
@@ -406,6 +415,103 @@ fn detect_skill_conflicts(existing_skills: &[String], bg_skills: &[String]) -> V
     conflicts
 }
 
+// ── Duplicate background skills (2024 replacement rule) ───────────────────────
+
+/// Standard skills already held from sources other than the background:
+/// class skill picks, species skill, Keen Senses and feat skill picks.
+fn non_background_proficient_skills(app: &App) -> Vec<String> {
+    app.builder
+        .skill_choices
+        .iter()
+        .chain(app.builder.race_skill_choice.iter())
+        .chain(app.builder.keen_senses_choice.iter())
+        .chain(app.builder.feat_skill_choices.iter())
+        // Class/subclass grants that give proficiencies (e.g. Tactician
+        // Scholar bonus proficiencies). Expertise picks are not counted.
+        .chain(
+            app.builder
+                .grant_choices
+                .iter()
+                .filter(|(gk, _)| {
+                    gk.ends_with(":skill") || gk.as_str() == crate::app::species_options::SKILL_KEY
+                })
+                .flat_map(|(_, picks)| picks.iter()),
+        )
+        .filter_map(|s| crate::app::submission::canonical_skill(s).map(str::to_string))
+        .collect()
+}
+
+/// Title-cased standard skill names the selected background grants that the
+/// character already has from another source. The background's own skills are
+/// never compared against themselves.
+pub fn background_skill_conflicts(app: &App) -> Vec<String> {
+    let Some(bg) = current_background(app) else {
+        return Vec::new();
+    };
+    let existing = non_background_proficient_skills(app);
+    let mut out: Vec<String> = Vec::new();
+    for raw in format_mechanic_list(&bg.skill_proficiencies) {
+        let Some(canon) = crate::app::submission::canonical_skill(&raw) else {
+            continue;
+        };
+        if existing.iter().any(|e| e == canon) {
+            let title = ALL_SKILLS
+                .iter()
+                .find(|s| s.eq_ignore_ascii_case(canon))
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| canon.to_string());
+            if !out.contains(&title) {
+                out.push(title);
+            }
+        }
+    }
+    out
+}
+
+/// Open the replacement picker for `required` duplicate skills. Returns
+/// `false` (and leaves the picker closed) when fewer than `required` standard
+/// skills remain, so the wizard cannot get stuck on an impossible pick.
+fn open_bg_skill_replacement_picker(app: &mut App, required: usize) -> bool {
+    let bg_fixed: Vec<String> = current_background(app)
+        .map(|bg| format_mechanic_list(&bg.skill_proficiencies))
+        .unwrap_or_default();
+    let taken: Vec<String> = non_background_proficient_skills(app)
+        .into_iter()
+        .chain(
+            bg_fixed
+                .iter()
+                .filter_map(|s| crate::app::submission::canonical_skill(s).map(str::to_string)),
+        )
+        .collect();
+    let options: Vec<String> = ALL_SKILLS
+        .iter()
+        .filter(|s| !taken.iter().any(|t| t.eq_ignore_ascii_case(s)))
+        .map(|s| s.to_string())
+        .collect();
+    if options.len() < required {
+        return false;
+    }
+    let selected: Vec<String> = app
+        .builder
+        .background_skill_replacements
+        .iter()
+        .take(required)
+        .cloned()
+        .collect();
+    let picker = crate::models::grant_picker::GrantPicker {
+        grant_key: Some(crate::ui::builder::BG_SKILL_REPLACEMENT_KEY.to_string()),
+        choice_type: "skill".to_string(),
+        title: "Replace duplicate background skill".to_string(),
+        required_count: required,
+        options,
+        selected,
+        cursor: 0,
+        search: String::new(),
+    };
+    app.builder.active_grant_picker = Some(picker.with_cursor_on_selection());
+    true
+}
+
 // ── Key handling ──────────────────────────────────────────────────────────────
 
 /// Human-readable text for a language count from the Background model.
@@ -450,72 +556,126 @@ fn describe_language_proficiencies(v: &serde_json::Value) -> String {
     }
 }
 
-pub fn handle_key(app: &mut App, key: KeyEvent) {
-    // `x` toggles XPHB-only — but ONLY when the search box is NOT focused,
-    // so typing `x` into the search still inserts the letter.
-    if (key.code == KeyCode::Char('x') || key.code == KeyCode::Char('X'))
-        && app.builder.focus_index != 0
+/// Bind the builder to the highlighted background row so the Hero Lore Card
+/// and the mechanics panel follow the cursor.
+fn sync_highlighted_background(app: &mut App) {
+    let items = xphb_filtered_background_items(app);
+    if let Some(id) = app
+        .builder
+        .bg_picker
+        .selected_key(&items)
+        .and_then(|k| k.parse::<i32>().ok())
     {
-        let items = background_items(app);
-        let slugs_available = items
-            .iter()
-            .any(|it| it.badge.as_ref().map(|b| !b.is_empty()).unwrap_or(false));
-        if slugs_available {
-            app.builder.xphb_filter_on = !app.builder.xphb_filter_on;
-            app.builder.bg_picker.list_state.select(Some(0));
-            app.status_msg = if app.builder.xphb_filter_on {
-                "XPHB-only filter: ON".to_string()
-            } else {
-                "XPHB-only filter: OFF".to_string()
-            };
-            return; // consume; do not also insert into search
+        on_background_selected(app, id);
+    }
+}
+
+pub fn handle_key(app: &mut App, key: KeyEvent) {
+    // Tab flips focus between the search box (0) and the background list (1).
+    if key.code == KeyCode::Tab {
+        app.builder.focus_index = if app.builder.focus_index == 0 { 1 } else { 0 };
+        return;
+    }
+
+    sync_highlighted_background(app);
+
+    // Letters that are commands only while the list is focused. They are
+    // consumed here so they never reach the picker search.
+    if app.builder.focus_index != 0 {
+        match key.code {
+            KeyCode::Char('a') | KeyCode::Char('A') => {
+                if current_allowed_abilities(app).is_empty() {
+                    app.status_msg =
+                        "The selected background has no Origin ASI choice.".to_string();
+                } else {
+                    open_origin_asi_modal(app);
+                    app.status_msg.clear();
+                }
+                return;
+            }
+            // 'F' opens the Origin Feat picker when the background grants one.
+            KeyCode::Char('f') | KeyCode::Char('F') => {
+                let bg_grants_feat = current_background(app)
+                    .map(|b| b.grants_bonus_feat)
+                    .unwrap_or(false);
+                if bg_grants_feat {
+                    app.builder.show_feat_modal = true;
+                    app.builder.feat_list_state.select(Some(0));
+                    app.builder.feat_picker_search.clear();
+                } else {
+                    app.status_msg =
+                        "Select a background that grants an Origin Feat first.".to_string();
+                }
+                return;
+            }
+            // 'R' opens the duplicate-skill replacement picker.
+            KeyCode::Char('r') | KeyCode::Char('R') => {
+                let conflicts = background_skill_conflicts(app);
+                if conflicts.is_empty() {
+                    app.status_msg = "No duplicate background skill to replace.".to_string();
+                } else if !open_bg_skill_replacement_picker(app, conflicts.len()) {
+                    app.status_msg = "Not enough skills left to pick a replacement.".to_string();
+                }
+                return;
+            }
+            // `x` toggles XPHB-only.
+            KeyCode::Char('x') | KeyCode::Char('X') => {
+                let items = background_items(app);
+                let slugs_available = items
+                    .iter()
+                    .any(|it| it.badge.as_ref().map(|b| !b.is_empty()).unwrap_or(false));
+                if slugs_available {
+                    app.builder.xphb_filter_on = !app.builder.xphb_filter_on;
+                    app.builder.bg_picker.list_state.select(Some(0));
+                    app.status_msg = if app.builder.xphb_filter_on {
+                        "XPHB-only filter: ON".to_string()
+                    } else {
+                        "XPHB-only filter: OFF".to_string()
+                    };
+                    return;
+                }
+            }
+            _ => {}
         }
     }
 
-    // Route all keys through the shared Picker (search + list navigation).
-    let items = background_items(app);
+    // Everything else goes to the shared Picker (search + list navigation).
+    let items = xphb_filtered_background_items(app);
     let _ev = handle_picker_key(&mut app.builder.bg_picker, key, &items);
 
-    // Keep bg_id in sync with the highlighted row so the Hero Lore Card
-    // updates as the cursor moves.
-    let items = background_items(app);
-    if let Some(k) = app.builder.bg_picker.selected_key(&items)
-        && let Ok(id) = k.parse::<i32>()
-    {
-        app.builder.bg_id = Some(id);
-    }
+    sync_highlighted_background(app);
 
     match key.code {
-        // 'F' opens the Origin Feat picker when the background grants one.
-        KeyCode::Char('f') | KeyCode::Char('F') => {
-            let bg_grants_feat = app
-                .builder
-                .bg_id
-                .and_then(|id| app.backgrounds.iter().find(|b| b.id == id))
-                .map(|b| b.grants_bonus_feat)
-                .unwrap_or(false);
-            if bg_grants_feat {
-                app.builder.show_feat_modal = true;
-                app.builder.feat_list_state.select(Some(0));
-                app.builder.feat_picker_search.clear();
-            } else {
-                app.status_msg =
-                    "Select a background that grants an Origin Feat first.".to_string();
-            }
-        }
-        // Enter on the picker confirms the background and advances to Species.
+        // Enter confirms the background and walks the guided steps in order:
+        // Origin Feat, then Origin ASI, then Species.
         KeyCode::Enter => {
-            let bg_grants_feat = app
-                .builder
-                .bg_id
-                .and_then(|id| app.backgrounds.iter().find(|b| b.id == id))
-                .map(|b| b.grants_bonus_feat)
-                .unwrap_or(false);
-            if bg_grants_feat && app.builder.background_feat_id.is_none() {
+            let bg = current_background(app);
+            let grants_feat = bg.as_ref().map(|b| b.grants_bonus_feat).unwrap_or(false);
+            if grants_feat && app.builder.background_feat_id.is_none() {
                 app.status_msg =
                     "This background grants an Origin Feat — press 'F' to choose it!".to_string();
                 app.builder.show_feat_modal = true;
                 app.builder.feat_list_state.select(Some(0));
+                return;
+            }
+
+            let has_asi = !current_allowed_abilities(app).is_empty();
+            if has_asi && app.builder.bg_ability_bonuses == [0; 6] {
+                app.status_msg = "Choose your Origin ASI (+2/+1 or +1/+1/+1).".to_string();
+                open_origin_asi_modal(app);
+                return;
+            }
+
+            // Duplicate skills: the background's fixed skill is already held from
+            // another source, so the player picks a replacement first.
+            let conflicts = background_skill_conflicts(app);
+            if conflicts.len() > app.builder.background_skill_replacements.len()
+                && open_bg_skill_replacement_picker(app, conflicts.len())
+            {
+                app.status_msg = format!(
+                    "Duplicate skill: {} — choose a replacement skill.",
+                    conflicts.join(", ")
+                );
                 return;
             }
 
@@ -548,14 +708,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OriginAsiMode {
     PlusTwoPlusOne { plus_two: usize, plus_one: usize },
     PlusOneAllThree,
 }
 
-#[allow(dead_code)]
 pub fn compute_origin_ability_bonuses(
     allowed: &[usize],
     mode: OriginAsiMode,
@@ -590,7 +748,6 @@ pub fn compute_origin_ability_bonuses(
     Ok(bonuses)
 }
 
-#[allow(dead_code)]
 pub fn apply_origin_asi_to_builder(
     b: &mut crate::models::app_state::BuilderState,
     allowed: &[usize],
@@ -609,6 +766,384 @@ fn format_active_origin_asi(bonuses: &[i32; 6]) -> String {
         .map(|(i, v)| format!("{} +{}", NAMES[i], v))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+// ── Origin ASI (Background step) ──────────────────────────────────────────────
+
+const ABILITY_KEYS: [&str; 6] = ["str", "dex", "con", "int", "wis", "cha"];
+const ABILITY_NAMES: [&str; 6] = [
+    "Strength",
+    "Dexterity",
+    "Constitution",
+    "Intelligence",
+    "Wisdom",
+    "Charisma",
+];
+
+/// Ability indices (0=STR..5=CHA) a background lets the player pick for its
+/// Origin ASI: every name in a `choose.weighted.from` list. Sorted, deduped.
+pub fn parse_origin_asi_allowed_abilities(bg: &Background) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    let Some(bonuses) = &bg.ability_bonuses else {
+        return out;
+    };
+    for entry in bonuses {
+        let from = entry
+            .get("choose")
+            .and_then(|c| c.get("weighted"))
+            .and_then(|w| w.get("from"))
+            .and_then(|f| f.as_array());
+        let Some(from) = from else { continue };
+        for name in from.iter().filter_map(|v| v.as_str()) {
+            if let Some(idx) = ABILITY_KEYS
+                .iter()
+                .position(|k| k.eq_ignore_ascii_case(name))
+                && !out.contains(&idx)
+            {
+                out.push(idx);
+            }
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// Fixed legacy bonuses such as `{"int": 1, "wis": 2}`, summed per ability.
+/// `None` when the background has no fixed bonus entries.
+pub fn extract_fixed_bg_ability_bonuses(bg: &Background) -> Option<[i32; 6]> {
+    let bonuses = bg.ability_bonuses.as_ref()?;
+    let mut out = [0i32; 6];
+    let mut found = false;
+    for entry in bonuses {
+        let Some(map) = entry.as_object() else {
+            continue;
+        };
+        for (key, val) in map {
+            if key == "choose" {
+                continue;
+            }
+            if let (Some(idx), Some(n)) = (ABILITY_KEYS.iter().position(|a| a == key), val.as_i64())
+            {
+                out[idx] += n as i32;
+                found = true;
+            }
+        }
+    }
+    found.then_some(out)
+}
+
+/// The background record for the builder's current `bg_id`, if loaded.
+fn current_background(app: &App) -> Option<Background> {
+    let id = app.builder.bg_id?;
+    app.backgrounds.iter().find(|b| b.id == id).cloned()
+}
+
+/// Ability indices allowed for the current background's Origin ASI.
+fn current_allowed_abilities(app: &App) -> Vec<usize> {
+    current_background(app)
+        .map(|bg| parse_origin_asi_allowed_abilities(&bg))
+        .unwrap_or_default()
+}
+
+/// Sync the builder to a newly highlighted background. No-op when the id is
+/// unchanged so that choices made for the same background are kept.
+pub fn on_background_selected(app: &mut App, new_bg_id: i32) {
+    if app.builder.bg_id == Some(new_bg_id) {
+        return;
+    }
+    let bg = app.backgrounds.iter().find(|b| b.id == new_bg_id).cloned();
+    app.builder.bg_id = Some(new_bg_id);
+    app.builder.bg_ability_bonuses = bg
+        .as_ref()
+        .and_then(extract_fixed_bg_ability_bonuses)
+        .unwrap_or([0; 6]);
+    app.builder.background_skill_replacements.clear();
+    app.builder.background_feat_id = bg.and_then(|b| b.granted_feat_id);
+}
+
+pub fn open_origin_asi_modal(app: &mut App) {
+    app.builder.show_origin_asi_modal = true;
+    app.builder.origin_asi_stage = 0;
+    app.builder.origin_asi_cursor = 0;
+    app.builder.origin_asi_plus_two = None;
+}
+
+fn close_origin_asi_modal(app: &mut App) {
+    app.builder.show_origin_asi_modal = false;
+    app.builder.origin_asi_stage = 0;
+    app.builder.origin_asi_cursor = 0;
+    app.builder.origin_asi_plus_two = None;
+}
+
+/// Rows shown by the Origin ASI modal for its current stage.
+fn origin_asi_items(app: &App) -> Vec<String> {
+    let allowed = current_allowed_abilities(app);
+    match app.builder.origin_asi_stage {
+        0 => vec![
+            "Increase two scores (+2 / +1)".to_string(),
+            "Increase all three scores (+1 / +1 / +1)".to_string(),
+        ],
+        1 => allowed
+            .iter()
+            .map(|&i| format!("{} (+2)", ABILITY_NAMES[i]))
+            .collect(),
+        _ => {
+            let plus_two = app.builder.origin_asi_plus_two;
+            allowed
+                .iter()
+                .filter(|&&i| Some(i) != plus_two)
+                .map(|&i| format!("{} (+1)", ABILITY_NAMES[i]))
+                .collect()
+        }
+    }
+}
+
+fn apply_origin_choice(app: &mut App, mode: OriginAsiMode) {
+    let allowed = current_allowed_abilities(app);
+    match apply_origin_asi_to_builder(&mut app.builder, &allowed, mode) {
+        Ok(()) => {
+            close_origin_asi_modal(app);
+            app.status_msg = format!(
+                "Origin ASI: {}",
+                format_active_origin_asi(&app.builder.bg_ability_bonuses)
+            );
+        }
+        Err(e) => app.status_msg = e.to_string(),
+    }
+}
+
+pub fn handle_origin_asi_modal_key(app: &mut App, key: KeyEvent) {
+    let len = origin_asi_items(app).len();
+    let cursor = app.builder.origin_asi_cursor;
+    match key.code {
+        KeyCode::Esc => {
+            if app.builder.origin_asi_stage > 0 {
+                app.builder.origin_asi_stage -= 1;
+                app.builder.origin_asi_cursor = 0;
+                if app.builder.origin_asi_stage == 1 {
+                    app.builder.origin_asi_plus_two = None;
+                }
+            } else {
+                close_origin_asi_modal(app);
+            }
+        }
+        KeyCode::Up => app.builder.origin_asi_cursor = cursor.saturating_sub(1),
+        KeyCode::Down => {
+            if cursor + 1 < len {
+                app.builder.origin_asi_cursor = cursor + 1;
+            }
+        }
+        KeyCode::Enter => match app.builder.origin_asi_stage {
+            0 if cursor == 0 => {
+                app.builder.origin_asi_stage = 1;
+                app.builder.origin_asi_cursor = 0;
+            }
+            0 => apply_origin_choice(app, OriginAsiMode::PlusOneAllThree),
+            1 => {
+                let allowed = current_allowed_abilities(app);
+                if let Some(&idx) = allowed.get(cursor) {
+                    app.builder.origin_asi_plus_two = Some(idx);
+                    app.builder.origin_asi_stage = 2;
+                    app.builder.origin_asi_cursor = 0;
+                }
+            }
+            _ => {
+                let allowed = current_allowed_abilities(app);
+                let plus_two = app.builder.origin_asi_plus_two;
+                let remaining: Vec<usize> = allowed
+                    .iter()
+                    .copied()
+                    .filter(|&i| Some(i) != plus_two)
+                    .collect();
+                if let (Some(plus_two), Some(&plus_one)) = (plus_two, remaining.get(cursor)) {
+                    apply_origin_choice(app, OriginAsiMode::PlusTwoPlusOne { plus_two, plus_one });
+                }
+            }
+        },
+        _ => {}
+    }
+}
+
+pub fn render_origin_asi_modal(app: &App, frame: &mut Frame, area: Rect) {
+    let items = origin_asi_items(app);
+    let height = (items.len() as u16 + 2).min(area.height);
+    let width = (area.width * 60 / 100).max(40).min(area.width);
+    let popup = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    };
+    frame.render_widget(Clear, popup);
+
+    let title = match app.builder.origin_asi_stage {
+        0 => " Origin ASI — choose a pattern ",
+        1 => " Origin ASI — pick the +2 ability ",
+        _ => " Origin ASI — pick the +1 ability ",
+    };
+    let len = items.len();
+    let selected = (len > 0).then(|| app.builder.origin_asi_cursor.min(len - 1));
+    let list_items: Vec<ListItem> = items.into_iter().map(ListItem::new).collect();
+    let list = List::new(list_items)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(title)
+                .border_style(theme::section_title()),
+        )
+        .highlight_symbol(">> ")
+        .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD));
+    let mut state = ListState::default().with_selected(selected);
+    frame.render_stateful_widget(list, popup, &mut state);
+}
+
+#[cfg(test)]
+mod origin_asi_tests {
+    use super::*;
+    use crate::client::ApiClient;
+    use crate::models::app_state::CharacterCreationStep;
+    use crate::models::compendium::Background;
+    use crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn sage_xphb() -> Background {
+        serde_json::from_value(serde_json::json!({
+            "id": 136, "name": "Sage", "source_id": 3, "source_slug": "XPHB",
+            "grants_bonus_feat": true, "granted_feat_id": 153,
+            "ability_bonuses": [
+                {"choose": {"weighted": {"from": ["con", "int", "wis"], "weights": [2, 1]}}},
+                {"choose": {"weighted": {"from": ["con", "int", "wis"], "weights": [1, 1, 1]}}}
+            ]
+        }))
+        .expect("sage xphb")
+    }
+
+    fn sage_phb() -> Background {
+        serde_json::from_value(serde_json::json!({
+            "id": 135, "name": "Sage", "source_id": 4, "source_slug": "PHB",
+            "ability_bonuses": null
+        }))
+        .expect("sage phb")
+    }
+
+    fn app_with(bgs: Vec<Background>) -> App {
+        crate::test_env::ensure();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _g = rt.enter();
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        app.backgrounds = bgs;
+        app.builder.step = CharacterCreationStep::Background;
+        app
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        crate::ui::builder::handle_key(app, KeyEvent::from(code));
+    }
+
+    #[test]
+    fn parse_sage_xphb_allowed_is_con_int_wis() {
+        assert_eq!(
+            parse_origin_asi_allowed_abilities(&sage_xphb()),
+            vec![2, 3, 4]
+        );
+    }
+
+    #[test]
+    fn parse_null_ability_bonuses_is_empty() {
+        assert!(parse_origin_asi_allowed_abilities(&sage_phb()).is_empty());
+    }
+
+    #[test]
+    fn selecting_sage_xphb_binds_feat_and_resets_bonuses() {
+        let mut app = app_with(vec![sage_xphb()]);
+        app.builder.bg_ability_bonuses = [9; 6];
+        on_background_selected(&mut app, 136);
+        assert_eq!(app.builder.bg_id, Some(136));
+        assert_eq!(app.builder.background_feat_id, Some(153));
+        assert_eq!(app.builder.bg_ability_bonuses, [0; 6]);
+    }
+
+    #[test]
+    fn reselecting_same_background_keeps_choices() {
+        let mut app = app_with(vec![sage_xphb()]);
+        on_background_selected(&mut app, 136);
+        app.builder.bg_ability_bonuses = [0, 0, 1, 2, 0, 0];
+        on_background_selected(&mut app, 136);
+        assert_eq!(app.builder.bg_ability_bonuses, [0, 0, 1, 2, 0, 0]);
+    }
+
+    #[test]
+    fn typing_sage_with_search_focused_stays_in_search() {
+        let mut app = app_with(vec![sage_xphb(), sage_phb()]);
+        app.builder.focus_index = 0;
+        for c in ['S', 'a', 'g', 'e'] {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert_eq!(app.builder.bg_picker.search.value(), "Sage");
+        assert!(!app.builder.show_origin_asi_modal);
+        assert!(!app.builder.show_feat_modal);
+    }
+
+    #[test]
+    fn a_with_list_focused_opens_origin_asi_modal() {
+        let mut app = app_with(vec![sage_xphb()]);
+        app.builder.focus_index = 1;
+        press(&mut app, KeyCode::Char('a'));
+        assert!(app.builder.show_origin_asi_modal);
+        assert_eq!(app.builder.origin_asi_stage, 0);
+        assert_eq!(app.builder.bg_picker.search.value(), "");
+    }
+
+    #[test]
+    fn origin_modal_plus_two_int_then_plus_one_con() {
+        let mut app = app_with(vec![sage_xphb()]);
+        on_background_selected(&mut app, 136);
+        app.builder.focus_index = 1;
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Enter); // stage 0, idx 0 -> stage 1
+        press(&mut app, KeyCode::Down); // allowed[1] = INT
+        press(&mut app, KeyCode::Enter); // +2 INT -> stage 2
+        press(&mut app, KeyCode::Enter); // remaining[0] = CON +1
+        assert_eq!(app.builder.bg_ability_bonuses, [0, 0, 1, 2, 0, 0]);
+        assert!(!app.builder.show_origin_asi_modal);
+    }
+
+    #[test]
+    fn origin_modal_plus_one_all_three() {
+        let mut app = app_with(vec![sage_xphb()]);
+        on_background_selected(&mut app, 136);
+        app.builder.focus_index = 1;
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Down); // idx 1 = +1/+1/+1
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.builder.bg_ability_bonuses, [0, 0, 1, 1, 1, 0]);
+        assert!(!app.builder.show_origin_asi_modal);
+    }
+
+    #[test]
+    fn origin_modal_renders_cursor_marker() {
+        let mut app = app_with(vec![sage_xphb()]);
+        on_background_selected(&mut app, 136);
+        app.builder.show_origin_asi_modal = true;
+        app.builder.origin_asi_stage = 0;
+        app.builder.origin_asi_cursor = 0;
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal
+            .draw(|f| render_origin_asi_modal(&app, f, f.area()))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let mut text = String::new();
+        for y in 0..buf.area.height {
+            for x in 0..buf.area.width {
+                text.push_str(buf[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        assert!(
+            text.contains(">> Increase two scores"),
+            "highlighted row marker missing: {text}"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -816,6 +1351,16 @@ mod tests {
         }
 
         #[test]
+        fn xphb_filtered_items_map_to_xphb_keys_only() {
+            let mut app = app_with_backgrounds();
+            app.builder.xphb_filter_on = true;
+            let items = super::xphb_filtered_background_items(&app);
+            let keys: Vec<&str> = items.iter().map(|it| it.key.as_str()).collect();
+            assert_eq!(keys, vec!["1", "2"], "PHB Acolyte (id 3) must be dropped");
+            assert!(items.iter().all(|it| it.badge.as_deref() == Some("XPHB")));
+        }
+
+        #[test]
         fn render_typing_x_in_search_does_not_toggle() {
             let mut app = app_with_backgrounds();
             app.builder.focus_index = 0; // search focused
@@ -968,5 +1513,151 @@ mod tests {
             )
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod skill_conflict_tests {
+    use super::*;
+    use crate::client::ApiClient;
+    use crate::models::app_state::CharacterCreationStep;
+    use crate::models::compendium::Background;
+    use crate::ui::builder::BG_SKILL_REPLACEMENT_KEY;
+    use crossterm::event::{KeyCode, KeyEvent};
+
+    fn sage_xphb() -> Background {
+        serde_json::from_value(serde_json::json!({
+            "id": 136, "name": "Sage", "source_id": 3, "source_slug": "XPHB",
+            "grants_bonus_feat": true, "granted_feat_id": 153,
+            "skill_proficiencies": [{"arcana": true}, {"history": true}],
+            "ability_bonuses": [
+                {"choose": {"weighted": {"from": ["con", "int", "wis"], "weights": [2, 1]}}},
+                {"choose": {"weighted": {"from": ["con", "int", "wis"], "weights": [1, 1, 1]}}}
+            ]
+        }))
+        .expect("sage xphb")
+    }
+
+    fn app_with_sage() -> App {
+        crate::test_env::ensure();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _g = rt.enter();
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        app.backgrounds = vec![sage_xphb()];
+        app.builder.step = CharacterCreationStep::Background;
+        on_background_selected(&mut app, 136);
+        app
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        crate::ui::builder::handle_key(app, KeyEvent::from(code));
+    }
+
+    #[test]
+    fn class_arcana_conflicts_with_sage_background() {
+        let mut app = app_with_sage();
+        app.builder.skill_choices = vec!["Arcana".into()];
+        assert_eq!(background_skill_conflicts(&app), vec!["Arcana".to_string()]);
+    }
+
+    #[test]
+    fn no_overlap_means_no_conflict() {
+        let mut app = app_with_sage();
+        app.builder.skill_choices = vec!["Stealth".into(), "Athletics".into()];
+        app.builder.feat_skill_choices = vec!["Perception".into()];
+        assert!(background_skill_conflicts(&app).is_empty());
+    }
+
+    #[test]
+    fn enter_with_conflict_opens_replacement_picker_and_commits() {
+        let mut app = app_with_sage();
+        app.builder.focus_index = 1;
+        app.builder.skill_choices = vec!["Arcana".into()];
+        app.builder.background_feat_id = Some(153);
+        app.builder.bg_ability_bonuses = [0, 0, 1, 2, 0, 0];
+
+        press(&mut app, KeyCode::Enter);
+        let picker = app
+            .builder
+            .active_grant_picker
+            .as_ref()
+            .expect("replacement picker opens");
+        assert_eq!(picker.grant_key.as_deref(), Some(BG_SKILL_REPLACEMENT_KEY));
+        assert_eq!(picker.required_count, 1);
+        assert!(
+            !picker
+                .options
+                .iter()
+                .any(|o| o == "Arcana" || o == "History")
+        );
+
+        press(&mut app, KeyCode::Enter); // pick the first option -> commit
+        assert!(app.builder.active_grant_picker.is_none());
+        assert_eq!(
+            app.builder.background_skill_replacements,
+            vec!["Acrobatics".to_string()]
+        );
+    }
+
+    #[test]
+    fn r_on_list_opens_replacement_picker() {
+        let mut app = app_with_sage();
+        app.builder.focus_index = 1;
+        app.builder.skill_choices = vec!["Arcana".into()];
+        press(&mut app, KeyCode::Char('r'));
+        assert!(app.builder.active_grant_picker.is_some());
+    }
+
+    #[test]
+    fn class_grant_skill_key_conflicts_with_sage_background() {
+        let mut app = app_with_sage();
+        app.builder.grant_choices.insert(
+            "subclass:xphb:tactician:scholar:3:skill".into(),
+            vec!["Arcana".into(), "History".into()],
+        );
+        assert_eq!(
+            background_skill_conflicts(&app),
+            vec!["Arcana".to_string(), "History".to_string()]
+        );
+    }
+
+    #[test]
+    fn expertise_grant_is_not_a_proficiency_conflict() {
+        let mut app = app_with_sage();
+        app.builder.grant_choices.insert(
+            "class:xphb:wizard:scholar:2:expertise".into(),
+            vec!["Arcana".into()],
+        );
+        assert!(background_skill_conflicts(&app).is_empty());
+    }
+
+    #[test]
+    fn guided_enter_requires_two_replacements_for_grant_skill_conflict() {
+        let mut app = app_with_sage();
+        app.builder.focus_index = 1;
+        app.builder.background_feat_id = Some(153);
+        app.builder.bg_ability_bonuses = [0, 0, 1, 2, 0, 0];
+        app.builder.grant_choices.insert(
+            "subclass:xphb:tactician:scholar:3:skill".into(),
+            vec!["Arcana".into(), "History".into()],
+        );
+        press(&mut app, KeyCode::Enter);
+        let picker = app
+            .builder
+            .active_grant_picker
+            .as_ref()
+            .expect("replacement picker opens");
+        assert_eq!(picker.grant_key.as_deref(), Some(BG_SKILL_REPLACEMENT_KEY));
+        assert_eq!(picker.required_count, 2);
+    }
+
+    #[test]
+    fn enter_without_conflict_does_not_open_picker() {
+        let mut app = app_with_sage();
+        app.builder.focus_index = 1;
+        app.builder.bg_ability_bonuses = [0, 0, 1, 2, 0, 0];
+        app.builder.skill_choices = vec!["Stealth".into()];
+        press(&mut app, KeyCode::Enter);
+        assert!(app.builder.active_grant_picker.is_none());
     }
 }

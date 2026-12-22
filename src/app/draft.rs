@@ -5,7 +5,9 @@
 //! directory (`<data dir>/cli_adventure_sheet/builder_draft.json`) so the
 //! wizard can be resumed offline and after a restart.
 //!
-//! - Writes are atomic: serialize → write `…tmp` → rename over the target.
+//! - Writes are atomic: serialize → write a unique `<name>.<pid>.<n>.tmp` in
+//!   the same directory → rename over the target. Unique temp names keep
+//!   concurrent writers from clobbering each other's temp file.
 //! - The file is versioned (`version: 1`); an unknown version or corrupt JSON
 //!   is reported to the caller, never panics.
 //! - The file is deleted after a successful final save or an explicit
@@ -15,6 +17,10 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Per-process counter so every save gets its own temp file name.
+static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Current on-disk draft format version.
 pub const DRAFT_VERSION: u32 = 1;
@@ -45,9 +51,14 @@ pub struct BuilderDraft {
     pub flaw: String,
     // ── Background ──
     pub background_id: Option<i32>,
+    #[serde(default)]
     pub bg_ability_bonuses: [i32; 6],
+    #[serde(default)]
     pub background_feat_id: Option<i32>,
+    #[serde(default)]
     pub background_skill_replacements: Vec<String>,
+    #[serde(default)]
+    pub grant_choices: std::collections::BTreeMap<String, Vec<String>>,
     // ── Species / lineage ──
     pub species_id: Option<i32>,
     pub lineage_id: Option<i32>,
@@ -66,8 +77,12 @@ pub struct BuilderDraft {
     // ── Abilities & equipment ──
     pub abilities: [i32; 6],
     pub bg_ability_bonuses_applied: [i32; 6],
-    pub equipment_option: Option<usize>,
-    pub starting_gold: Option<i32>,
+    #[serde(default)]
+    pub equipment_picks: std::collections::BTreeMap<String, usize>,
+    #[serde(default)]
+    pub equipment_skipped: bool,
+    #[serde(default)]
+    pub spell_picks: Vec<crate::models::app_state::BuilderSpellPick>,
     /// HP method for level-ups: "average" (default) or "auto".
     /// `#[serde(default)]` keeps old draft files (no field) valid.
     #[serde(default)]
@@ -75,6 +90,12 @@ pub struct BuilderDraft {
     /// Expertise picked from a class feature (e.g. Wizard Scholar).
     #[serde(default)]
     pub expertise_choice: Option<String>,
+    /// Structured ASI / feat choices keyed by (class_id, level).
+    #[serde(default)]
+    pub structured_asi_choices: Vec<crate::models::app_state::BuilderAsiChoice>,
+    /// Multiclass entries (index 0 is the primary class). Empty for single-class drafts.
+    #[serde(default)]
+    pub multiclass_entries: Vec<crate::models::app_state::BuilderClassEntry>,
 }
 
 impl BuilderDraft {
@@ -101,6 +122,7 @@ impl BuilderDraft {
             bg_ability_bonuses: [0; 6],
             background_feat_id: None,
             background_skill_replacements: Vec::new(),
+            grant_choices: std::collections::BTreeMap::new(),
             species_id: None,
             lineage_id: None,
             race_lineage_id: None,
@@ -115,10 +137,13 @@ impl BuilderDraft {
             chosen_languages: Vec::new(),
             abilities: [10; 6],
             bg_ability_bonuses_applied: [0; 6],
-            equipment_option: None,
-            starting_gold: None,
+            equipment_picks: std::collections::BTreeMap::new(),
+            equipment_skipped: false,
+            spell_picks: Vec::new(),
             hp_method: "average".to_string(),
             expertise_choice: None,
+            structured_asi_choices: Vec::new(),
+            multiclass_entries: Vec::new(),
         }
     }
 }
@@ -174,8 +199,13 @@ fn legacy_draft_path() -> Option<PathBuf> {
 
 /// The data directory shared with the rest of the app's local state.
 fn project_data_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")
-        .map(|d| d.data_dir().to_path_buf())
+    let dir = directories::ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")
+        .map(|d| d.data_dir().to_path_buf());
+    #[cfg(test)]
+    if let Some(d) = &dir {
+        crate::test_env::assert_test_storage_path(d);
+    }
+    dir
 }
 
 /// Resolve the draft file to READ: the current path when it exists,
@@ -228,7 +258,12 @@ pub fn save_to(path: &Path, draft: &BuilderDraft) -> io::Result<()> {
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     // Temp file in the same directory (rename across filesystems is not atomic).
-    let tmp = path.with_extension("json.tmp");
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "builder_draft.json".to_string());
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!("{}.{}.{}.tmp", file_name, std::process::id(), n));
     fs::write(&tmp, json).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })?;
@@ -278,6 +313,7 @@ mod tests {
             bg_ability_bonuses: [0, 2, 1, 0, 0, 0],
             background_feat_id: Some(9),
             background_skill_replacements: vec!["Stealth".into()],
+            grant_choices: std::collections::BTreeMap::new(),
             species_id: Some(1),
             lineage_id: Some(3),
             race_lineage_id: Some(3),
@@ -292,19 +328,43 @@ mod tests {
             chosen_languages: vec!["Elvish".into(), "Draconic".into()],
             abilities: [10, 14, 12, 10, 10, 10],
             bg_ability_bonuses_applied: [0, 2, 0, 0, 1, 0],
-            equipment_option: Some(0),
-            starting_gold: None,
+            equipment_picks: [("class:0".to_string(), 1)].into(),
+            equipment_skipped: false,
+            spell_picks: vec![crate::models::app_state::BuilderSpellPick {
+                source: "class:27".into(),
+                spell_id: 11,
+                prepared: true,
+                in_spellbook: true,
+            }],
             hp_method: "average".to_string(),
             expertise_choice: Some("Arcana".into()),
+            structured_asi_choices: vec![crate::models::app_state::BuilderAsiChoice {
+                class_id: 27,
+                level: 4,
+                bumps: [0, 0, 0, 2, 0, 0],
+                feat_id: None,
+                label: "+2 Intelligence".into(),
+            }],
+            multiclass_entries: vec![crate::models::app_state::BuilderClassEntry {
+                class_id: 27,
+                class_name: "Wizard".into(),
+                source_slug: "XPHB".into(),
+                level: 5,
+                subclass_id: Some(132),
+                subclass_short_name: Some("Abjuration".into()),
+                subclass_unlock_level: 3,
+            }],
         }
     }
 
+    /// A draft file inside its OWN directory, so the `*.tmp` sweeps in
+    /// `remove_tmp_siblings` never touch another test's in-flight temp files
+    /// (all tests would otherwise share `std::env::temp_dir()`).
     struct TempFile(PathBuf);
     impl TempFile {
         fn new(name: &str) -> Self {
-            let mut p = std::env::temp_dir();
-            p.push(format!(
-                "cadraft_test_{}_{}_{}.json",
+            let dir = std::env::temp_dir().join(format!(
+                "cadraft_test_{}_{}_{}",
                 name,
                 std::process::id(),
                 std::time::SystemTime::now()
@@ -312,7 +372,8 @@ mod tests {
                     .unwrap()
                     .as_nanos()
             ));
-            TempFile(p)
+            fs::create_dir_all(&dir).expect("create test dir");
+            TempFile(dir.join("builder_draft.json"))
         }
         fn path(&self) -> &Path {
             &self.0
@@ -321,8 +382,42 @@ mod tests {
     impl Drop for TempFile {
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
-            let _ = fs::remove_file(self.0.with_extension("json.tmp"));
+            remove_tmp_siblings(&self.0);
+            if let Some(dir) = self.0.parent() {
+                let _ = fs::remove_dir(dir);
+            }
         }
+    }
+
+    #[test]
+    fn draft_roundtrip_keeps_structured_asi_choices() {
+        let d = sample();
+        let json = serde_json::to_string(&d).expect("serialize");
+        let back: BuilderDraft = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.structured_asi_choices, d.structured_asi_choices);
+        assert_eq!(back.structured_asi_choices.len(), 1);
+        assert_eq!(back.structured_asi_choices[0].bumps[3], 2);
+    }
+
+    #[test]
+    fn draft_roundtrip_keeps_multiclass_entries() {
+        let d = sample();
+        let json = serde_json::to_string(&d).expect("serialize");
+        let back: BuilderDraft = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.multiclass_entries, d.multiclass_entries);
+        assert_eq!(back.multiclass_entries[0].subclass_unlock_level, 3);
+        let mut v: serde_json::Value = serde_json::to_value(sample()).expect("to value");
+        v.as_object_mut().unwrap().remove("multiclass_entries");
+        let legacy: BuilderDraft = serde_json::from_value(v).expect("legacy draft loads");
+        assert!(legacy.multiclass_entries.is_empty());
+    }
+
+    #[test]
+    fn draft_without_structured_asi_field_loads_empty() {
+        let mut v: serde_json::Value = serde_json::to_value(sample()).expect("to value");
+        v.as_object_mut().unwrap().remove("structured_asi_choices");
+        let back: BuilderDraft = serde_json::from_value(v).expect("legacy draft loads");
+        assert!(back.structured_asi_choices.is_empty());
     }
 
     #[test]
@@ -333,6 +428,51 @@ mod tests {
         assert_eq!(d, back, "full draft must round-trip losslessly");
     }
 
+    /// True when no `*.tmp` file is left next to `path`.
+    fn no_tmp_files_in_dir(path: &Path) -> bool {
+        let dir = path.parent().expect("parent dir");
+        fs::read_dir(dir)
+            .expect("read dir")
+            .filter_map(Result::ok)
+            .all(|e| e.path().extension().and_then(|x| x.to_str()) != Some("tmp"))
+    }
+
+    /// Remove any `*.tmp` siblings created by a test's draft file.
+    fn remove_tmp_siblings(path: &Path) {
+        let Some(dir) = path.parent() else { return };
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.filter_map(Result::ok) {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) == Some("tmp") {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_save_to_same_path_never_fails() {
+        let tf = TempFile::new("concurrent");
+        let d = sample();
+        let path = tf.path().to_path_buf();
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                let d = d.clone();
+                std::thread::spawn(move || {
+                    (0..20)
+                        .map(|_| save_to(&path, &d).is_ok())
+                        .collect::<Vec<bool>>()
+                })
+            })
+            .collect();
+        for h in handles {
+            let results = h.join().expect("thread");
+            assert!(results.iter().all(|ok| *ok), "every save must succeed");
+        }
+        assert!(no_tmp_files_in_dir(&path), "no temp files may remain");
+        assert_eq!(load_from(&path).expect("load"), d);
+    }
+
     #[test]
     fn atomic_write_then_load_roundtrip() {
         let tf = TempFile::new("roundtrip");
@@ -340,7 +480,7 @@ mod tests {
         save_to(tf.path(), &d).expect("save");
         assert!(tf.path().exists());
         assert!(
-            !tf.path().with_extension("json.tmp").exists(),
+            no_tmp_files_in_dir(tf.path()),
             "temp file must be renamed away"
         );
         let back = load_from(tf.path()).expect("load");
@@ -419,19 +559,23 @@ mod tests {
 #[cfg(test)]
 mod xdg_tests {
     use super::*;
-    use std::sync::Mutex;
 
-    /// `set_var` is process-global; serialize the env-mutating tests.
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
+    /// Run `f` with `XDG_DATA_HOME` set to `value`, under the crate-wide env
+    /// lock. The previous value is restored (never removed) afterwards.
     fn with_xdg_data_home<T>(value: &str, f: impl FnOnce() -> T) -> T {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::test_env::ensure();
+        let _guard = crate::test_env::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let saved = std::env::var_os("XDG_DATA_HOME");
         unsafe {
             std::env::set_var("XDG_DATA_HOME", value);
         }
         let out = f();
-        unsafe {
-            std::env::remove_var("XDG_DATA_HOME");
+        if let Some(saved) = saved {
+            unsafe {
+                std::env::set_var("XDG_DATA_HOME", saved);
+            }
         }
         out
     }

@@ -1,7 +1,6 @@
 use crate::models::character::DecisionPoint;
 
 /// Generic picker state driven by a backend `DecisionPoint`.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantPicker {
     pub grant_key: Option<String>,
@@ -14,7 +13,6 @@ pub struct GrantPicker {
     pub search: String,
 }
 
-#[allow(dead_code)]
 impl GrantPicker {
     pub fn from_decision_point(dp: &DecisionPoint, options: Vec<String>) -> Self {
         let selected = dp
@@ -40,12 +38,40 @@ impl GrantPicker {
     }
 
     pub fn filtered_options(&self) -> Vec<&str> {
-        let q = self.search.trim().to_lowercase();
+        let q = self.search.trim_start().to_lowercase();
         self.options
             .iter()
             .map(|s| s.as_str())
             .filter(|opt| q.is_empty() || opt.to_lowercase().contains(&q))
             .collect()
+    }
+
+    /// Start on the option already taken, so that Enter keeps it.
+    pub fn with_cursor_on_selection(mut self) -> Self {
+        let first = self.options.iter().position(|o| self.selected.contains(o));
+        self.cursor = first.unwrap_or(0);
+        self
+    }
+
+    /// Swap a single choice for the option under the cursor.
+    pub fn replace_single(&mut self) {
+        let current = self
+            .filtered_options()
+            .get(self.cursor)
+            .map(|s| s.to_string());
+        if let Some(choice) = current.filter(|_| self.required_count == 1) {
+            self.selected = vec![choice];
+        }
+    }
+
+    /// Whether some option has a space right after the typed text.
+    pub fn search_continues_with_space(&self) -> bool {
+        let next = format!("{} ", self.search.to_lowercase());
+        !self.search.is_empty()
+            && self
+                .options
+                .iter()
+                .any(|o| o.to_lowercase().contains(&next))
     }
 
     pub fn toggle_current(&mut self) -> bool {
@@ -64,6 +90,8 @@ impl GrantPicker {
         false
     }
 
+    /// Used by the progression-tree wiring (later step); unit-tested now.
+    #[allow(dead_code)]
     pub fn remaining(&self) -> usize {
         self.required_count.saturating_sub(self.selected.len())
     }
@@ -109,6 +137,35 @@ mod tests {
         assert_eq!(picker.selected, vec!["Draconic"]);
         assert_eq!(picker.remaining(), 1);
         assert!(!picker.is_complete());
+    }
+
+    #[test]
+    fn a_single_choice_can_be_swapped() {
+        let mut dp = sample_dp(1);
+        let options = vec!["Abyssal".into(), "Draconic".into(), "Elvish".into()];
+        let picker = GrantPicker::from_decision_point(&dp, options.clone());
+        let mut picker = picker.with_cursor_on_selection();
+        assert_eq!(picker.cursor, 1);
+        picker.cursor = 2;
+        picker.replace_single();
+        assert_eq!(picker.selected, vec!["Elvish"]);
+
+        // With more than one choice the player drops one first.
+        dp.required_count = 2;
+        let mut picker = GrantPicker::from_decision_point(&dp, options);
+        picker.replace_single();
+        assert_eq!(picker.selected, vec!["Draconic"]);
+    }
+
+    #[test]
+    fn space_continues_a_name_only_when_an_option_matches() {
+        let options = vec!["Pact of the Blade".into(), "Devil's Sight".into()];
+        let mut picker = GrantPicker::from_decision_point(&sample_dp(1), options);
+        assert!(!picker.search_continues_with_space());
+        picker.search = "pact".into();
+        assert!(picker.search_continues_with_space());
+        picker.search = "devil".into();
+        assert!(!picker.search_continues_with_space());
     }
 
     #[test]

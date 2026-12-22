@@ -8,9 +8,10 @@
 use crate::app::App;
 use crate::app::submission::{
     LineageSelection, Method, PlanError, PlanExecutor, PlanInputs, PlanStep, RunOutcome,
-    StepResult, build_submission_plan, execute_plan, map_error,
+    StepResult, SubmissionPlan, execute_plan, execute_plan_for_character, map_error,
+    plan_for_builder,
 };
-use crate::models::app_state::CharacterCreationStep;
+use crate::models::app_state::{BuilderMode, CharacterCreationStep};
 use serde_json::json;
 
 // ── Real executor (one HTTP call per step) ────────────────────────────────────
@@ -69,45 +70,7 @@ fn resolve_inputs(app: &App) -> PlanInputs {
         _ => (3, b.subclass_id),
     };
 
-    // Option A items → (item_id, qty). Unknown names are dropped (the item is
-    // simply not in the compendium); they do not block submission.
-    let mut equipment_items: Vec<(i32, i32)> = Vec::new();
-    if b.equipment_option == Some(0)
-        && let Some(class) = b
-            .class_id
-            .and_then(|id| app.classes.iter().find(|c| c.id == id))
-    {
-        let mut names = App::parse_starting_equipment_items(&class.starting_equipment);
-        if let Some(bg) = b
-            .bg_id
-            .and_then(|id| app.backgrounds.iter().find(|x| x.id == id))
-            && let Some(eq) = &bg.starting_equipment
-        {
-            let wrapped = json!({ "defaultData": eq });
-            names.extend(App::parse_starting_equipment_items(&wrapped));
-        }
-        for (name, qty) in names {
-            if let Some(item) = app
-                .all_items
-                .iter()
-                .find(|i| i.name.eq_ignore_ascii_case(&name))
-            {
-                equipment_items.push((item.id, qty));
-            }
-        }
-    }
-
-    // Option B gold from the class + background equipment blobs.
-    let gold_gp = if b.equipment_option == Some(1) {
-        let class_gold = b
-            .class_id
-            .and_then(|id| app.classes.iter().find(|c| c.id == id))
-            .map(|c| App::extract_option_b_gold_pub(&c.starting_equipment))
-            .unwrap_or(0);
-        class_gold.max(b.starting_gold.unwrap_or(0))
-    } else {
-        0
-    };
+    let equipment = app.resolve_equipment();
 
     // Race lineage selection.
     let race_lineage = b.race_lineage_id.map(|id| LineageSelection {
@@ -116,12 +79,37 @@ fn resolve_inputs(app: &App) -> PlanInputs {
         chosen_cantrip_name: b.lineage_chosen_cantrip.clone(),
     });
 
+    // Fixed background skill proficiencies (e.g. Sage: arcana, history).
+    let background_fixed_skills = b
+        .bg_id
+        .and_then(|id| app.backgrounds.iter().find(|x| x.id == id))
+        .map(|bg| {
+            crate::ui::builder::step_background::format_mechanic_list(&bg.skill_proficiencies)
+        })
+        .unwrap_or_default();
+
+    // Additional multiclass classes (entry 0 is the primary class above).
+    let additional_classes = b
+        .multiclass_entries
+        .iter()
+        .skip(1)
+        .map(|e| crate::app::submission::MulticlassPlanInput {
+            class_id: e.class_id,
+            level: e.level,
+            subclass_unlock_level: e.subclass_unlock_level,
+            subclass_id: e.subclass_id,
+        })
+        .collect();
+
     PlanInputs {
         subclass_unlock_level: unlock_level,
         subclass_id,
-        equipment_items,
-        gold_gp,
+        equipment_items: equipment.items,
+        // The create call only takes whole gold pieces.
+        gold_gp: equipment.copper / 100,
         race_lineage,
+        background_fixed_skills,
+        additional_classes,
     }
 }
 
@@ -139,14 +127,31 @@ pub fn submit_character_from_builder(app: &mut App) {
         return;
     }
 
-    let plan = {
+    if let Some(skill) = crate::ui::builder::step_class::expertise_proficiency_gap(app) {
+        app.status_msg = format!(
+            "Expertise in {skill} requires proficiency — pick it as a skill or change the expertise."
+        );
+        return;
+    }
+
+    let mut plan = {
         let inputs = resolve_inputs(app);
-        build_submission_plan(&app.builder, &inputs)
+        if !app.builder.is_edit_mode() {
+            app.builder.equipment_notes = app.resolve_equipment().notes;
+            app.set_magic_initiate_abilities();
+        }
+        plan_for_builder(&app.builder, &inputs)
     };
+    app.add_class_option_steps(&mut plan);
 
     // Report anything the backend cannot persist (never invented as a step).
     if !plan.skipped.is_empty() {
         tracing::warn!("submission skipped: {:?}", plan.skipped);
+    }
+
+    if let BuilderMode::Edit { character_id, .. } = app.builder.mode {
+        submit_edit(app, character_id, &plan);
+        return;
     }
 
     let rt = app.rt.clone();
@@ -180,6 +185,106 @@ pub fn submit_character_from_builder(app: &mut App) {
             app.status_msg = error.display(&step_name);
         }
     }
+}
+
+/// Save an edit to an existing character. Never creates a character and never
+/// touches the local create draft: the draft belongs to Create mode only.
+fn submit_edit(app: &mut App, character_id: uuid::Uuid, plan: &SubmissionPlan) {
+    if plan.steps.is_empty() {
+        leave_edit_builder(app);
+        app.status_msg = "No changes to save.".to_string();
+        return;
+    }
+
+    let rt = app.rt.clone();
+    let client = app.client.clone();
+    let mut recorder = ShrinkRecorder {
+        inner: ApiPlanExecutor {
+            rt: &rt,
+            client: &client,
+        },
+        responses: Vec::new(),
+    };
+    let outcome = execute_plan_for_character(plan, Some(character_id.to_string()), &mut recorder);
+
+    match outcome {
+        RunOutcome::Success { .. } => {
+            tracing::info!("character edited: {character_id}");
+            for r in &recorder.responses {
+                tracing::info!("shrink step response: {r}");
+            }
+            let summary = shrink_summary(&recorder.responses);
+            app.submission_failure = None;
+            app.fetch_characters();
+            app.load_character_sheet(character_id);
+            leave_edit_builder(app);
+            app.status_msg = summary;
+        }
+        RunOutcome::Failed {
+            step_name, error, ..
+        } => {
+            // No `submission_failure` here: its delete action would remove the
+            // existing character, which an edit must never do.
+            tracing::error!(
+                "edit failed at step '{step_name}': {}",
+                error.display(&step_name)
+            );
+            app.status_msg = error.display(&step_name);
+        }
+    }
+}
+
+/// Keeps the JSON answers of the shrink steps (`level-down` and class DELETE)
+/// so a successful save can report what the server removed.
+struct ShrinkRecorder<E> {
+    inner: E,
+    responses: Vec<serde_json::Value>,
+}
+
+impl<E: PlanExecutor> PlanExecutor for ShrinkRecorder<E> {
+    fn execute(&mut self, step: &PlanStep, character_id: Option<&str>) -> StepResult {
+        let result = self.inner.execute(step, character_id);
+        if let Ok(body) = &result
+            && (step.method == Method::Delete || step.path.ends_with("/level-down"))
+        {
+            self.responses.push(body.clone());
+        }
+        result
+    }
+}
+
+const SUMMARY_MAX_CHARS: usize = 200;
+
+/// Status line after an edit save, built from the shrink responses:
+/// `Saved. Removed: a, b. Warnings: x`, cut to 200 characters.
+pub(crate) fn shrink_summary(responses: &[serde_json::Value]) -> String {
+    let strings = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut removed: Vec<String> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    for r in responses {
+        removed.extend(strings(&r["removed"]));
+        warnings.extend(strings(&r["warnings"]));
+    }
+    let mut msg = String::from("Saved.");
+    if !removed.is_empty() {
+        msg.push_str(&format!(" Removed: {}.", removed.join(", ")));
+    }
+    if !warnings.is_empty() {
+        msg.push_str(&format!(" Warnings: {}", warnings.join("; ")));
+    }
+    if msg.chars().count() > SUMMARY_MAX_CHARS {
+        let cut: String = msg.chars().take(SUMMARY_MAX_CHARS - 1).collect();
+        msg = format!("{cut}…");
+    }
+    msg
 }
 
 fn finalize_success(
@@ -227,6 +332,9 @@ pub(crate) fn build_notes(b: &crate::models::app_state::BuilderState) -> Option<
     if !b.trait_text.is_empty() {
         parts.push(format!("Personality: {}", b.trait_text.value()));
     }
+    if !b.equipment_notes.is_empty() {
+        parts.push(format!("Equipment: {}", b.equipment_notes.join(", ")));
+    }
     if parts.is_empty() {
         None
     } else {
@@ -237,6 +345,18 @@ pub(crate) fn build_notes(b: &crate::models::app_state::BuilderState) -> Option<
 // ── Failure recovery actions ──────────────────────────────────────────────────
 
 /// Delete the partially-created character after a failed submission.
+/// Leave the builder from Edit mode: back to the character sheet when the edit
+/// was opened from it, else to the character list. Never touches local drafts.
+pub fn leave_edit_builder(app: &mut App) {
+    app.screen = if app.edit_return_to_sheet {
+        crate::models::app_state::Screen::CharacterSheet
+    } else {
+        crate::models::app_state::Screen::CharacterList
+    };
+    app.builder = crate::models::app_state::BuilderState::default();
+    app.status_msg.clear();
+}
+
 pub fn delete_partial_character(app: &mut App) {
     let Some(failure) = app.submission_failure.clone() else {
         return;
@@ -272,4 +392,122 @@ pub fn retry_from_summary(app: &mut App) {
     app.builder.step = CharacterCreationStep::Summary;
     app.builder.focus_index = 0;
     app.status_msg.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::submission::EditBaseline;
+    use crate::models::app_state::BuilderClassEntry;
+    use crate::models::character::Character;
+
+    fn wizard(level: i32) -> BuilderClassEntry {
+        BuilderClassEntry {
+            class_id: 28,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level,
+            subclass_id: Some(133),
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        }
+    }
+
+    /// An Edit-mode builder whose baseline equals its live state (no changes).
+    fn unchanged_edit_builder() -> crate::models::app_state::BuilderState {
+        let mut b = crate::models::app_state::BuilderState {
+            multiclass_entries: vec![wizard(3)],
+            ..Default::default()
+        };
+        b.name.set_value("Biru E2E");
+        b.sync_primary_fields_from_entries();
+        let character = Character {
+            name: "Biru E2E".into(),
+            ..Character::default()
+        };
+        b.mode = BuilderMode::Edit {
+            character_id: uuid::Uuid::nil(),
+            baseline: Box::new(EditBaseline {
+                character_id: uuid::Uuid::nil(),
+                character,
+                name: "Biru E2E".into(),
+                class_id: b.class_id,
+                level: b.level,
+                subclass_id: b.subclass_id,
+                classes: b.multiclass_entries.clone(),
+                proficiencies: Vec::new(),
+                completed_points: Vec::new(),
+                weapon_mastery_choices: Vec::new(),
+                known_spells: Vec::new(),
+            }),
+        };
+        b
+    }
+
+    #[test]
+    fn edit_submit_without_changes_keeps_create_draft_and_sends_nothing() {
+        crate::test_env::ensure();
+        let _lock = crate::test_env::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        // Storage is already redirected to a temp root by `test_env::ensure()`.
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _guard = rt.enter();
+        let mut app = App::new(crate::client::ApiClient::new(), rt.handle().clone());
+
+        // A pending create draft that must survive an Edit save.
+        app.builder = crate::models::app_state::BuilderState::default();
+        app.builder.class_id = Some(28);
+        app.builder.name.set_value("Create Draft");
+        assert!(app.save_draft());
+        let path = crate::app::draft::draft_path();
+        let before = std::fs::read_to_string(&path).expect("draft written");
+
+        app.builder = unchanged_edit_builder();
+        submit_character_from_builder(&mut app);
+
+        assert_eq!(
+            std::fs::read_to_string(&path).ok().as_deref(),
+            Some(before.as_str()),
+            "edit save must not touch the create draft"
+        );
+        assert!(
+            !app.builder.is_edit_mode(),
+            "builder left after a no-op save"
+        );
+        assert_eq!(app.status_msg, "No changes to save.");
+    }
+}
+
+#[cfg(test)]
+mod shrink_summary_tests {
+    use super::shrink_summary;
+    use serde_json::json;
+
+    #[test]
+    fn summary_without_shrinks_is_plain_saved() {
+        assert_eq!(shrink_summary(&[]), "Saved.");
+    }
+
+    #[test]
+    fn summary_lists_removed_and_warnings() {
+        let responses = vec![
+            json!({"removed": ["Tactician 2"], "warnings": []}),
+            json!({"removed": ["ASI L4", "Feat L5"], "warnings": ["HP lowered by 7"]}),
+        ];
+        assert_eq!(
+            shrink_summary(&responses),
+            "Saved. Removed: Tactician 2, ASI L4, Feat L5. Warnings: HP lowered by 7"
+        );
+    }
+
+    #[test]
+    fn summary_is_truncated_to_200_chars() {
+        let long: Vec<String> = (0..60).map(|i| format!("item{i:02}")).collect();
+        let responses = vec![json!({ "removed": long, "warnings": [] })];
+        let msg = shrink_summary(&responses);
+        assert_eq!(msg.chars().count(), 200);
+        assert!(msg.ends_with('…'));
+        assert!(msg.starts_with("Saved. Removed: item00, item01"));
+    }
 }
