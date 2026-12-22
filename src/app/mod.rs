@@ -34,6 +34,7 @@ pub mod import;
 pub mod inventory;
 pub mod levelup;
 pub mod multiclass;
+pub mod server;
 pub mod species_options;
 pub mod spells;
 pub mod submission;
@@ -85,6 +86,8 @@ pub struct App {
     pub rt: tokio::runtime::Handle,
     pub storage: StorageManager,
     pub is_offline: bool,
+    /// The server comes from the environment and cannot be changed here.
+    pub server_fixed: bool,
 
     // ── TUI / navigation state (all fields in here) ───────────────────────────
     pub ui: UiState,
@@ -208,6 +211,15 @@ pub fn hit_die_index(die_size: i32) -> Option<usize> {
 
 impl App {
     pub fn new(client: ApiClient, rt: tokio::runtime::Handle) -> Self {
+        let mut app = Self::without_session(client, rt);
+        if !app.is_offline {
+            app.check_saved_session();
+        }
+        app
+    }
+
+    /// The app on its login screen, even when a login is saved.
+    fn without_session(client: ApiClient, rt: tokio::runtime::Handle) -> Self {
         // Keep the test binary hermetic: without this, building an `App` in
         // a unit test restores a saved session (`check_saved_session`),
         // which fetches and CACHES the compendium and the character list
@@ -215,15 +227,16 @@ impl App {
         #[cfg(test)]
         crate::test_env::ensure();
 
-        let storage_opt = StorageManager::new();
+        let storage_opt = StorageManager::for_server(client.base_url());
         let is_offline = storage_opt.is_none();
         let storage = storage_opt.expect("Failed to initialize storage");
 
-        let mut app = Self {
+        Self {
             client,
             rt,
             storage,
             is_offline,
+            server_fixed: false,
 
             ui: UiState::default(),
 
@@ -282,13 +295,7 @@ impl App {
 
             death_saves_success: 0,
             death_saves_fail: 0,
-        };
-
-        if !app.is_offline {
-            app.check_saved_session();
         }
-
-        app
     }
 
     pub fn check_saved_session(&mut self) {
@@ -530,6 +537,7 @@ impl App {
 
     pub fn render(&mut self, frame: &mut Frame) {
         match self.screen {
+            Screen::Server => ui::server::render(self, frame),
             Screen::Login => ui::login::render(self, frame),
             Screen::CharacterList => ui::char_list::render(self, frame),
             Screen::CharacterBuilder => ui::builder::render(self, frame),
@@ -542,13 +550,17 @@ impl App {
 
     pub fn handle_event(&mut self, event: Event) {
         if let Event::Key(key) = event {
-            tracing::debug!("Input event: {key:?}");
+            // Keys typed on the login screen spell out the password.
+            if self.screen != Screen::Login {
+                tracing::debug!("Input event: {key:?}");
+            }
             if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
                 self.should_quit = true;
                 return;
             }
 
             match self.screen {
+                Screen::Server => crate::app::events::server::handle_server_key(self, key),
                 Screen::Login => crate::app::events::auth::handle_login_key(self, key),
                 Screen::CharacterList => {
                     crate::app::events::character_list::handle_char_list_key(self, key)
@@ -1810,7 +1822,7 @@ impl App {
             return true;
         }
         let draft = self.to_draft();
-        let path = crate::app::draft::draft_path();
+        let path = self.storage.draft_path();
         match crate::app::draft::save_to(&path, &draft) {
             Ok(()) => {
                 tracing::info!("Builder draft saved to {}", path.display());
@@ -1826,7 +1838,7 @@ impl App {
 
     /// Delete the local draft file (after a successful save or a discard).
     pub fn discard_draft(&mut self) {
-        let path = crate::app::draft::draft_path();
+        let path = self.storage.draft_path();
         if let Err(e) = crate::app::draft::delete_file(&path) {
             tracing::warn!("Failed to delete builder draft: {e}");
         }
@@ -1856,13 +1868,12 @@ pub(crate) mod tests {
         // SAFETY: serialized by ENV_LOCK; restored below.
         let saved = std::env::var_os("XDG_DATA_HOME");
         unsafe { std::env::set_var("XDG_DATA_HOME", &dir) };
-        let path = crate::app::draft::draft_path();
+        let mut app = test_app();
+        let path = app.storage.draft_path();
         assert!(
             path.starts_with(&dir),
             "draft path must be under the temp dir"
         );
-
-        let mut app = test_app();
         // An existing create draft must survive untouched.
         app.builder.name.set_value("Create Draft");
         assert!(app.save_draft());

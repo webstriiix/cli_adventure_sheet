@@ -90,6 +90,7 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('l') | KeyCode::Char('L') => {
             app.logout();
         }
+        KeyCode::Char('s') | KeyCode::Char('S') => app.open_server_screen(),
         _ => {}
     }
 
@@ -126,9 +127,7 @@ fn start_new_character(app: &mut App) {
     app.builder = crate::models::app_state::BuilderState::default();
     app.screen = Screen::CharacterBuilder;
 
-    // Read may fall back to the pre-fix legacy location; writes always go to
-    // draft_path() (see draft::draft_read_path).
-    let path = crate::app::draft::draft_read_path();
+    let path = app.storage.draft_path();
     match crate::app::draft::load_from(&path) {
         Ok(draft) => {
             // Stash it on the builder so Resuming needs no second read.

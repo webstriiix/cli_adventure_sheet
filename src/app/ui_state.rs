@@ -67,6 +67,13 @@ pub struct UiState {
     /// Status-bar message shown at the bottom of every screen.
     pub status_msg: String,
 
+    // ── Server screen ────────────────────────────────────────────────────────
+    pub server_input: TextInputState,
+    /// Why the last address was refused.
+    pub server_error: String,
+    /// Where `Esc` leads. `None` = first run, there is nothing to go back to.
+    pub server_back: Option<Screen>,
+
     // ── Auth screen ──────────────────────────────────────────────────────────
     pub auth_mode: AuthMode,
     /// [username, password, confirm_password]
@@ -197,6 +204,10 @@ impl Default for UiState {
             screen: Screen::Login,
             should_quit: false,
             status_msg: String::new(),
+
+            server_input: TextInputState::new(200),
+            server_error: String::new(),
+            server_back: None,
 
             auth_mode: AuthMode::Login,
             auth_fields: [String::new(), String::new(), String::new()],

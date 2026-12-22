@@ -8,10 +8,19 @@ use crate::client::image_cache::ImageCache;
 use crate::models::ApiErrorResponse;
 use image::DynamicImage;
 
-const DEFAULT_BASE_URL: &str = match option_env!("API_URL") {
+/// The server address compiled in with `API_URL`, if any.
+pub const BUILT_IN_BASE_URL: Option<&str> = option_env!("API_URL");
+
+pub const DEFAULT_BASE_URL: &str = match BUILT_IN_BASE_URL {
     Some(url) => url,
     None => "http://localhost:8080/api/v1",
 };
+
+/// Without this, a server that is down blocks the screen for minutes.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What the backend answers on `/check_health`.
+const HEALTHY: &str = "Server Good";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -33,11 +42,34 @@ pub struct ApiClient {
     pub image_cache: ImageCache,
 }
 
+/// At most `max` bytes of a response body for a log file, cut between
+/// characters. `log_body` is false for a body that holds a secret.
+fn log_preview(body: &str, max: usize, log_body: bool) -> String {
+    if !log_body {
+        return format!("(not logged, {} bytes)", body.len());
+    }
+    if body.len() <= max {
+        return body.to_string();
+    }
+    let cut = body.floor_char_boundary(max);
+    format!("{}... ({} bytes total)", &body[..cut], body.len())
+}
+
 impl ApiClient {
+    #[cfg(test)]
     pub fn new() -> Self {
+        Self::for_server(DEFAULT_BASE_URL.to_string())
+    }
+
+    /// A client for the server at `base_url`, which includes `/api/v1`.
+    pub fn for_server(base_url: String) -> Self {
+        let http = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
         Self {
-            http: reqwest::Client::new(),
-            base_url: DEFAULT_BASE_URL.to_string(),
+            http,
+            base_url,
             token: None,
             image_cache: ImageCache::new(),
         }
@@ -68,6 +100,45 @@ impl ApiClient {
             token: None,
             image_cache: ImageCache::new(),
         }
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    /// The first of `base_urls` where a backend answers, after redirects.
+    /// The error is ready to show to the player.
+    pub async fn find_server(base_urls: &[String]) -> Result<String, String> {
+        let http = reqwest::Client::builder()
+            .timeout(CONNECT_TIMEOUT)
+            .build()
+            .map_err(|e| e.to_string())?;
+        let mut answered = false;
+        for base_url in base_urls {
+            let Ok(response) = http.get(format!("{base_url}/check_health")).send().await else {
+                continue;
+            };
+            answered = true;
+            // A login sent through a redirect would lose its body, so use the
+            // address that the redirect leads to.
+            let found = response
+                .url()
+                .as_str()
+                .strip_suffix("/check_health")
+                .map(str::to_string);
+            if response.status().is_success()
+                && response.text().await.is_ok_and(|b| b.trim() == HEALTHY)
+                && let Some(found) = found
+            {
+                return Ok(found);
+            }
+        }
+        let shown = crate::utils::server::display(base_urls.last().map_or("", String::as_str));
+        Err(if answered {
+            format!("{shown} answered, but it is not an Adventure Sheet server.")
+        } else {
+            format!("Could not reach {shown}. Check the address and that the server is running.")
+        })
     }
 
     pub fn set_token(&mut self, token: String) {
@@ -141,6 +212,23 @@ impl ApiClient {
         &self,
         response: reqwest::Response,
     ) -> Result<T, ApiError> {
+        self.read_response(response, true).await
+    }
+
+    /// Same as [`ApiClient::handle_response`] for responses that carry a
+    /// login token: the body never reaches a log file.
+    async fn handle_secret_response<T: serde::de::DeserializeOwned>(
+        &self,
+        response: reqwest::Response,
+    ) -> Result<T, ApiError> {
+        self.read_response(response, false).await
+    }
+
+    async fn read_response<T: serde::de::DeserializeOwned>(
+        &self,
+        response: reqwest::Response,
+        log_body: bool,
+    ) -> Result<T, ApiError> {
         let status = response.status();
         let url = response.url().to_string();
         if status.is_success() {
@@ -152,11 +240,7 @@ impl ApiClient {
                     .append(true)
                     .open("api_debug.log")
                 {
-                    let preview = if body.len() > 500 {
-                        format!("{}... ({} bytes total)", &body[..500], body.len())
-                    } else {
-                        body.clone()
-                    };
+                    let preview = log_preview(&body, 500, log_body);
                     let _ = writeln!(
                         file,
                         "[{}] {} => {}\n",
@@ -168,6 +252,10 @@ impl ApiClient {
             }
             match serde_json::from_str::<T>(&body) {
                 Ok(data) => Ok(data),
+                // The error can quote the body.
+                Err(_) if !log_body => Err(ApiError::Parse(
+                    "unexpected response from the server".into(),
+                )),
                 Err(e) => {
                     use std::io::Write;
                     if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -196,11 +284,7 @@ impl ApiClient {
                     .append(true)
                     .open("api_error.log")
                 {
-                    let preview = if body_text.len() > 1000 {
-                        format!("{}... ({} bytes)", &body_text[..1000], body_text.len())
-                    } else {
-                        body_text.clone()
-                    };
+                    let preview = log_preview(&body_text, 1000, log_body);
                     let _ = writeln!(file, "[{}] HTTP {} => {}\n", url, status.as_u16(), preview);
                 }
             }
@@ -231,11 +315,7 @@ impl ApiClient {
                     .append(true)
                     .open("api_error.log")
                 {
-                    let preview = if body_text.len() > 1000 {
-                        format!("{}... ({} bytes)", &body_text[..1000], body_text.len())
-                    } else {
-                        body_text.clone()
-                    };
+                    let preview = log_preview(&body_text, 1000, true);
                     let _ = writeln!(file, "[{}] HTTP {} => {}\n", url, status.as_u16(), preview);
                 }
             }
@@ -269,5 +349,24 @@ impl ApiClient {
             Ok(resp) => resp.status().is_success(),
             Err(_) => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_preview_cuts_between_characters() {
+        let body = format!("{}é tail", "a".repeat(499));
+        let preview = log_preview(&body, 500, true);
+        assert!(preview.starts_with(&"a".repeat(499)));
+        assert!(!preview.contains('é'));
+        assert_eq!(log_preview("short", 500, true), "short");
+    }
+
+    #[test]
+    fn log_preview_leaves_secrets_out() {
+        assert!(!log_preview(r#"{"token":"abc"}"#, 500, false).contains("abc"));
     }
 }

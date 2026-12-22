@@ -39,7 +39,7 @@ pub fn render(app: &App, frame: &mut Frame) {
     for _ in 0..field_count {
         constraints.push(Constraint::Length(3));
     }
-    constraints.push(Constraint::Length(1)); // spacer
+    constraints.push(Constraint::Length(1)); // server
     constraints.push(Constraint::Length(2)); // help text
     constraints.push(Constraint::Min(1)); // status
 
@@ -80,6 +80,19 @@ pub fn render(app: &App, frame: &mut Frame) {
         frame.render_widget(input, chunks[i]);
     }
 
+    let url = app.client.base_url();
+    let mut server = vec![Span::raw(format!(
+        "Server: {}",
+        crate::utils::server::display(url)
+    ))];
+    if crate::utils::server::is_unencrypted(url) {
+        server.push(Span::styled(
+            " (http: password is not encrypted)",
+            Style::default().fg(Color::Yellow),
+        ));
+    }
+    frame.render_widget(Paragraph::new(Line::from(server)), chunks[field_count]);
+
     // Help text
     let help_idx = field_count + 1;
     let help = Paragraph::new(vec![
@@ -93,7 +106,9 @@ pub fn render(app: &App, frame: &mut Frame) {
         ]),
         Line::from(vec![
             Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
-            Span::raw(" quit"),
+            Span::raw(" quit  "),
+            Span::styled("F3", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" change server"),
         ]),
     ])
     .style(Style::default().fg(Color::DarkGray));

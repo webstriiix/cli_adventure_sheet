@@ -460,7 +460,7 @@ mod tests {
         app.builder.class_id = Some(28);
         app.builder.name.set_value("Create Draft");
         assert!(app.save_draft());
-        let path = crate::app::draft::draft_path();
+        let path = app.storage.draft_path();
         let before = std::fs::read_to_string(&path).expect("draft written");
 
         app.builder = unchanged_edit_builder();
