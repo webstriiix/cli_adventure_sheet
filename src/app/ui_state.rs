@@ -14,6 +14,7 @@
 use ratatui::widgets::{ListState, TableState};
 use uuid::Uuid;
 
+use crate::app::import::PreparedImport;
 use crate::app::{AsiMode, FeaturesSubTab, LevelUpPrompt};
 use crate::models::{
     app_state::{
@@ -21,6 +22,7 @@ use crate::models::{
     },
     compendium::ClassDetailResponse,
 };
+use crate::widgets::text_input::TextInputState;
 
 // ── UiState ───────────────────────────────────────────────────────────────────
 
@@ -45,6 +47,19 @@ pub enum DraftResumePrompt {
     Unusable(String),
 }
 
+/// State of the "import a character from a JSON file" popup.
+#[derive(Debug, Clone)]
+pub enum ImportPrompt {
+    /// Typing the file path. `errors` explains why the last attempt failed.
+    Path {
+        input: TextInputState,
+        errors: Vec<String>,
+    },
+    /// The file was read and every reference was found: waiting for the
+    /// player to confirm before anything is created.
+    Review(Box<PreparedImport>),
+}
+
 pub struct UiState {
     // ── Global navigation ────────────────────────────────────────────────────
     pub screen: Screen,
@@ -66,6 +81,8 @@ pub struct UiState {
     /// Resume-or-discard prompt shown when a local builder draft exists at
     /// "new character" time. `None` = no prompt.
     pub draft_resume_prompt: Option<DraftResumePrompt>,
+    /// Import-from-JSON popup on the character list. `None` = closed.
+    pub import_prompt: Option<ImportPrompt>,
     /// Set when a builder submission failed; drives the failure screen.
     pub submission_failure: Option<SubmissionFailure>,
     /// Persistent offline-cache banner shown on the builder screen.
@@ -182,6 +199,7 @@ impl Default for UiState {
             char_list_state: ListState::default().with_selected(Some(0)),
             delete_confirm: false,
             draft_resume_prompt: None,
+            import_prompt: None,
             submission_failure: None,
             cache_banner: None,
 

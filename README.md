@@ -5,6 +5,7 @@ A terminal-based D&D 5e character sheet manager built with Rust and [Ratatui](ht
 ## Features
 
 - **Character Creation Wizard** — Step-by-step builder covering race, class, ability scores, background, equipment, and spells
+- **Character Import** — Load a finished character from a JSON file (see below)
 - **Character Sheet** — Organized tabs for stats, skills, features, spells, inventory, background, and notes
 - **Combat Tracking** — Death saves, spell slots, hit dice, conditions, and concentration
 - **Compendium Browser** — Browse classes, races, spells, items, monsters, backgrounds, and feats
@@ -51,6 +52,51 @@ Or run the compiled binary directly:
 ```bash
 ./target/release/cli_adventure_sheet
 ```
+
+## Importing a character
+
+On the character list, press `I`, type the path of a JSON file, and press
+`Enter`. The app checks the file first and shows a summary; nothing is created
+until you press `Enter` again.
+
+```json
+{
+  "format": "cli_adventure_sheet.character",
+  "version": 1,
+  "character": {
+    "name": "Example",
+    "race": { "name": "Elf", "source_slug": "XPHB" },
+    "race_lineage": { "lineage_name": "High Elf", "spellcasting_ability": "int" },
+    "background": { "name": "Sage", "source_slug": "XPHB" },
+    "classes": [
+      {
+        "class": { "name": "Wizard", "source_slug": "XPHB" },
+        "subclass": { "short_name": "Evoker", "source_slug": "XPHB" },
+        "level": 3,
+        "is_primary": true
+      }
+    ],
+    "abilities": { "str": 8, "dex": 14, "con": 14, "int": 17, "wis": 12, "cha": 10 },
+    "hit_points": { "max_hp": 20, "current_hp": 20, "temp_hp": 0 },
+    "coins": { "gp": 13 },
+    "languages": ["Common"],
+    "skills": [{ "skill": "arcana", "level": "expertise", "source": "background" }],
+    "tools": [{ "name": "Calligrapher's Supplies", "source": "background" }],
+    "spells": [{ "name": "Shield", "source_slug": "XPHB", "is_prepared": true }],
+    "inventory": [{ "item": { "name": "Robe", "source_slug": "XPHB" }, "quantity": 1 }],
+    "notes": "Free text"
+  }
+}
+```
+
+- Classes, species, spells, and items are matched by name and source in your own
+  compendium. A missing class, subclass, species, lineage, background, or feat
+  stops the import. Missing spells and items are listed and left out.
+- `abilities` and `hit_points` are the final values, with every bonus included.
+- Exactly one class must have `is_primary` set to `true`.
+- Weapon masteries and past ability score choices are not saved, because the
+  backend has no matching endpoint for an imported character.
+- If a step fails, the half-created character is deleted again.
 
 ## License
 

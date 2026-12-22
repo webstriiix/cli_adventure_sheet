@@ -9,6 +9,11 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
         return;
     }
 
+    if app.ui.import_prompt.is_some() {
+        crate::app::events::import::handle_import_key(app, key);
+        return;
+    }
+
     // Handle delete confirmation popup
     if app.delete_confirm {
         match key.code {
@@ -28,6 +33,9 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
         KeyCode::Esc => app.should_quit = true,
         KeyCode::Char('n') | KeyCode::Char('N') => {
             start_new_character(app);
+        }
+        KeyCode::Char('i') | KeyCode::Char('I') => {
+            crate::app::events::import::open_import_prompt(app);
         }
         KeyCode::Up => {
             if app.selected_char > 0 {

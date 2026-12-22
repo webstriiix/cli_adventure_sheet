@@ -31,9 +31,7 @@ use serde_json::json;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Post,
-    #[allow(dead_code)] // planned-but-unused methods kept for API completeness
     Patch,
-    #[allow(dead_code)]
     Put,
     #[allow(dead_code)]
     Delete,
@@ -67,7 +65,7 @@ pub struct PlanStep {
 }
 
 impl PlanStep {
-    fn new(
+    pub fn new(
         name: impl Into<String>,
         method: Method,
         path: impl Into<String>,

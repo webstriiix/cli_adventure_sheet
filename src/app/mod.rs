@@ -23,6 +23,7 @@ pub mod draft;
 pub mod equipment;
 pub mod events;
 pub mod feats;
+pub mod import;
 pub mod inventory;
 pub mod levelup;
 pub mod multiclass;
