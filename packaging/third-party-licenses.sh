@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Prints the license texts of the crates that end up in the Linux binary. A text
+# that several crates share is printed once.
+set -euo pipefail
+shopt -s nullglob nocaseglob
+
+declare -A printed
+while IFS=$'\t' read -r name version license manifest; do
+  printf '==== %s %s (%s)\n\n' "$name" "$version" "$license"
+  for file in "${manifest%/*}"/{license,licence,copying,notice}*; do
+    [ -f "$file" ] || continue
+    sum=$(sha256sum "$file" | cut -d ' ' -f 1)
+    if [ -n "${printed[$sum]:-}" ]; then
+      printf 'Same text as %s\n\n' "${printed[$sum]}"
+    else
+      printed[$sum]="$name $version, ${file##*/}"
+      printf -- '-- %s\n\n' "${file##*/}"
+      cat "$file"
+      echo
+    fi
+  done
+done < <(cargo metadata --format-version 1 --locked --filter-platform x86_64-unknown-linux-gnu |
+  jq -r '.packages[] | select(.source) | [.name, .version, .license // "see below", .manifest_path] | @tsv')
