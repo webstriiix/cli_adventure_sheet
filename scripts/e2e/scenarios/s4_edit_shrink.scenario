@@ -1,0 +1,225 @@
+# S4 E2E: Edit Mode shrink. Creates Wizard 4 (Evoker, L4 ASI +2 INT) + Tactician 1
+# (Polyglot, Dagger/Shortsword), saves, then edits: Wizard 4 -> 3 and removes
+# Tactician. Backend truth checks the level-down and the DELETE.
+size 120 40
+
+# 1. Login
+expect_styled "<focus>┌ Login"
+type "test@gmail.com"
+key Tab
+expect "│_"
+type "test"
+key Enter
+expect "Characters"
+
+# 2. Wizard [XPHB] -> Evoker at 3, then level 4
+key n
+expect_styled "<focus>[1. Class]</focus>"
+key x
+type "Wizard"
+expect "Wizard"
+key Enter
+key +
+key +
+expect "Choose Wizard Subclass (Level 3)"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Evoker"
+key Enter
+key +
+expect "Level: 4"
+
+# L1 skills (Arcana, Investigation, Religion via the S3 path) and L2 Scholar expertise
+key Down
+key Down
+key Down
+key Enter
+expect_styled "<hl>>> Arcana"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Investigation"
+key Enter
+key Down
+key Enter
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Religion"
+key Enter
+key Down
+key Down
+key Enter
+key Down
+key Down
+expect_styled "<hl>>> [ ] Investigation"
+key Enter
+
+# Wizard L4 ASI: +2 Intelligence (keys as in S2)
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Lvl  4"
+key Enter
+expect "ASI / Feat Choice — Level 4"
+key Enter
+key Enter
+key Down
+key Down
+key Down
+key Enter
+key Enter
+key Down
+key Down
+key Down
+key Enter
+key Enter
+expect_styled "<hl>>> Lvl  4"
+expect "+2 Intelligence"
+
+# 3. Tactician at level 1: Polyglot (Abyssal + Celestial) and Dagger/Shortsword
+key a
+expect "Choose a class to multiclass"
+key x
+type "Tactician"
+expect_styled "<hl>Tactician [TacticianR20]"
+key Enter
+expect "Added Tactician at level 1"
+key Down
+key Down
+key Down
+key Enter
+expect_styled "<hl>>> [ ] Abyssal"
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+expect_styled "<hl>>> [ ] Battleaxe"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> [ ] Dagger"
+key Enter
+type "Shortsword"
+key Enter
+expect "Level: 5 (Wizard 4 / Tactician 1)"
+key Left
+key x
+expect "XPHB-only filter: ON"
+key Tab
+expect_styled "<ok>1. Class✓</ok>"
+expect_styled "<focus>[2. Background]</focus>"
+
+# 4. Background: Guide; Origin ASI +2 DEX / +1 WIS
+type "Guide"
+expect "Guide"
+key Enter
+expect_styled "<hl>>> Increase two scores (+2 / +1)"
+key Enter
+key Enter
+key Down
+key Enter
+key Enter
+
+# 5. Species: Human (XPHB)
+expect_styled "<focus>[3. Species]</focus>"
+type "Human"
+expect "Human"
+key Enter
+expect_styled "<hl>>> Human [XPHB]"
+key Enter
+# Skill and Origin feat of the Human: the first option of each
+key Enter
+key Enter
+key Enter
+key Enter
+key Enter
+
+# 6. Languages: Common Sign Language + Draconic
+expect_styled "<focus>[4. Languages]</focus>"
+expect_styled "<hl>>> [ ] Common Sign Language"
+key Space
+expect_styled "<hl>>> [X] Common Sign Language"
+key Down
+key Space
+expect_styled "<hl>>> [X] Draconic"
+key Enter
+
+# 7. Abilities (standard array) and Equipment (gold for class and background), then name and save
+expect_styled "<focus>[5. Abilities]</focus>"
+key Enter
+expect_styled "<focus>[6. Equipment]</focus>"
+key Down
+key Space
+key Down
+key Down
+key Space
+key Tab
+expect_styled "<focus>[7. Spells]</focus>"
+key Enter
+key Enter
+expect_styled "<focus>┌ Character Name *"
+type "Shrink E2E"
+key Enter
+expect "Shrink E2E"
+
+# 8. Backend truth before the edit: Wizard L4 ASI (+2 INT on 15), Tactician 1 with masteries
+newest_character
+api_get /characters/{id}
+expect_json /int 17
+api_get /characters/{id}/classes
+expect_json /1/class_name "Tactician"
+expect_json /1/level 1
+api_get /characters/{id}/weapon-masteries
+expect_json /0/mastery_name "Dagger"
+expect_json /1/mastery_name "Shortsword"
+
+# 9. Edit from the sheet: lower Wizard 4 -> 3, remove Tactician
+key e
+expect "[EDIT]"
+expect_styled "<focus>[1. Class]</focus>"
+key Right
+key -
+expect "Wizard will drop to level 3 on save."
+expect "⚠ Lv 4 choices"
+key 2
+expect "▶ Tactician"
+key d
+expect "Tactician will be removed on save."
+expect "✗ Tactician (saved Lv 1) will be removed on save"
+
+# 10. Walk the locked origin steps to Summary, then save
+key Tab
+expect_styled "<focus>[2. Background"
+key Enter
+expect_styled "<focus>[3. Species"
+key Enter
+expect_styled "<focus>[4. Languages"
+key Enter
+expect_styled "<focus>[5. Abilities"
+key Tab
+expect_styled "<focus>[6. Equipment"
+key Enter
+expect_styled "<focus>[7. Spells"
+expect "Manage spells in the Spells tab"
+key Enter
+expect_styled "<focus>┌ Character Name *"
+key Enter
+expect "Saved."
+
+# 11. Backend truth after the edit: Wizard 3, no Tactician (total 3), INT back to 15
+newest_character
+api_get /characters/{id}/classes
+expect_json /0/level 3
+api_get /characters/{id}/sheet
+expect_json /total_level 3
+api_get /characters/{id}
+expect_json /int 15

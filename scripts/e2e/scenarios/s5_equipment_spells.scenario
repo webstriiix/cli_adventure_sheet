@@ -1,0 +1,148 @@
+# S5 E2E: starting equipment and spells without multiclass. Fighter [XPHB] 3
+# (Eldritch Knight), Guard with a chosen gaming set, equipment package C.
+size 120 40
+
+expect_styled "<focus>┌ Login"
+type "test@gmail.com"
+key Tab
+expect "│_"
+type "test"
+key Enter
+expect "Characters"
+
+# 1. Fighter -> level 3
+key n
+key x
+type "Fighter"
+key Enter
+key +
+key +
+expect "Choose Fighter Subclass (Level 3)"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Eldritch Knight"
+key Enter
+
+# Fighting style, two skills and three weapon masteries
+key Down
+key Enter
+type "defense"
+key Enter
+expect "[ Defense ]"
+key Down
+key Down
+key Down
+key Enter
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+expect "choose 3"
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+key Tab
+expect_styled "<focus>[2. Background]</focus>"
+
+# 2. Guard: the gaming set is the player's choice
+type "Guard"
+key Enter
+expect_styled "<hl>>> Increase two scores (+2 / +1)"
+key Enter
+key Enter
+key Down
+key Enter
+key Enter
+expect_styled "<focus>[3. Species]</focus>"
+type "Human"
+key Enter
+key Enter
+# Skill and Origin feat of the Human: the first option of each
+key Enter
+key Enter
+key Enter
+key Enter
+key Enter
+expect_styled "<focus>[4. Languages]</focus>"
+key Space
+key Down
+key Space
+key Enter
+
+# 3. Standard Array: Fighter default STR 15, swapped with DEX 14
+expect_styled "<focus>[5. Abilities]</focus>"
+key Up
+key Up
+key Up
+key Up
+key Up
+key -
+expect "STR      14"
+expect "DEX      15"
+key Enter
+
+# 4. Equipment: package C, and a gaming set before going on
+expect_styled "<focus>[6. Equipment]</focus>"
+key Down
+key Down
+key Space
+key Tab
+expect "first (Enter opens the list)"
+key Enter
+key Down
+key Space
+key Enter
+# The background teaches the set it gives, so one pick fills both.
+expect "Gaming Set: Dragonchess Set"
+expect "Gaming Set proficiency: Dragonchess Set"
+expect "Gold: 167 GP"
+key Tab
+
+# 5. Eldritch Knight 3: 2 cantrips and 3 prepared Wizard spells
+expect_styled "<focus>[7. Spells]</focus>"
+expect "[Fighter (Eldritch Knight)]"
+expect "Cantrips 0/2   Prepared 0/3   Up to spell level 1"
+key Space
+key Down
+key Space
+key Down
+key Space
+expect "You can only take 2 cantrips here."
+key Right
+key Right
+expect "Level 1 ▶"
+key Space
+key Down
+key Space
+key Down
+key Space
+expect "Cantrips 2/2   Prepared 3/3"
+# Going back and forward keeps the choices
+key Esc
+expect_styled "<focus>[6. Equipment]</focus>"
+expect "Gold: 167 GP"
+key Tab
+expect "Cantrips 2/2   Prepared 3/3"
+key Enter
+expect_styled "<focus>┌ Character Name *"
+type "Guard E2E"
+key Enter
+expect "Guard E2E"
+
+# 6. Backend truth
+newest_character
+api_get /characters/{id}
+expect_json /str 16
+expect_json /dex 15
+expect_json /gp 167
+api_get /characters/{id}/spells
+expect_json /0/source_type "subclass"
+expect_json /4/is_prepared true
+api_get /characters/{id}/inventory
+expect_json /3/quantity 1

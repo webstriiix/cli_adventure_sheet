@@ -9,6 +9,11 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
         return;
     }
 
+    if app.ui.import_prompt.is_some() {
+        crate::app::events::import::handle_import_key(app, key);
+        return;
+    }
+
     // Handle delete confirmation popup
     if app.delete_confirm {
         match key.code {
@@ -28,6 +33,9 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
         KeyCode::Esc => app.should_quit = true,
         KeyCode::Char('n') | KeyCode::Char('N') => {
             start_new_character(app);
+        }
+        KeyCode::Char('i') | KeyCode::Char('I') => {
+            crate::app::events::import::open_import_prompt(app);
         }
         KeyCode::Up => {
             if app.selected_char > 0 {
@@ -57,7 +65,13 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
                 }
             }
         }
-        KeyCode::Char('e') | KeyCode::Char('E') => {
+        KeyCode::Char('e') => {
+            if !app.characters.is_empty() {
+                let character_id = app.characters[app.selected_char].id;
+                app.open_builder_edit(character_id, false);
+            }
+        }
+        KeyCode::Char('E') => {
             if !app.characters.is_empty() {
                 let character = app.characters[app.selected_char].clone();
                 app.open_edit_character(&character, false);
@@ -152,8 +166,13 @@ fn handle_draft_prompt_key(
                 app.apply_draft(&draft);
                 app.status_msg = "Draft resumed.".to_string();
             }
-            if app.all_items.is_empty() {
+            if app.all_items.is_empty() || app.classes.is_empty() {
                 app.fetch_compendium_data();
+            }
+            // The manifest needs the resumed class/levels; classes must be
+            // loaded first, so refresh only after the compendium fetch.
+            if app.builder.class_id.is_some() {
+                app.refresh_progression_manifest();
             }
         }
         // Found: Discard with D.

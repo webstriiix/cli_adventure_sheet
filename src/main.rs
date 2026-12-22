@@ -6,6 +6,12 @@ mod ui;
 mod utils;
 mod widgets;
 
+#[cfg(feature = "headless")]
+mod headless;
+
+#[cfg(any(test, feature = "headless"))]
+mod test_env;
+
 use std::io;
 
 use crossterm::{
@@ -18,6 +24,22 @@ use app::App;
 use client::ApiClient;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Headless scenario entry point (`--headless <file>`), active only with
+    // the `headless` cargo feature. It runs BEFORE the log directory, raw
+    // mode, tracing and the tokio runtime are set up: the driver owns its
+    // own runtime, and `Handle::block_on` panics inside one, so it runs on
+    // a fresh OS thread. Any other first argument leaves main() untouched.
+    #[cfg(feature = "headless")]
+    {
+        if std::env::args().nth(1).as_deref() == Some("--headless") {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            let code = std::thread::spawn(move || headless::cli::run(args))
+                .join()
+                .expect("headless: cli thread");
+            std::process::exit(code);
+        }
+    }
+
     // Ensure logs directory exists
     std::fs::create_dir_all("logs")?;
 

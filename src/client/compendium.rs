@@ -106,6 +106,20 @@ impl ApiClient {
         self.handle_response(resp).await
     }
 
+    /// GET /optional-features of one type ("EI" invocations, "MM" metamagic).
+    pub async fn get_optional_features(
+        &self,
+        feature_type: &str,
+    ) -> Result<Vec<crate::models::compendium::OptionalFeature>, ApiError> {
+        let resp = self
+            .http
+            .get(self.url("/optional-features"))
+            .query(&[("feature_type", feature_type)])
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
     pub async fn get_class_resources(
         &self,
         name: &str,

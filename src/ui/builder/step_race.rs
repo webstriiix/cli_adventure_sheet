@@ -3,6 +3,7 @@ use super::widgets::{
     render_list_container, split_builder_layout,
 };
 use crate::app::App;
+use crate::app::creature_size::race_sizes;
 use crate::models::RaceLineage;
 use crate::models::app_state::CharacterCreationStep;
 use crate::models::compendium::Race;
@@ -82,6 +83,7 @@ fn reset_lineage_choices(app: &mut App) {
     app.builder.species_picker_expanded_choice_idx = usize::MAX;
     app.builder.species_picker_scroll = 0;
     app.builder.lineage_list_state.select(Some(0));
+    app.clear_species_choices();
 }
 
 /// Detection helper: whether this race needs Keen Senses choice.
@@ -274,6 +276,26 @@ fn current_lineage(app: &App) -> Option<&RaceLineage> {
         .and_then(|id| app.builder.race_lineages.iter().find(|l| l.id == id))
 }
 
+/// Species rows visible in the left list: the XPHB-only toggle AND the search
+/// query. Every selection path (render, typing, arrows) must use this so the
+/// highlighted row is the race that gets selected.
+fn visible_races(app: &App) -> Vec<Race> {
+    let query = app.builder.race_picker.search.value().to_lowercase();
+    let xphb_only = {
+        let slugs_available = app.races.iter().any(|r| !r.source_slug.is_empty());
+        slugs_available && app.builder.xphb_filter_on
+    };
+    app.races
+        .iter()
+        .filter(|r| {
+            let slug_ok = !xphb_only || r.source_slug.eq_ignore_ascii_case("XPHB");
+            let name_ok = query.is_empty() || r.name.to_lowercase().contains(&query);
+            slug_ok && name_ok
+        })
+        .cloned()
+        .collect()
+}
+
 fn current_race(app: &App) -> Option<&Race> {
     app.builder
         .race_id
@@ -372,21 +394,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     // Filtered race list (shared Picker state drives filtering + clamping).
     // Phase 2b: the `x` XPHB-only toggle also applies here; inert without
     // slug data. The API's source_slug is authoritative.
-    let query = app.builder.race_picker.search.value().to_lowercase();
-    let xphb_only = {
-        let slugs_available = app.races.iter().any(|r| !r.source_slug.is_empty());
-        slugs_available && app.builder.xphb_filter_on
-    };
-    let filtered_races: Vec<crate::models::compendium::Race> = app
-        .races
-        .iter()
-        .filter(|r| {
-            let slug_ok = !xphb_only || r.source_slug.eq_ignore_ascii_case("XPHB");
-            let name_ok = query.is_empty() || r.name.to_lowercase().contains(&query);
-            slug_ok && name_ok
-        })
-        .cloned()
-        .collect();
+    let filtered_races: Vec<crate::models::compendium::Race> = visible_races(app);
 
     // Clamp list selection to filtered length
     let filtered_len = count_filtered_items(app, &filtered_races);
@@ -485,7 +493,15 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 
     // ── Right: Info panel ──
     if let Some(race_id) = app.builder.race_id {
-        if let Some(race) = app.races.iter().find(|r| r.id == race_id).cloned() {
+        // Resolve through the same visible mapping the list uses, so the
+        // header matches the highlighted row even when the stored race_id is
+        // hidden by the XPHB filter (fall back to the highlighted row).
+        let shown = filtered_races
+            .iter()
+            .find(|r| r.id == race_id)
+            .or_else(|| filtered_races.get(selected_idx.unwrap_or(0)))
+            .cloned();
+        if let Some(race) = shown {
             // Dynamic right-panel layout based on whether the detail picker is expanded.
             // When the picker is closed, Species Info fills the space down to the traits
             // (no unused 30% dead slot).
@@ -521,11 +537,14 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 ]),
                 Line::from(""),
             ];
+            let choices = app.species_choices();
+            let choices_open = choices.iter().any(|c| !c.is_complete());
 
-            if !race.size.is_empty() {
+            let sizes = race_sizes(&race);
+            if !sizes.is_empty() {
                 info_lines.push(Line::from(vec![
                     Span::styled("Size:    ", Style::default().add_modifier(Modifier::BOLD)),
-                    Span::raw(race.size.join(", ")),
+                    Span::raw(sizes.join(" or ")),
                 ]));
             }
 
@@ -624,7 +643,9 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                         theme::section_title(),
                     )));
                     for (idx, (label, hint)) in pending.iter().enumerate() {
+                        // The species' own choices, below, come first.
                         let selected = get_focus(app) == RaceFocus::Info
+                            && !choices_open
                             && idx == app.builder.lineage_choice_index;
                         let marker = if selected { "▶ " } else { "  " };
                         let style = if selected {
@@ -690,6 +711,43 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                             Span::styled(skill_label(skill), theme::section_title()),
                         ]));
                     }
+                }
+            }
+
+            // Choices of the species itself (Human: skill, feat and size).
+            let lineage_open = !choices_open && pending_choice_count(app) > 0;
+            if Some(race.id) == app.builder.race_id && !choices.is_empty() {
+                info_lines.push(Line::from(""));
+                info_lines.push(Line::from(Span::styled(
+                    "── Your Species Choices ──",
+                    theme::section_title(),
+                )));
+                for (idx, choice) in choices.iter().enumerate() {
+                    let selected =
+                        info_focused && !lineage_open && idx == app.builder.lineage_choice_index;
+                    let marker = if selected { "▶ " } else { "  " };
+                    let style = if selected {
+                        theme::warning_text().add_modifier(Modifier::BOLD)
+                    } else {
+                        theme::normal_text()
+                    };
+                    let value = if choice.is_complete() {
+                        Span::styled(choice.picks.join(", "), theme::success_text())
+                    } else {
+                        Span::styled(format!("<Choose {}>", choice.count), theme::muted_text())
+                    };
+                    info_lines.push(Line::from(vec![
+                        Span::styled(format!("{marker}{}: ", choice.label), style),
+                        value,
+                    ]));
+                }
+                if info_focused && !lineage_open {
+                    let hint = if !choices_open {
+                        "  Enter to continue   ↑↓ and Space to change a choice"
+                    } else {
+                        "  Enter to pick   ↑↓ to switch choice"
+                    };
+                    info_lines.push(Line::from(Span::styled(hint, theme::muted_text())));
                 }
             }
 
@@ -852,13 +910,8 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char(c) if focus == RaceFocus::Search => {
             app.builder.race_picker.search.insert(c);
             app.builder.list_state.select(Some(0));
-            // Auto-select first result
-            let query = app.builder.race_picker.search.value().to_lowercase();
-            if let Some(first) = app
-                .races
-                .iter()
-                .find(|r| r.name.to_lowercase().contains(&query))
-            {
+            // Auto-select first visible result (same filter as the list).
+            if let Some(first) = visible_races(app).first() {
                 select_race(app, first.id);
             } else {
                 app.builder.race_id = None;
@@ -872,12 +925,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         KeyCode::Backspace if focus == RaceFocus::Search => {
             app.builder.race_picker.search.delete_before();
             app.builder.list_state.select(Some(0));
-            let query = app.builder.race_picker.search.value().to_lowercase();
-            if let Some(first) = app
-                .races
-                .iter()
-                .find(|r| query.is_empty() || r.name.to_lowercase().contains(&query))
-            {
+            if let Some(first) = visible_races(app).first() {
                 select_race(app, first.id);
             } else {
                 app.builder.race_id = None;
@@ -936,7 +984,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                     app.builder.lineage_list_state.select(Some(cur + 1));
                 }
             } else {
-                let total = pending_choice_count(app);
+                let total = pending_choice_count(app).max(app.species_choices().len());
                 if app.builder.lineage_choice_index + 1 < total {
                     app.builder.lineage_choice_index += 1;
                 } else {
@@ -944,6 +992,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                     app.builder.species_info_scroll =
                         app.builder.species_info_scroll.saturating_add(2);
                 }
+            }
+        }
+        KeyCode::Char(' ') if focus == RaceFocus::Info => {
+            let idx = app.builder.lineage_choice_index;
+            if let Some(choice) = app.species_choices().into_iter().nth(idx) {
+                app.open_species_picker(choice);
             }
         }
         KeyCode::Enter if focus == RaceFocus::Search => {
@@ -964,6 +1018,20 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             {
                 app.builder.focus_index = 1; // balik ke List
                 app.status_msg = "Please select a Lineage first.".to_string();
+                return;
+            }
+
+            // The species' own choices: open the highlighted one, or go on once
+            // all of them are made.
+            let choices = app.species_choices();
+            if choices.iter().any(|c| !c.is_complete()) {
+                let highlighted = choices.get(app.builder.lineage_choice_index);
+                let open = highlighted
+                    .filter(|c| !c.is_complete())
+                    .or_else(|| choices.iter().find(|c| !c.is_complete()));
+                if let Some(choice) = open.cloned() {
+                    app.open_species_picker(choice);
+                }
                 return;
             }
 
@@ -1006,6 +1074,13 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
 
             // Not expanded yet: open the inline picker or advance to Languages.
             if pending_choice_mode(app).is_none() {
+                // Never advance while a lineage choice is still pending; point the
+                // cursor at the first one and say which choice is missing.
+                if let Some((label, _)) = pending_choice_labels(app).first().copied() {
+                    app.builder.lineage_choice_index = 0;
+                    app.status_msg = format!("Choose {label} before continuing.");
+                    return;
+                }
                 advance_to_languages(app);
                 return;
             }
@@ -1015,25 +1090,13 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         // Allow arrow keys even when search is focused (quality-of-life)
         KeyCode::Up => {
-            let query = app.builder.race_picker.search.value().to_lowercase();
-            let filtered: Vec<crate::models::compendium::Race> = app
-                .races
-                .iter()
-                .filter(|r| query.is_empty() || r.name.to_lowercase().contains(&query))
-                .cloned()
-                .collect();
+            let filtered = visible_races(app);
             let cur = app.builder.list_state.selected().unwrap_or(0);
             app.builder.list_state.select(Some(cur.saturating_sub(1)));
             update_selection_from_list_filtered(app, &filtered);
         }
         KeyCode::Down => {
-            let query = app.builder.race_picker.search.value().to_lowercase();
-            let filtered: Vec<crate::models::compendium::Race> = app
-                .races
-                .iter()
-                .filter(|r| query.is_empty() || r.name.to_lowercase().contains(&query))
-                .cloned()
-                .collect();
+            let filtered = visible_races(app);
             let total = count_filtered_items(app, &filtered);
             let cur = app.builder.list_state.selected().unwrap_or(0);
             let next = if cur + 1 < total {
@@ -1063,6 +1126,13 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 {
                     app.status_msg =
                         "Please select a Lineage (↓ to expand, then ↓ to sub-options).".to_string();
+                    return;
+                }
+
+                if app.species_choices().iter().any(|c| !c.is_complete()) {
+                    app.builder.focus_index = 2; // RaceFocus::Info
+                    app.builder.lineage_choice_index = 0;
+                    app.status_msg = "Make your species choices.".to_string();
                     return;
                 }
 
@@ -1214,6 +1284,7 @@ fn pending_choice_count(app: &App) -> usize {
 
 /// Advance from the Species step to Languages: save the draft first, then transition.
 fn advance_to_languages(app: &mut App) {
+    app.sync_species_feat();
     if !app.save_draft() {
         return;
     }
@@ -1515,6 +1586,8 @@ mod tests {
     mod render_tests {
         use crate::app::App;
         use crate::client::ApiClient;
+        use crate::models::RaceLineage;
+        use crate::models::app_state::CharacterCreationStep;
         use crate::models::compendium::Race;
         use ratatui::{Terminal, backend::TestBackend};
         use serde_json::json;
@@ -1590,6 +1663,103 @@ mod tests {
             assert!(text.contains("Human"));
             assert!(text.contains("Elf"));
             assert!(!text.contains("Dwarf"), "PHB species hidden");
+        }
+
+        #[test]
+        fn typing_search_selects_the_xphb_row_shown_in_the_list() {
+            // Regression: typing auto-selected the first race matching the query
+            // across ALL species, ignoring the XPHB toggle. The list (XPHB-only)
+            // showed "Elf [XPHB]" while race_id pointed at "Astral Elf [AAG]".
+            let mut app = app_with_races();
+            app.races.insert(
+                0,
+                Race {
+                    id: 9,
+                    name: "Astral Elf".to_string(),
+                    source_id: 9,
+                    source_slug: "AAG".to_string(),
+                    ..app.races[0].clone()
+                },
+            );
+            app.builder.xphb_filter_on = true;
+            app.builder.focus_index = 0; // search focused
+            for c in "elf".chars() {
+                let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char(c));
+                super::handle_key(&mut app, key);
+            }
+            assert_eq!(
+                app.builder.race_id,
+                Some(2),
+                "Elf [XPHB] (id 2) is selected"
+            );
+        }
+
+        #[test]
+        fn info_panel_shows_the_highlighted_visible_species() {
+            // Regression: with the XPHB filter on, the list highlighted
+            // "Elf [XPHB]" while the info header read "Astral Elf [AAG]",
+            // because the info panel looked the race up in the unfiltered
+            // list by race_id. The panel must follow the visible mapping.
+            let mut app = app_with_races();
+            app.races.insert(
+                0,
+                Race {
+                    id: 9,
+                    name: "Astral Elf".to_string(),
+                    source_id: 9,
+                    source_slug: "AAG".to_string(),
+                    ..app.races[0].clone()
+                },
+            );
+            app.builder.xphb_filter_on = true;
+            app.builder.race_id = Some(9); // stale: hidden by the filter
+            app.builder.list_state.select(Some(1)); // "Elf" row in the XPHB list
+            app.builder.focus_index = 1; // list focused
+            let backend = TestBackend::new(100, 30);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| super::render(&mut app, f, f.area()))
+                .unwrap();
+            let text = buffer_text(&terminal);
+            assert!(
+                !text.contains("Astral Elf"),
+                "info panel must not show a species hidden by the XPHB filter"
+            );
+            assert!(text.contains("Elf"), "highlighted species is shown");
+        }
+
+        #[test]
+        fn enter_on_info_with_pending_lineage_choice_does_not_advance() {
+            let mut app = app_with_races();
+            app.builder.race_id = Some(2); // Elf
+            app.builder.race_lineage_id = Some(15); // High Elf
+            app.builder.race_lineages = vec![RaceLineage {
+                id: 15,
+                race_id: 2,
+                source_id: 3,
+                source_slug: "XPHB".to_string(),
+                lineage_name: "High Elf".to_string(),
+                lineage_type: "elven_lineage".to_string(),
+                description: None,
+                level_1_benefit: None,
+                level_3_benefit: None,
+                level_5_benefit: None,
+                spell_data: None,
+                ability_data: None,
+            }];
+            app.builder.step = CharacterCreationStep::Species;
+            app.builder.focus_index = 2; // Info panel
+            // Out-of-range index: no pending choice is "selected", which used to fall
+            // through to advance_to_languages while choices were still missing.
+            app.builder.lineage_choice_index = 9;
+            let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Enter);
+            super::handle_key(&mut app, key);
+            assert_eq!(app.builder.step, CharacterCreationStep::Species);
+            assert!(
+                app.status_msg.contains("before continuing"),
+                "{}",
+                app.status_msg
+            );
         }
 
         #[test]

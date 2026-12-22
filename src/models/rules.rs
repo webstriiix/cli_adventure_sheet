@@ -125,6 +125,45 @@ pub fn spell_slots_max(caster_progression: &str, char_level: i32, slot_idx: usiz
     FULL_CASTER[idx][slot_idx]
 }
 
+/// Levels a class adds to the combined Multiclass Spellcaster table. 2024
+/// rules round half casters up, 2014 rules round them down.
+pub fn multiclass_caster_level(progression: &str, class_level: i32, round_up: bool) -> i32 {
+    match progression.to_lowercase().as_str() {
+        "full" => class_level,
+        "artificer" => (class_level + 1) / 2,
+        "1/2" if round_up => (class_level + 1) / 2,
+        "1/2" => class_level / 2,
+        "1/3" => class_level / 3,
+        _ => 0,
+    }
+}
+
+/// Canonical short key ("int") for an ability written short or in full.
+pub fn ability_key(name: &str) -> Option<&'static str> {
+    match name.trim().to_lowercase().as_str() {
+        "str" | "strength" => Some("str"),
+        "dex" | "dexterity" => Some("dex"),
+        "con" | "constitution" => Some("con"),
+        "int" | "intelligence" => Some("int"),
+        "wis" | "wisdom" => Some("wis"),
+        "cha" | "charisma" => Some("cha"),
+        _ => None,
+    }
+}
+
+/// Full ability name for a short or full key; unknown keys pass through.
+pub fn ability_full_name(name: &str) -> &str {
+    match ability_key(name) {
+        Some("str") => "Strength",
+        Some("dex") => "Dexterity",
+        Some("con") => "Constitution",
+        Some("int") => "Intelligence",
+        Some("wis") => "Wisdom",
+        Some("cha") => "Charisma",
+        _ => name,
+    }
+}
+
 pub fn ch_ability_score(ch: &Character, key: &str) -> i32 {
     match key.to_lowercase().as_str() {
         "str" | "strength" => ch.strength,

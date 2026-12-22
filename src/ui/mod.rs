@@ -6,3 +6,5 @@ pub mod sheet;
 
 #[cfg(test)]
 mod char_level_tests;
+#[cfg(test)]
+mod sheet_tabs_tests;

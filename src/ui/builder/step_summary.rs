@@ -62,7 +62,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     } else {
         theme::warning_text().add_modifier(Modifier::BOLD)
     };
-    frame.render_widget(Paragraph::new(footer_text).style(footer_style), outer[2]);
+    frame.render_widget(Paragraph::new(footer_text).style(footer_style), outer[3]);
 }
 
 fn render_identity_inputs(app: &App, frame: &mut Frame, area: Rect) {
@@ -164,7 +164,15 @@ fn render_recap(app: &App, frame: &mut Frame, left: Rect, right: Rect) {
     left_lines.push(Line::from(""));
     left_lines.push(Line::from(Span::styled("Ability Scores:", the_bold())));
     for i in 0..6 {
-        let total = b.abilities[i] + b.bg_ability_bonuses[i];
+        // Final preview: base + background bonus + structured ASI bumps
+        // (the backend applies the bumps after the create call).
+        let asi_bump: i32 = b
+            .structured_asi_choices
+            .iter()
+            .filter(|c| Some(c.class_id) == b.class_id && c.level <= b.level && c.feat_id.is_none())
+            .map(|c| c.bumps[i])
+            .sum();
+        let total = b.abilities[i] + b.bg_ability_bonuses[i] + asi_bump;
         let modifier = (total - 10) / 2;
         let sign = if modifier >= 0 { "+" } else { "" };
         left_lines.push(Line::from(format!(
@@ -175,11 +183,13 @@ fn render_recap(app: &App, frame: &mut Frame, left: Rect, right: Rect) {
 
     // ── Right: details, spells/languages, equipment ──
     let mut right_lines = Vec::new();
-    if !b.known_spells.is_empty() {
-        right_lines.push(Line::from(format!(
-            "Spells:     {} selected",
-            b.known_spells.len()
-        )));
+    for source in &app.builder_spell_sources() {
+        let (cantrips, prepared, book) = app.builder_spell_counts(source);
+        let mut text = format!("cantrips {cantrips}, prepared {prepared}");
+        if source.spellbook.is_some() {
+            text.push_str(&format!(", spellbook {book}"));
+        }
+        right_lines.push(Line::from(format!("{}: {text}", source.label)));
     }
     if !b.chosen_languages.is_empty() {
         right_lines.push(Line::from(format!(
@@ -193,14 +203,33 @@ fn render_recap(app: &App, frame: &mut Frame, left: Rect, right: Rect) {
             b.weapon_mastery_choices.join(", ")
         )));
     }
+    for (label, picks) in app.class_option_summary() {
+        right_lines.push(Line::from(format!("{label}: {}", picks.join(", "))));
+    }
+    for choice in app.species_choices().iter().filter(|c| c.is_complete()) {
+        let picks = choice.picks.join(", ");
+        right_lines.push(Line::from(format!("Species {}: {picks}", choice.label)));
+    }
     right_lines.push(Line::from(""));
-    let equip_str = match b.equipment_option {
-        Some(0) => "Standard Class & Background Package",
-        Some(1) => "Starting Gold (buy your own)",
-        _ => "None selected",
-    };
     right_lines.push(Line::from(Span::styled("Equipment:", the_bold())));
-    right_lines.push(Line::from(format!("  {}", equip_str)));
+    if b.is_edit_mode() {
+        right_lines.push(Line::from("  unchanged"));
+    } else {
+        let equipment = app.resolve_equipment();
+        let mut parts = Vec::new();
+        for (id, qty) in &equipment.items {
+            if let Some(item) = app.all_items.iter().find(|i| i.id == *id) {
+                parts.push(if *qty > 1 {
+                    format!("{qty}x {}", item.name)
+                } else {
+                    item.name.clone()
+                });
+            }
+        }
+        parts.extend(equipment.notes);
+        parts.push(crate::app::equipment::format_money(equipment.copper));
+        right_lines.push(Line::from(format!("  {}", parts.join(", "))));
+    }
 
     frame.render_widget(
         Paragraph::new(left_lines)
@@ -252,8 +281,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             };
         }
         KeyCode::Esc => {
-            app.builder.step = CharacterCreationStep::Equipment;
             app.status_msg.clear();
+            if app.builder.is_edit_mode() {
+                app.builder.step = CharacterCreationStep::Spells;
+            } else {
+                super::step_spells::enter(app);
+            }
         }
         KeyCode::Char('q') | KeyCode::Char('Q')
             if key.modifiers.is_empty() && app.builder.name.is_empty() =>

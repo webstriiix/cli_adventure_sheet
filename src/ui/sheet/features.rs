@@ -6,7 +6,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::app::{App, FeaturesSubTab};
+use crate::app::{App, ClassFeatureSection, FeaturesSubTab};
 use crate::models::features::Feature;
 
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
@@ -60,15 +60,66 @@ fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_widget(p, area);
 }
 
+/// Per-class sections to render. Falls back to the legacy single-class lists
+/// when no per-class sections were built.
+fn class_sections(app: &App) -> Vec<ClassFeatureSection> {
+    if !app.char_class_sections.is_empty() {
+        return app.char_class_sections.clone();
+    }
+    if app.char_class_features.is_empty() && app.char_subclass_features.is_empty() {
+        return Vec::new();
+    }
+    vec![ClassFeatureSection {
+        class_name: app.char_class_name.clone(),
+        class_level: app.active_total_level.unwrap_or(1),
+        subclass_name: app.char_subclass_name.clone(),
+        features: app.char_class_features.clone(),
+        subclass_features: app.char_subclass_features.clone(),
+    }]
+}
+
+/// Subclass display name for a section's subclass feature, e.g. `Sculpt Spells - Evoker`.
+fn subclass_display_name(name: &str, subclass: &str) -> String {
+    if subclass.is_empty() {
+        name.to_string()
+    } else {
+        format!("{} - {}", name, subclass)
+    }
+}
+
+/// The temporary hit points a feature gives, e.g. "  8 temp HP".
+fn temp_hp_span(app: &App, text: &str) -> Span<'static> {
+    match app.temp_hp_label(text) {
+        Some(label) => Span::styled(
+            format!("  {label}"),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ),
+        None => Span::raw(""),
+    }
+}
+
 fn render_all(app: &mut App, frame: &mut Frame, area: Rect) {
-    let has_features = !app.char_class_features.is_empty();
+    let sections = class_sections(app);
+    let has_features = sections
+        .iter()
+        .any(|s| !s.features.is_empty() || !s.subclass_features.is_empty());
     let has_traits = !app.char_race_traits.is_empty();
     let has_feats = !app.char_feats.is_empty();
 
+    // Every subclass the character has, e.g. "Evoker (Wizard), Scholar (Tactician)".
+    let subclass_list = sections
+        .iter()
+        .filter(|s| !s.subclass_name.is_empty())
+        .map(|s| format!("{} ({})", s.subclass_name, s.class_name))
+        .collect::<Vec<_>>()
+        .join(", ");
+
     if !has_features && !has_traits && !has_feats {
         let msg = "  No features or traits.\n\n  Features will appear here as they are gained.";
-        let subclass_line = if !app.char_subclass_name.is_empty() {
-            format!("  Subclass: {}\n\n", app.char_subclass_name)
+        let subclass_line = if !subclass_list.is_empty() {
+            format!("  Subclass: {}\n\n", subclass_list)
         } else {
             String::new()
         };
@@ -81,11 +132,11 @@ fn render_all(app: &mut App, frame: &mut Frame, area: Rect) {
     let mut total_lines: Vec<Line> = Vec::new();
 
     // Subclass banner
-    if !app.char_subclass_name.is_empty() {
+    if !subclass_list.is_empty() {
         total_lines.push(Line::from(vec![
             Span::styled("  Subclass: ", Style::default().fg(Color::DarkGray)),
             Span::styled(
-                app.char_subclass_name.clone(),
+                subclass_list,
                 Style::default()
                     .fg(Color::Cyan)
                     .add_modifier(Modifier::BOLD),
@@ -94,37 +145,47 @@ fn render_all(app: &mut App, frame: &mut Frame, area: Rect) {
         total_lines.push(Line::from(""));
     }
 
-    // === CLASS FEATURES (names only, merged with subclass) ===
-    if has_features || !app.char_subclass_features.is_empty() {
+    // === CLASS FEATURES (names only, merged with subclass), one block per class ===
+    for section in &sections {
+        if section.features.is_empty() && section.subclass_features.is_empty() {
+            continue;
+        }
         total_lines.push(Line::from(Span::styled(
-            format!("  ── {} Features ──", app.char_class_name),
+            format!(
+                "  ── {} {} Features ──",
+                section.class_name, section.class_level
+            ),
             Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
         )));
 
         // Collect and sort all features by level
-        let mut all_feat_items: Vec<(String, i32, bool)> = Vec::new();
-        for f in &app.char_class_features {
-            all_feat_items.push((f.name.clone(), f.level, false));
+        let mut all_feat_items: Vec<(String, i32, String)> = Vec::new();
+        for f in &section.features {
+            all_feat_items.push((
+                f.name.clone(),
+                f.level,
+                extract_class_feature_text(&f.entries),
+            ));
         }
-        for f in &app.char_subclass_features {
-            let display_name = if !app.char_subclass_name.is_empty() {
-                format!("{} - {}", f.name, app.char_subclass_name)
-            } else {
-                f.name.clone()
-            };
-            all_feat_items.push((display_name, f.level, true));
+        for f in &section.subclass_features {
+            all_feat_items.push((
+                subclass_display_name(&f.name, &section.subclass_name),
+                f.level,
+                extract_class_feature_text(&f.entries),
+            ));
         }
         all_feat_items.sort_by_key(|(_, level, _)| *level);
 
-        for (name, level, _) in &all_feat_items {
+        for (name, level, text) in &all_feat_items {
             total_lines.push(Line::from(vec![
                 Span::raw("    • "),
                 Span::styled(
                     format!("{} (Lv {})", name, level),
                     Style::default().fg(Color::White),
                 ),
+                temp_hp_span(app, text),
             ]));
         }
         total_lines.push(Line::from(""));
@@ -138,10 +199,11 @@ fn render_all(app: &mut App, frame: &mut Frame, area: Rect) {
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
         )));
-        for (name, _) in &app.char_race_traits {
+        for (name, text) in &app.char_race_traits {
             total_lines.push(Line::from(vec![
                 Span::raw("    • "),
                 Span::styled(name.clone(), Style::default().fg(Color::White)),
+                temp_hp_span(app, text),
             ]));
         }
         total_lines.push(Line::from(""));
@@ -167,6 +229,7 @@ fn render_all(app: &mut App, frame: &mut Frame, area: Rect) {
                     format!("{}{}", name, level),
                     Style::default().fg(Color::White),
                 ),
+                temp_hp_span(app, &get_feat_desc(app, feat.feat_id)),
             ]));
         }
     }
@@ -178,7 +241,11 @@ fn render_all(app: &mut App, frame: &mut Frame, area: Rect) {
 }
 
 fn render_class_features(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.char_class_features.is_empty() && app.char_subclass_features.is_empty() {
+    let sections = class_sections(app);
+    let has_any = sections
+        .iter()
+        .any(|s| !s.features.is_empty() || !s.subclass_features.is_empty());
+    if !has_any {
         let msg = "  No class features found.\n  Make sure the class data has been imported.";
         frame.render_widget(
             Paragraph::new(msg).style(Style::default().fg(Color::DarkGray)),
@@ -189,85 +256,81 @@ fn render_class_features(app: &mut App, frame: &mut Frame, area: Rect) {
 
     let mut total_lines: Vec<Line> = Vec::new();
 
-    // Section header
-    total_lines.push(Line::from(Span::styled(
-        format!("  === {} FEATURES ===", app.char_class_name.to_uppercase()),
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD),
-    )));
-    total_lines.push(Line::from(""));
+    for section in &sections {
+        if section.features.is_empty() && section.subclass_features.is_empty() {
+            continue;
+        }
+        if !total_lines.is_empty() {
+            total_lines.push(Line::from(""));
+        }
 
-    // Collect all features with their source info
-    let mut all_features: Vec<(String, i32, Option<Feature>, bool)> = Vec::new();
-
-    for f in &app.char_class_features {
-        let feature = f.interpret();
-        all_features.push((f.name.clone(), f.level, Some(feature), false));
-    }
-
-    for f in &app.char_subclass_features {
-        let display_name = if !app.char_subclass_name.is_empty() {
-            format!("{} - {}", f.name, app.char_subclass_name)
-        } else {
-            f.name.clone()
-        };
-        all_features.push((display_name, f.level, None, false));
-    }
-
-    // Sort by level
-    all_features.sort_by_key(|(_, level, _, _)| *level);
-
-    for (name, level, feature_opt, _) in &all_features {
-        let entries_text = if feature_opt.is_some() {
-            // Class feature - extract from entries
-            if let Some(cf) = app.char_class_features.iter().find(|cf| cf.name == *name) {
-                extract_class_feature_text(&cf.entries)
-            } else {
-                String::new()
-            }
-        } else {
-            // Subclass feature - extract from entries
-            let base_name = name.split(" - ").next().unwrap_or(name);
-            if let Some(sf) = app
-                .char_subclass_features
-                .iter()
-                .find(|sf| sf.name == base_name)
-            {
-                extract_class_feature_text(&sf.entries)
-            } else {
-                String::new()
-            }
-        };
-
-        let mut header_spans = vec![Span::styled(
-            format!("* {} • Lv {}", name, level),
+        // Section header
+        total_lines.push(Line::from(Span::styled(
+            format!(
+                "  === {} {} FEATURES ===",
+                section.class_name.to_uppercase(),
+                section.class_level
+            ),
             Style::default()
-                .fg(Color::Cyan)
+                .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
-        )];
-        if let Some(feature) = feature_opt
-            && let Some((label, color)) = feature_badge(feature)
-        {
-            header_spans.push(Span::raw(" "));
-            header_spans.push(Span::styled(
-                label,
-                Style::default().fg(color).add_modifier(Modifier::BOLD),
+        )));
+        total_lines.push(Line::from(""));
+
+        // Collect all features with their source info and description text
+        let mut all_features: Vec<(String, i32, Option<Feature>, String)> = Vec::new();
+
+        for f in &section.features {
+            let feature = f.interpret();
+            all_features.push((
+                f.name.clone(),
+                f.level,
+                Some(feature),
+                extract_class_feature_text(&f.entries),
             ));
         }
-        let mut lines = vec![Line::from(header_spans)];
 
-        if !entries_text.is_empty() {
-            lines.extend(desc_to_lines(&entries_text, "  "));
-        } else {
-            lines.push(Line::from(Span::styled(
-                "  (No description available from compendium)",
-                Style::default().fg(Color::DarkGray),
-            )));
+        for f in &section.subclass_features {
+            all_features.push((
+                subclass_display_name(&f.name, &section.subclass_name),
+                f.level,
+                None,
+                extract_class_feature_text(&f.entries),
+            ));
         }
-        lines.push(Line::from("")); // spacing
 
-        total_lines.extend(lines);
+        // Sort by level
+        all_features.sort_by_key(|(_, level, _, _)| *level);
+
+        for (name, level, feature_opt, entries_text) in &all_features {
+            let mut header_spans = vec![Span::styled(
+                format!("* {} • Lv {}", name, level),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            )];
+            if let Some(feature) = feature_opt
+                && let Some((label, color)) = feature_badge(feature)
+            {
+                header_spans.push(Span::raw(" "));
+                header_spans.push(Span::styled(
+                    label,
+                    Style::default().fg(color).add_modifier(Modifier::BOLD),
+                ));
+            }
+            header_spans.push(temp_hp_span(app, entries_text));
+            total_lines.push(Line::from(header_spans));
+
+            if !entries_text.is_empty() {
+                total_lines.extend(desc_to_lines(entries_text, "  "));
+            } else {
+                total_lines.push(Line::from(Span::styled(
+                    "  (No description available from compendium)",
+                    Style::default().fg(Color::DarkGray),
+                )));
+            }
+            total_lines.push(Line::from("")); // spacing
+        }
     }
 
     let p = Paragraph::new(total_lines)
@@ -434,6 +497,7 @@ fn render_species_traits(app: &mut App, frame: &mut Frame, area: Rect) {
             .fg(Color::Yellow)
             .add_modifier(Modifier::BOLD),
     )));
+    total_lines.push(Line::from(format!("  Size: {}", app.size_label())));
     total_lines.push(Line::from(""));
 
     let active_lineage_name = app.char_subrace_name.clone();
@@ -468,6 +532,7 @@ fn render_species_traits(app: &mut App, frame: &mut Frame, area: Rect) {
             } else {
                 Span::raw("")
             },
+            temp_hp_span(app, desc),
         ])];
 
         if !desc.is_empty() {
@@ -539,6 +604,7 @@ fn render_feats(app: &mut App, frame: &mut Frame, area: Rect) {
             ));
         }
 
+        header_spans.push(temp_hp_span(app, &desc));
         let mut lines = vec![Line::from(header_spans)];
 
         if !desc.is_empty() {

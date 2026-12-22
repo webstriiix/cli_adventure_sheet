@@ -56,6 +56,8 @@ pub fn handle_features_key(app: &mut App, key: KeyEvent) {
                 if app.selected_list_index + 1 < app.char_feats.len() {
                     app.selected_list_index += 1;
                 }
+            } else if app.features_sub_tab == FeaturesSubTab::Background {
+                super::common::scroll_info_down(app);
             } else {
                 app.content_scroll += 1;
             }
