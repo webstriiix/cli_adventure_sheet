@@ -19,6 +19,10 @@ pub const DEFAULT_BASE_URL: &str = match BUILT_IN_BASE_URL {
 /// Without this, a server that is down blocks the screen for minutes.
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How long a server may take to answer the health check. Free hosting stops
+/// an unused server, and the first request then waits about a minute for it.
+const WAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+
 /// What the backend answers on `/check_health`.
 const HEALTHY: &str = "Server Good";
 
@@ -110,7 +114,8 @@ impl ApiClient {
     /// The error is ready to show to the player.
     pub async fn find_server(base_urls: &[String]) -> Result<String, String> {
         let http = reqwest::Client::builder()
-            .timeout(CONNECT_TIMEOUT)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(WAKE_TIMEOUT)
             .build()
             .map_err(|e| e.to_string())?;
         let mut answered = false;
