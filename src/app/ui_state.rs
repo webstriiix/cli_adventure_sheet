@@ -14,6 +14,7 @@
 use ratatui::widgets::{ListState, TableState};
 use uuid::Uuid;
 
+use crate::app::import::PreparedImport;
 use crate::app::{AsiMode, FeaturesSubTab, LevelUpPrompt};
 use crate::models::{
     app_state::{
@@ -21,6 +22,7 @@ use crate::models::{
     },
     compendium::ClassDetailResponse,
 };
+use crate::widgets::text_input::TextInputState;
 
 // ── UiState ───────────────────────────────────────────────────────────────────
 
@@ -45,6 +47,19 @@ pub enum DraftResumePrompt {
     Unusable(String),
 }
 
+/// State of the "import a character from a JSON file" popup.
+#[derive(Debug, Clone)]
+pub enum ImportPrompt {
+    /// Typing the file path. `errors` explains why the last attempt failed.
+    Path {
+        input: TextInputState,
+        errors: Vec<String>,
+    },
+    /// The file was read and every reference was found: waiting for the
+    /// player to confirm before anything is created.
+    Review(Box<PreparedImport>),
+}
+
 pub struct UiState {
     // ── Global navigation ────────────────────────────────────────────────────
     pub screen: Screen,
@@ -66,6 +81,8 @@ pub struct UiState {
     /// Resume-or-discard prompt shown when a local builder draft exists at
     /// "new character" time. `None` = no prompt.
     pub draft_resume_prompt: Option<DraftResumePrompt>,
+    /// Import-from-JSON popup on the character list. `None` = closed.
+    pub import_prompt: Option<ImportPrompt>,
     /// Set when a builder submission failed; drives the failure screen.
     pub submission_failure: Option<SubmissionFailure>,
     /// Persistent offline-cache banner shown on the builder screen.
@@ -78,6 +95,8 @@ pub struct UiState {
     pub features_sub_tab: FeaturesSubTab,
     pub sidebar_focused: bool,
     pub content_scroll: usize,
+    /// Last useful `content_scroll` of the info tabs, known once drawn.
+    pub content_scroll_max: std::cell::Cell<usize>,
 
     // ── Widget list/table states ─────────────────────────────────────────────
     pub actions_list_state: ListState,
@@ -130,11 +149,16 @@ pub struct UiState {
 
     // ── Edit character screen ────────────────────────────────────────────────
     pub edit_character_id: Option<Uuid>,
+    /// Total level and XP when the screen opened, to tell what was edited.
+    pub edit_original_level: i32,
+    pub edit_original_xp: i32,
     /// `true` → return to `CharacterSheet`; `false` → return to `CharacterList`.
     pub edit_return_to_sheet: bool,
     pub edit_field_index: usize,
     /// Text buffers: [name, xp, level, max_hp, cur_hp, temp_hp, str, dex, con, int, wis, cha, inspiration]
-    pub edit_buffers: [String; 13],
+    pub edit_buffers: [String; 14],
+    /// Species when the edit screen was opened.
+    pub edit_original_race_id: Option<i32>,
     pub edit_race_index: usize,
     pub edit_class_index: usize,
     pub edit_subclass_index: usize,
@@ -182,6 +206,7 @@ impl Default for UiState {
             char_list_state: ListState::default().with_selected(Some(0)),
             delete_confirm: false,
             draft_resume_prompt: None,
+            import_prompt: None,
             submission_failure: None,
             cache_banner: None,
 
@@ -191,6 +216,7 @@ impl Default for UiState {
             features_sub_tab: FeaturesSubTab::All,
             sidebar_focused: true,
             content_scroll: 0,
+            content_scroll_max: std::cell::Cell::new(0),
 
             actions_list_state: ListState::default().with_selected(Some(0)),
             picker_list_state: ListState::default().with_selected(Some(0)),
@@ -225,9 +251,12 @@ impl Default for UiState {
             selected_ability_idx: 0,
 
             edit_character_id: None,
+            edit_original_level: 1,
+            edit_original_xp: 0,
             edit_return_to_sheet: false,
             edit_field_index: 0,
             edit_buffers: Default::default(),
+            edit_original_race_id: None,
             edit_race_index: 0,
             edit_class_index: 0,
             edit_subclass_index: 0,
