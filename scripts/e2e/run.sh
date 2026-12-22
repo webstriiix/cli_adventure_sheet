@@ -47,7 +47,7 @@ cleanup() {
   _say "XDG_CACHE_HOME: $(ls -A "${XDG_CACHE_HOME:-/nonexistent}" 2>/dev/null | wc -l) entries"
   _say "XDG_CONFIG_HOME: $(ls -A "${XDG_CONFIG_HOME:-/nonexistent}" 2>/dev/null | wc -l) entries"
   _say "XDG_DATA_HOME: $(ls -A "${XDG_DATA_HOME:-/nonexistent}" 2>/dev/null | wc -l) entries"
-  if [ -n "${XDG_DATA_HOME:-}" ] && [ -f "$XDG_DATA_HOME/cli-adventure-sheet/builder_draft.json" ]; then
+  if [ -n "${XDG_DATA_HOME:-}" ] && find "$XDG_DATA_HOME/cli-adventure-sheet/servers" -name builder_draft.json 2>/dev/null | grep -q .; then
     _say "PASS: builder_draft.json in XDG_DATA_HOME"
   else
     _say "FAIL: builder_draft.json NOT in XDG_DATA_HOME"

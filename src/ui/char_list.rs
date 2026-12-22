@@ -18,13 +18,22 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     ])
     .split(area);
 
-    let title = Paragraph::new(" Your Characters ")
-        .style(
+    let title = Paragraph::new(Line::from(vec![
+        Span::styled(
+            " Your Characters ",
             Style::default()
                 .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
-        )
-        .block(Block::default().borders(Borders::BOTTOM));
+        ),
+        Span::styled(
+            format!(
+                "  {} (S to change server)",
+                crate::utils::server::display(app.client.base_url())
+            ),
+            Style::default().fg(Color::DarkGray),
+        ),
+    ]))
+    .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, chunks[0]);
 
     if app.characters.is_empty() {
