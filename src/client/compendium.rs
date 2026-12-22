@@ -10,7 +10,7 @@ impl ApiClient {
         source: Option<&str>,
         edition: Option<&str>,
     ) -> Result<Vec<Class>, ApiError> {
-        let mut req = self.http.get(self.url("/classes"));
+        let mut req = self.auth_get("/classes");
         if let Some(s) = source {
             req = req.query(&[("source", s)]);
         }
@@ -54,7 +54,7 @@ impl ApiClient {
         name: Option<&str>,
         source: Option<&str>,
     ) -> Result<Vec<Item>, ApiError> {
-        let mut req = self.http.get(self.url("/items"));
+        let mut req = self.auth_get("/items");
         if let Some(n) = name {
             req = req.query(&[("name", n)]);
         }
@@ -70,7 +70,7 @@ impl ApiClient {
         name: Option<&str>,
         source: Option<&str>,
     ) -> Result<Vec<Race>, ApiError> {
-        let mut req = self.http.get(self.url("/races"));
+        let mut req = self.auth_get("/races");
         if let Some(n) = name {
             req = req.query(&[("name", n)]);
         }
@@ -86,7 +86,7 @@ impl ApiClient {
         name: Option<&str>,
         source: Option<&str>,
     ) -> Result<Vec<Background>, ApiError> {
-        let mut req = self.http.get(self.url("/backgrounds"));
+        let mut req = self.auth_get("/backgrounds");
         if let Some(n) = name {
             req = req.query(&[("name", n)]);
         }
@@ -98,7 +98,7 @@ impl ApiClient {
     }
 
     pub async fn get_compendium_feats(&self, name: Option<&str>) -> Result<Vec<Feat>, ApiError> {
-        let mut req = self.http.get(self.url("/feats"));
+        let mut req = self.auth_get("/feats");
         if let Some(n) = name {
             req = req.query(&[("name", n)]);
         }
@@ -112,8 +112,7 @@ impl ApiClient {
         feature_type: &str,
     ) -> Result<Vec<crate::models::compendium::OptionalFeature>, ApiError> {
         let resp = self
-            .http
-            .get(self.url("/optional-features"))
+            .auth_get("/optional-features")
             .query(&[("feature_type", feature_type)])
             .send()
             .await?;
@@ -127,22 +126,20 @@ impl ApiClient {
         level: i32,
     ) -> Result<crate::models::ClassResourceResponse, ApiError> {
         let resp = self
-            .http
-            .get(self.url(&format!("/classes/{name}/{source}/resources/{level}")))
+            .auth_get(&format!("/classes/{name}/{source}/resources/{level}"))
             .send()
             .await?;
         self.handle_response(resp).await
     }
 
     pub async fn get_subraces(&self) -> Result<Vec<Subrace>, ApiError> {
-        let resp = self.http.get(self.url("/subraces")).send().await?;
+        let resp = self.auth_get("/subraces").send().await?;
         self.handle_response(resp).await
     }
 
     pub async fn get_race_lineages(&self, race_id: i32) -> Result<Vec<RaceLineage>, ApiError> {
         let resp = self
-            .http
-            .get(self.url(&format!("/races/{race_id}/lineages")))
+            .auth_get(&format!("/races/{race_id}/lineages"))
             .send()
             .await?;
         self.handle_response(resp).await
