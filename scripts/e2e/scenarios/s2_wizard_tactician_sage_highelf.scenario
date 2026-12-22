@@ -21,13 +21,17 @@ expect "Wizard"
 key Enter
 expect_styled "<focus>"
 
-# Raise level to 2 -> Arcane Tradition modal appears, pick first subclass
+# Raise level to 3 -> XPHB Wizard subclass modal appears; pick Evoker (index 3)
 key +
-expect "Choose Arcane Tradition"
+key +
+expect "Choose Wizard Subclass (Level 3)"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Evoker"
 key Enter
 
 # Raise level to 5
-key +
 key +
 key +
 expect "Level: 5"
@@ -35,14 +39,149 @@ expect "Level: 5"
 # Fill 2 Wizard Skill Proficiencies (slots 1 and 2 at L1), then Tab to Background
 key Down
 key Down
+key Down
 key Enter
 expect_styled "<hl>>> Arcana"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Investigation"
 key Enter
 key Down
 key Enter
 key Down
-expect_styled "<hl>>> History"
+key Down
+key Down
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Religion"
 key Enter
+# XPHB Scholar (L2): two Expertise slots, pick from Investigation / Religion
+key Down
+key Down
+key Enter
+# Scholar expertise opens the generic picker. Arcana (not proficient yet) is listed
+# first now that non-proficient skills are offered; Arcana, History, then Investigation.
+key Down
+key Down
+expect_styled "<hl>>> [ ] Investigation"
+key Enter
+# Wizard L4 ASI is unlocked at Level 5 and must be completed before Tab:
+# Down x6 from the Expertise row (past the Lvl 3 features and subclass slot) reaches the Lvl 4 ASI slot.
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Lvl  4"
+key Enter
+expect "ASI / Feat Choice — Level 4"
+key Enter
+key Enter
+key Down
+key Down
+key Down
+key Enter
+key Enter
+key Down
+key Down
+key Down
+key Enter
+key Enter
+expect_styled "<hl>>> Lvl  4"
+expect "+2 Intelligence"
+
+# Multiclass Tactician 3 inside the Class step (right after the Wizard L4 ASI).
+# TacticianR20 is hidden by the XPHB-only filter enabled above, so 'x' turns it off first.
+key a
+expect "Choose a class to multiclass"
+key x
+type "Tactician"
+expect_styled "<hl>Tactician [TacticianR20]"
+key Enter
+expect "Added Tactician at level 1"
+key +
+key +
+expect "Choose Tactician Subclass (Level 3)"
+expect_styled "<hl>>> Scholar"
+key Enter
+expect "Subclass 'Scholar' selected."
+expect "Level: 8 (Wizard 5 / Tactician 3)"
+# Classes panel: digits switch the shown class (Tactician stays active at the end).
+key Right
+key 1
+expect "▶ Wizard"
+key 2
+expect "▶ Tactician"
+
+# Tactician L1 Polyglot: Language slot (row 3) picks Abyssal + Celestial
+key Down
+key Down
+key Down
+key Enter
+expect_styled "<hl>>> [ ] Abyssal"
+key Enter
+key Down
+key Enter
+expect "Level: 8 (Wizard 5 / Tactician 3)"
+
+# Tactician L1 Weapon Mastery (row 4) picks Dagger + Shortsword
+key Down
+key Enter
+expect_styled "<hl>>> [ ] Battleaxe"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> [ ] Dagger"
+key Enter
+type "Shortsword"
+key Enter
+expect "Level: 8 (Wizard 5 / Tactician 3)"
+
+# Tactician L3 Expertise (9 rows below Weapon Mastery): Arcana + History.
+# Neither is proficient yet (Sage grants them later), so the picker shows
+# them with a "(not proficient yet)" suffix; the save gate re-checks them.
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Enter
+type "Arcana"
+expect_styled "<hl>>> [ ] Arcana (not proficient yet)"
+key Enter
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+type "History"
+expect_styled "<hl>>> [ ] History (not proficient yet)"
+key Enter
+expect "Level: 8 (Wizard 5 / Tactician 3)"
+
+# Tactician L3 Scholar Bonus Proficiencies: the picker offers only Arcana and History
+# (backend options), so both are picked. They are also the Expertise picks above.
+key Down
+key Enter
+expect_styled "<hl>>> [ ] Arcana"
+key Enter
+key Down
+expect_styled "<hl>>> [ ] History"
+key Enter
+expect "Level: 8 (Wizard 5 / Tactician 3)"
+# Turn the XPHB-only filter back on (the Tactician block turned it off to list
+# TacticianR20); Background lists use the same flag, so Sage XPHB stays first.
+key Left
+key x
+expect "XPHB-only filter: ON"
 key Tab
 expect_styled "<ok>1. Class✓</ok>"
 expect_styled "<focus>[2. Background]</focus>"
@@ -51,26 +190,140 @@ expect_styled "<focus>[2. Background]</focus>"
 type "Sage"
 expect "Sage"
 key Enter
+# Sage XPHB auto-binds Magic Initiate (153), so the Origin ASI modal opens
+expect_styled "<hl>>> Increase two scores (+2 / +1)"
+key Enter
+key Down
+expect_styled "<hl>>> Intelligence (+2)"
+key Enter
+expect_styled "<hl>>> Constitution (+1)"
+key Enter
+key Enter
+# Sage's Arcana/History duplicate the Tactician Scholar bonus proficiencies, so the
+# replacement picker (choose 2) opens after the Origin ASI. Pick Medicine + Nature.
+expect_styled "Replace duplicate background skill"
+type "Medicine"
+expect_styled "<hl>>> [ ] Medicine"
+key Space
+expect_styled "<hl>>> [X] Medicine"
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+type "Nature"
+expect_styled "<hl>>> [ ] Nature"
+key Space
+expect_styled "<hl>>> [X] Nature"
+key Enter
+# Enter on the picker commits both replacements; a second Enter proceeds to Species.
+expect_not_styled "Replace duplicate background skill"
+key Enter
 expect_styled "<focus>[3. Species]</focus>"
 
-# 5. Species: Elf (XPHB)
+# 5. Species: Elf (XPHB) -> High Elf lineage (id 15) + inline lineage choices.
+# Elf lineages list: Drow, High Elf, Wood Elf (ORDER BY name); Down x2 from Elf lands on High Elf.
 type "Elf"
 expect "Elf"
 key Enter
 expect_styled "<hl>>> Elf [XPHB]"
+key Down
+key Down
+expect_styled "<hl>>>   ├≡ High Elf"
+# Enter moves to the Info panel; Enter there opens the first pending lineage choice.
+key Enter
+key Enter
+expect_styled "<hl>▶ Intelligence"
+# Spellcasting Ability: Intelligence (saved; the Wizard Cantrip choice becomes the first pending one).
+key Enter
+expect "Choice saved."
+key Enter
+expect_styled "<hl>▶ Acid Splash"
+# Wizard Cantrip: Prestidigitation (index 10 of the cantrip list).
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+expect_styled "<hl>▶ Prestidigitation"
+key Enter
+# Keen Senses (Elf [XPHB] skill choice: insight / perception / survival): Perception.
+key Enter
+expect_styled "<hl>▶ Insight"
+key Down
+expect_styled "<hl>▶ Perception"
+key Enter
+# All lineage choices saved: Enter in Info advances to Languages.
 key Enter
 expect_styled "<focus>[4. Languages]</focus>"
 
-# 6. Languages
+# 6. Languages: Elf grants 2 additional languages; pick Common Sign Language + Draconic (golden sheet)
+expect_styled "<hl>>> [ ] Common Sign Language"
+key Space
+expect_styled "<hl>>> [X] Common Sign Language"
+key Down
+key Space
+expect_styled "<hl>>> [X] Draconic"
 key Enter
 expect_styled "<focus>[5. Abilities]</focus>"
 
-# 7. Abilities: switch to Manual Entry (Tab x2), move to INT (Down x3), raise to 16 (+ x6)
+# 7. Abilities: switch to Manual Entry (Tab x2). Manual +/- adjusts the highlighted row
+# from the default 8. Golden base scores: STR 9, DEX 16, CON 18, INT 16, WIS 14, CHA 16.
 key Tab
 key Tab
+key Up
+key Up
+key Up
+key Up
+key Up
+key +
 key Down
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key +
 key Down
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key +
 key Down
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key +
+key Down
+key +
+key +
+key +
+key +
+key +
+key +
+key Down
+key +
+key +
 key +
 key +
 key +
@@ -80,8 +333,47 @@ key +
 key Enter
 expect_styled "<focus>[6. Equipment]</focus>"
 
-# 8. Equipment: Option B (Gold) via Tab, then Enter to Summary
+# 8. Equipment: Wizard package A (5 GP) and, for Sage, the 50 GP of package B
+expect "Gold: 13 GP"
+key Down
+key Down
+key Down
+key Space
+expect "Gold: 55 GP"
 key Tab
+expect_styled "<focus>[7. Spells]</focus>"
+
+# 8b. Spells: one tab per source. Wizard 5: spellbook, Space cycles book -> prepared.
+expect "Cantrips 0/4   Spellbook 0/14   Prepared 0/9   Up to spell level 3"
+type "Bolt"
+key Space
+expect "[X] Fire Bolt"
+key Esc
+type "Alarm"
+key Space
+expect "[B] Alarm"
+key Esc
+type "Shield"
+key Space
+key Space
+expect "[P] Shield"
+expect "Cantrips 1/4   Spellbook 2/14   Prepared 1/9"
+# Scholar (Tactician 3) prepares from the Wizard list
+key Tab
+expect "Cantrips 0/2   Prepared 0/3   Up to spell level 1"
+type "Identify"
+key Space
+expect "[X] Identify"
+# Magic Initiate from Sage: Wizard list, Intelligence by default
+key Tab
+expect "Spellcasting ability: Intelligence"
+type "Mending"
+key Space
+expect "Cantrips 1/2   Prepared 0/1"
+# The first Enter says what is missing, the second skips it
+key Enter
+expect "Still to choose:"
+expect_styled "<focus>[7. Spells]</focus>"
 key Enter
 expect_styled "<focus>┌ Character Name *"
 
@@ -90,22 +382,72 @@ type "Biru E2E"
 key Enter
 expect "Biru E2E"
 
-# 10. Multiclass to Tactician 3 via EditCharacter
-key e
-expect "Edit Character"
-key BackTab
-key a
-type "Tactician"
-key Enter
-key +
-key +
-
 # 11. Verify backend truth
 newest_character
 api_get /characters/{id}
 expect_json /name "Biru E2E"
-expect_json /background_id 21
+expect_json /background_id 136
+# Base scores + origin (+2 INT / +1 CON) + L4 ASI (+2 INT) applied by the backend
+expect_json /str 9
+expect_json /dex 16
+expect_json /con 19
+expect_json /int 20
+expect_json /wis 14
+expect_json /cha 16
 api_get /characters/{id}/sheet
 expect_json /total_level 8
 expect_json /proficiency_bonus 3
 api_get /characters/{id}/classes
+expect_json /0/level 5
+expect_json /0/subclass_id 133
+expect_json /1/class_name "Tactician"
+expect_json /1/level 3
+expect_json /1/subclass_id 113
+
+# Grant-driven backend truth. Weapon masteries come back in insertion order (same
+# source level). Sheet skills are in the backend's fixed STANDARD_SKILLS order:
+# 2 Arcana, 5 History, 8 Investigation, 9 Medicine, 10 Nature, 14 Religion.
+api_get /characters/{id}/weapon-masteries
+expect_json /0/mastery_name "Dagger"
+expect_json /1/mastery_name "Shortsword"
+api_get /characters/{id}/sheet
+expect_json /skills/8/proficient true
+expect_json /skills/8/expertise true
+expect_json /skills/2/proficient true
+expect_json /skills/2/expertise true
+expect_json /skills/5/proficient true
+expect_json /skills/5/expertise true
+expect_json /skills/14/proficient true
+expect_json /skills/14/expertise false
+expect_json /skills/9/proficient true
+expect_json /skills/9/expertise false
+expect_json /skills/10/proficient true
+expect_json /skills/10/expertise false
+api_get /characters/{id}
+expect_json /languages ["Common Sign Language","Draconic","Abyssal","Celestial"]
+
+# Species truth: Elf [XPHB] (race 40) with High Elf lineage (15). The backend stores the
+# lineage spellcasting ability as the lowercase code "int" (Intelligence). Origin feat
+# Magic Initiate (153) comes from Sage. Perception is index 11 in STANDARD_SKILLS and is
+# proficient through the Keen Senses choice.
+api_get /characters/{id}/race-lineage
+expect_json /race_lineage_id 15
+expect_json /lineage_name "High Elf"
+expect_json /spellcasting_ability "int"
+api_get /characters/{id}/feats
+expect_json /0/feat_id 153
+api_get /characters/{id}/sheet
+expect_json /skills/11/proficient true
+api_get /characters/{id}
+expect_json /race_id 40
+
+# Equipment and spells: gold, items without loss, and the source of every spell
+expect_json /gp 55
+api_get /characters/{id}/inventory
+expect_json /0/quantity 2
+api_get /characters/{id}/spells
+expect_json /3/source_type "class"
+expect_json /4/in_spellbook true
+expect_json /4/is_prepared false
+expect_json /6/source_type "subclass"
+expect_json /7/source_type "feat"

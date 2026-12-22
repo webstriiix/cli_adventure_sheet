@@ -1,20 +1,38 @@
 //! Hermetic test environment.
 //!
 //! Without this, `cargo test` writes into the developer's real
-//! `~/.cache/cli-adventure-sheet` and `~/.local/share/cli-adventure-sheet`:
-//! the unit tests build a real `App` (`App::new`), and `App::new` restores a
-//! saved session (`check_saved_session`), which fetches the compendium and
-//! the character list and caches them on disk.
+//! `~/.cache/cli-adventure-sheet`, `~/.config/cli-adventure-sheet` and
+//! `~/.local/share/cli-adventure-sheet`: the unit tests build a real `App`
+//! (`App::new`), and `App::new` restores a saved session
+//! (`check_saved_session`), which fetches the compendium and the character
+//! list and caches them on disk. Drafts are written by `save_draft`.
 //!
-//! `ensure()` redirects `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`
-//! and `HOME` into a temporary directory — but only for variables that are
-//! not set yet, so a driver that already redirected them (see
-//! `src/headless/mod.rs`) keeps its own values.
+//! Two pieces live here:
+//!
+//! * [`ENV_LOCK`] — the single process-wide lock for every test or driver
+//!   that mutates the environment (`set_var` is process-global). Everything
+//!   that redirects `HOME`/`XDG_*` takes this lock, and nothing else does.
+//! * [`ensure`] (test builds only) — points `HOME` and the three XDG
+//!   variables at a temporary root, unconditionally, and
+//!   [`assert_test_storage_path`] — a guard that panics when a storage path
+//!   would resolve outside that root, so a future leak fails loudly instead
+//!   of writing into the user's real directories.
+//!
+//! The module is compiled for test builds and for the `headless` feature
+//! (whose `TempEnv` needs the same lock at runtime).
 
-use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// The one lock serializing every mutation of the process environment.
+pub(crate) static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::sync::OnceLock;
 
 /// The temporary root shared by the whole test process.
+#[cfg(test)]
 fn root() -> &'static PathBuf {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
@@ -26,8 +44,11 @@ fn root() -> &'static PathBuf {
     })
 }
 
-/// Redirect the storage directories into a temporary directory, once per
-/// process. Variables that are already set are left alone.
+/// Point `HOME` and the XDG storage variables into the temporary root, once
+/// per process. Unlike the original version this does NOT skip variables that
+/// are already set: a real shell always has `HOME`, and an inherited
+/// `XDG_DATA_HOME` must not let a test reach the user's data directory.
+#[cfg(test)]
 pub fn ensure() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| {
@@ -38,15 +59,65 @@ pub fn ensure() {
             ("XDG_DATA_HOME", root.join("data")),
             ("HOME", root.join("home")),
         ];
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (key, value) in vars {
-            if std::env::var_os(key).is_none() {
-                // SAFETY: called once per process, before the tests that
-                // read the environment; the tests of this crate run in
-                // threads of one process, and no other thread mutates the
-                // environment concurrently (the headless driver takes its own
-                // process-wide lock for that).
-                unsafe { std::env::set_var(key, &value) };
-            }
+            // SAFETY: the env lock is held, so no other test or driver
+            // reads or writes the environment concurrently.
+            unsafe { std::env::set_var(key, &value) };
         }
     });
+}
+
+/// Guard for every path helper that writes user data. Panics unless `path`
+/// lies under the test root or under `std::env::temp_dir()`.
+#[cfg(test)]
+pub(crate) fn assert_test_storage_path(path: &Path) {
+    let tmp = std::env::temp_dir();
+    if !(path.starts_with(root()) || path.starts_with(&tmp)) {
+        panic!(
+            "test attempted to resolve user storage outside the test environment: {} \
+             (expected under {} or {}). Call crate::test_env::ensure() first, and never \
+             remove or point XDG_*/HOME outside the temp root.",
+            path.display(),
+            root().display(),
+            tmp.display()
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_points_home_and_xdg_at_the_temp_root() {
+        ensure();
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for key in ["HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] {
+            let value = std::env::var_os(key).expect("variable set by ensure");
+            assert!(
+                Path::new(&value).starts_with(root()),
+                "{key} must be under the test root, got {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn draft_path_resolves_under_the_test_root() {
+        ensure();
+        // Read under the lock: headless drivers redirect XDG_DATA_HOME while holding it.
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let path = crate::app::draft::draft_path();
+        assert!(
+            path.starts_with(root()),
+            "draft path must be under the test root, got {}",
+            path.display()
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "outside the test environment")]
+    fn guard_rejects_paths_outside_the_test_root() {
+        assert_test_storage_path(Path::new("/definitely/not/a/temp/dir/x.json"));
+    }
 }

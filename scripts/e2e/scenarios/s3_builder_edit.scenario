@@ -1,0 +1,238 @@
+# S3 E2E: Builder Edit Mode on a clean Wizard L3 character.
+# Creates "Edit Base E2E" through the builder, then edits it from the sheet
+# (`e`): Wizard 3 -> 4, complete the L4 ASI (+2 Intelligence), walk the locked
+# origin steps to Summary, rename to "Biru Edited E2E", save.
+size 120 40
+
+# 1. Login
+expect_styled "<focus>┌ Login"
+type "test@gmail.com"
+key Tab
+expect "│_"
+type "test"
+key Enter
+expect "Characters"
+
+# 2. Create Wizard [XPHB] level 3 (Evoker)
+key n
+expect_styled "<focus>[1. Class]</focus>"
+key x
+type "Wizard"
+expect "Wizard"
+key Enter
+key +
+key +
+expect "Choose Wizard Subclass (Level 3)"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Evoker"
+key Enter
+expect "Level: 3"
+
+# Wizard L1 skills (Arcana, Religion) and L2 expertise (Investigation)
+key Down
+key Down
+key Down
+key Enter
+expect_styled "<hl>>> Arcana"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Investigation"
+key Enter
+key Down
+key Enter
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Religion"
+key Enter
+key Down
+key Down
+key Enter
+key Down
+key Down
+expect_styled "<hl>>> [ ] Investigation"
+key Enter
+key Tab
+
+# 3. Background: Guide (no skill overlap with Wizard picks); Origin ASI +2 DEX / +1 WIS
+expect_styled "<focus>[2. Background]</focus>"
+type "Guide"
+expect "Guide"
+key Enter
+expect_styled "<hl>>> Increase two scores (+2 / +1)"
+key Enter
+key Enter
+key Down
+key Enter
+key Enter
+
+# 4. Species: Human (XPHB)
+expect_styled "<focus>[3. Species]</focus>"
+type "Human"
+expect "Human"
+key Enter
+expect_styled "<hl>>> Human [XPHB]"
+key Enter
+# Skill and Origin feat of the Human: the first option of each
+key Enter
+key Enter
+key Enter
+key Enter
+key Enter
+
+# 5. Languages: Common Sign Language + Draconic
+expect_styled "<focus>[4. Languages]</focus>"
+expect_styled "<hl>>> [ ] Common Sign Language"
+key Space
+expect_styled "<hl>>> [X] Common Sign Language"
+key Down
+key Space
+expect_styled "<hl>>> [X] Draconic"
+key Enter
+
+# 6. Abilities (standard array default) and Equipment (gold for class and background)
+expect_styled "<focus>[5. Abilities]</focus>"
+key Enter
+expect_styled "<focus>[6. Equipment]</focus>"
+key Down
+key Space
+key Down
+key Down
+key Space
+key Tab
+expect_styled "<focus>[7. Spells]</focus>"
+key Enter
+key Enter
+expect_styled "<focus>┌ Character Name *"
+type "Edit Base E2E"
+key Enter
+expect "Edit Base E2E"
+
+# 7. Backend truth before the edit (captures the base the edit must change)
+newest_character
+api_get /characters/{id}
+expect_json /name "Edit Base E2E"
+expect_json /int 15
+api_get /characters/{id}/sheet
+expect_json /total_level 3
+
+# 8. Open Edit Mode from the sheet. The stored L1 skills (Investigation, Religion)
+# and the L2 expertise (Investigation) must show as set, not as pending slots.
+key e
+expect "[EDIT]"
+expect "🔒"
+expect_styled "<focus>[1. Class]</focus>"
+expect "Investigation"
+expect_not "SELECT SKILL PROFICIENCY"
+expect_not "SELECT EXPERTISE"
+
+# Saved Wizard is at level 3: `-` marks it to drop to 2 on save (focus the right pane first).
+# `+` takes it back to 3 (below 3 the subclass was cleared, so the chooser opens again:
+# pick Evoker again) so the rest of the scenario is unchanged.
+key Right
+key -
+expect "Wizard will drop to level 2 on save."
+key +
+expect "Choose Wizard Subclass (Level 3)"
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Evoker"
+key Enter
+expect "Level: 3"
+
+# 9. Raise Wizard 3 -> 4 and complete the L4 ASI (+2 Intelligence)
+key +
+expect "Level: 4"
+key Right
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Lvl  4"
+key Enter
+expect "ASI / Feat Choice — Level 4"
+key Enter
+key Enter
+key Down
+key Down
+key Down
+key Enter
+key Enter
+key Down
+key Down
+key Down
+key Enter
+key Enter
+expect_styled "<hl>>> Lvl  4"
+expect "+2 Intelligence"
+
+# 10. Walk the locked origin steps (Enter advances) to Summary
+key Tab
+expect_styled "<focus>[2. Background"
+key Enter
+expect_styled "<focus>[3. Species"
+key Enter
+expect_styled "<focus>[4. Languages"
+key Enter
+expect_styled "<focus>[5. Abilities"
+key Tab
+expect_styled "<focus>[6. Equipment"
+key Enter
+expect_styled "<focus>[7. Spells"
+expect "Manage spells in the Spells tab"
+key Enter
+expect_styled "<focus>┌ Character Name *"
+
+# 11. Rename and save
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+type "Biru Edited E2E"
+expect "Biru Edited E2E"
+key Enter
+expect "Biru Edited E2E"
+
+# 12. Backend truth after the edit
+newest_character
+api_get /characters/{id}
+expect_json /name "Biru Edited E2E"
+expect_json /int 17
+expect_json /dex 14
+expect_json /wis 15
+api_get /characters/{id}/sheet
+expect_json /total_level 4
+api_get /characters/{id}/classes
+expect_json /0/class_name "Wizard"
+expect_json /0/level 4
+# The original skills survive the edit: no loss, no duplicates in the sheet.
+# Standard skill order: 8 Investigation, 14 Religion.
+api_get /characters/{id}/sheet
+expect_json /skills/8/proficient true
+expect_json /skills/8/expertise true
+expect_json /skills/14/proficient true
+expect_json /skills/14/expertise false
