@@ -63,15 +63,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Create a tokio runtime for async API calls (separate from the main thread)
     let rt = tokio::runtime::Runtime::new()?;
 
+    // Connects with the saved login, which takes a while if the server was
+    // asleep, so do it while this message is still visible.
+    println!("Connecting. A server that was asleep can take a minute to answer.");
+    let mut app = App::start(server, rt.handle().clone());
+
     // Setup terminal
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
-
-    // Create app with the runtime handle
-    let mut app = App::start(server, rt.handle().clone());
 
     // Run loop
     let result = run_loop(&mut terminal, &mut app);
