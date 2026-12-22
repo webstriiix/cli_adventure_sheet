@@ -15,19 +15,30 @@ use crate::models::{
 use crate::ui;
 use crate::utils::storage::{CharacterListCache, StorageManager};
 
+pub mod actions_view;
 pub mod ui_state;
 pub use ui_state::UiState;
 
+pub mod builder_spells;
 pub mod character;
+pub mod class_options;
+pub mod class_passives;
+#[cfg(test)]
+mod class_passives_tests;
+pub mod creature_size;
 pub mod draft;
 pub mod equipment;
 pub mod events;
 pub mod feats;
+pub mod import;
 pub mod inventory;
 pub mod levelup;
 pub mod multiclass;
+pub mod species_options;
 pub mod spells;
 pub mod submission;
+mod temp_hp;
+mod weapon_training;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FeaturesSubTab {
@@ -47,6 +58,17 @@ pub enum AsiMode {
 pub enum LevelUpPrompt {
     SubclassChoice { class_id: i32, class_name: String },
     AsiOrFeat { class_name: String },
+}
+
+/// Features & Traits for one of the character's classes, filtered to that
+/// class's own level (not the character's total level).
+#[derive(Debug, Clone, Default)]
+pub struct ClassFeatureSection {
+    pub class_name: String,
+    pub class_level: i32,
+    pub subclass_name: String,
+    pub features: Vec<ClassFeature>,
+    pub subclass_features: Vec<SubclassFeature>,
 }
 
 /// Application state.
@@ -115,6 +137,8 @@ pub struct App {
     pub char_class_features: Vec<ClassFeature>,
     /// Subclass features up to the character's current level.
     pub char_subclass_features: Vec<SubclassFeature>,
+    /// Per-class Features & Traits sections (primary class first).
+    pub char_class_sections: Vec<ClassFeatureSection>,
     /// Race traits as `(name, description)` pairs.
     pub char_race_traits: Vec<(String, String)>,
     /// Active species lineage (e.g. "High Elf"), empty when none/unknown.
@@ -122,6 +146,8 @@ pub struct App {
     /// Full active lineage record from `GET /characters/{id}/race-lineage`.
     pub char_race_lineage: Option<CharacterRaceLineageResponse>,
     /// Aggregated combat actions.
+    /// Uses spent per counter, for limited uses the server does not track.
+    pub spent_uses: HashMap<String, i32>,
     pub char_actions: Option<crate::models::actions::CharacterActionsResponse>,
     /// Class resources (LOH, Channel Divinity, …).
     pub char_resources: Option<crate::models::ClassResourceResponse>,
@@ -135,16 +161,22 @@ pub struct App {
     // ── Spell slots and hit dice ──────────────────────────────────────────────
     /// Max slots per level from the API, indexed [level-1][slot_idx].
     pub char_spell_slots: Vec<Vec<u8>>,
+    /// Slots the backend computed for the whole character. `None` = unknown.
+    pub char_spellcasting_slots: Option<crate::models::character::SpellcastingSlots>,
     pub spell_slots_used: [u8; 9],
     pub hit_dice_used: [u8; 4],
+    /// Which entry of [`App::hit_dice`] the `h` key spends.
+    pub hit_die_selected: usize,
 
     // ── Compendium data for pickers ───────────────────────────────────────────
     pub all_spells: Vec<Spell>,
     pub all_items: Vec<Item>,
     pub all_feats: Vec<Feat>,
+    /// Invocations and metamagic. Empty with a backend that does not send
+    /// their source.
+    pub optional_features: Vec<crate::models::compendium::OptionalFeature>,
 
     // ── Derived / cached data ─────────────────────────────────────────────────
-    pub cached_actions: Option<Vec<crate::models::actions::ActionEntry>>,
     pub spells_dirty: bool,
 
     // ── Death saves (synced with API) ─────────────────────────────────────────
@@ -167,6 +199,11 @@ impl std::ops::DerefMut for App {
     fn deref_mut(&mut self) -> &mut UiState {
         &mut self.ui
     }
+}
+
+/// Position of a die size in [`App::hit_dice_used`].
+pub fn hit_die_index(die_size: i32) -> Option<usize> {
+    [6, 8, 10, 12].iter().position(|&d| d == die_size)
 }
 
 impl App {
@@ -221,22 +258,26 @@ impl App {
             char_subclass_name: String::new(),
             char_class_features: Vec::new(),
             char_subclass_features: Vec::new(),
+            char_class_sections: Vec::new(),
             char_race_traits: Vec::new(),
             char_subrace_name: String::new(),
             char_race_lineage: None,
+            spent_uses: HashMap::new(),
             char_actions: None,
             char_resources: None,
             conditions: Vec::new(),
             concentrating_on: None,
             char_spell_slots: Vec::new(),
+            char_spellcasting_slots: None,
             spell_slots_used: [0u8; 9],
             hit_dice_used: [0u8; 4],
+            hit_die_selected: 0,
 
             all_spells: Vec::new(),
             all_items: Vec::new(),
             all_feats: Vec::new(),
+            optional_features: Vec::new(),
 
-            cached_actions: None,
             spells_dirty: true,
 
             death_saves_success: 0,
@@ -284,6 +325,20 @@ impl App {
                 self.client.get_subraces(),
             )
         });
+        // Not part of the core set: without them the builder only loses the
+        // invocation and metamagic slots.
+        let (invocations, metamagic) = rt.block_on(async {
+            tokio::join!(
+                self.client.get_optional_features("EI"),
+                self.client.get_optional_features("MM"),
+            )
+        });
+        let optional_features: Vec<_> = invocations
+            .into_iter()
+            .chain(metamagic)
+            .flatten()
+            .filter(|f| !f.source_slug.is_empty())
+            .collect();
 
         match core {
             (
@@ -301,6 +356,7 @@ impl App {
                 self.all_spells = spells.clone();
                 self.all_items = items.clone();
                 self.all_feats = feats.clone();
+                self.optional_features = optional_features.clone();
                 self.subraces = subraces.clone();
 
                 // Save to cache
@@ -313,6 +369,7 @@ impl App {
                     items,
                     feats,
                     subraces,
+                    optional_features,
                 };
                 self.storage.save_cache("compendium.json", &cache);
                 self.is_offline = false;
@@ -349,6 +406,7 @@ impl App {
                         self.all_spells = cache.spells;
                         self.all_items = cache.items;
                         self.all_feats = cache.feats;
+                        self.optional_features = cache.optional_features;
                         self.subraces = cache.subraces;
                         // Persistent, visible indicator (not just status_msg).
                         self.cache_banner = Some(format!(
@@ -505,9 +563,11 @@ impl App {
     }
 
     /// Calculate AC from equipped armor + shield in inventory.
-    /// Falls back to 10 + DEX mod (unarmored).
+    /// Without armor the best unarmored formula applies (see `class_passives`).
     pub fn calc_ac(&self, dex_mod: i32) -> i32 {
-        let mut base = 10 + dex_mod; // unarmored default
+        let ability_mod = self.ac_ability_modifier(dex_mod);
+        let worn = self.worn();
+        let mut base = self.unarmored_ac(ability_mod, worn.shield);
         let mut shield_bonus = 0i32;
 
         for inv in self.char_inventory.iter().filter(|i| i.is_equipped) {
@@ -536,11 +596,11 @@ impl App {
                 match itype {
                     "LA" => {
                         let ac = item.armor_class.as_ref().map(extract_ac).unwrap_or(11);
-                        base = ac + dex_mod;
+                        base = ac + ability_mod;
                     }
                     "MA" => {
                         let ac = item.armor_class.as_ref().map(extract_ac).unwrap_or(13);
-                        base = ac + dex_mod.min(2);
+                        base = ac + ability_mod.min(2);
                     }
                     "HA" => {
                         let ac = item.armor_class.as_ref().map(extract_ac).unwrap_or(16);
@@ -553,7 +613,24 @@ impl App {
                 }
             }
         }
+        if worn.armor {
+            base += self.armored_ac_bonus();
+        }
         base + shield_bonus
+    }
+
+    /// The modifier that goes into AC: Dexterity, or Intelligence when it is
+    /// higher and a class grants Intelligent Defense. It only replaces the
+    /// modifier, so medium armor still caps it at +2 and heavy armor ignores it.
+    fn ac_ability_modifier(&self, dex_mod: i32) -> i32 {
+        let int_mod = self.active_character.as_ref().map_or(dex_mod, |c| {
+            crate::models::rules::ability_modifier(c.intelligence)
+        });
+        if int_mod > dex_mod && self.has_class_feature("Intelligent Defense") {
+            int_mod
+        } else {
+            dex_mod
+        }
     }
 
     /// Derives combat actions from inventory (weapons) and class features.
@@ -582,27 +659,41 @@ impl App {
                     let is_finesse = item
                         .properties
                         .as_ref()
-                        .map(|p| p.iter().any(|s| s.to_lowercase() == "finesse"))
+                        .map(|p| {
+                            p.iter().any(|s| {
+                                let code = crate::utils::weapon_properties::parse_property_code(s);
+                                matches!(code.to_lowercase().as_str(), "f" | "finesse")
+                            })
+                        })
                         .unwrap_or(false);
                     let is_ranged = itype == "R";
 
-                    let ability_mod = if is_ranged || (is_finesse && dex_mod > str_mod) {
+                    let monk_die = self.monk_weapon_die(item);
+                    let can_use_dex = is_finesse || monk_die.is_some();
+                    let ability_mod = if is_ranged || (can_use_dex && dex_mod > str_mod) {
                         dex_mod
                     } else {
                         str_mod
                     };
 
-                    let hit_bonus = prof + ability_mod;
-                    let damage_val = item
-                        .damage
-                        .as_ref()
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("1d4");
+                    let proficient = self.is_weapon_proficient(item);
+                    let mut hit_bonus = ability_mod + if proficient { prof } else { 0 };
+                    if is_ranged {
+                        hit_bonus += self.ranged_attack_bonus();
+                    }
+                    let mut damage =
+                        crate::utils::weapon_properties::weapon_damage(item, ability_mod);
+                    if let Some(die) = monk_die {
+                        damage = class_passives::with_martial_die(damage, die);
+                    }
 
                     let mut desc = format!(
                         "Proficiency with a {} allows you to add your proficiency bonus to the attack roll for any attack you make with it.",
                         item.name
                     );
+                    if !proficient {
+                        desc.push_str(" You do not have that proficiency.");
+                    }
 
                     if let Some(props) = &item.properties
                         && !props.is_empty()
@@ -657,13 +748,9 @@ impl App {
                         name: item.name.clone(),
                         source: Some("Inventory".into()),
                         description: Some(desc),
-                        range: Some(if is_ranged {
-                            "80/320".into()
-                        } else {
-                            "5 ft".into()
-                        }),
+                        range: Some(crate::utils::weapon_properties::weapon_range(item)),
                         hit_bonus: Some(format!("{:+}", hit_bonus)),
-                        damage: Some(format!("{} {:+}", damage_val, ability_mod)),
+                        damage: Some(damage),
                         max_uses: None,
                         current_uses: None,
                         reset_type: None,
@@ -679,13 +766,14 @@ impl App {
             Grapple. The target must succeed on a Strength or Dexterity saving throw (it chooses which), or it has the Grappled condition. The DC equals 8 + your Strength modifier and Proficiency Bonus.\n\n\
             Shove. The target must succeed on a Strength or Dexterity saving throw (it chooses which), or you either push it 5 feet away or cause it to have the Prone condition. The DC equals 8 + your Strength modifier and Proficiency Bonus.";
 
+        let (unarmed_mod, unarmed_damage) = self.unarmed_strike(str_mod, dex_mod);
         derived.push(crate::models::actions::ActionEntry {
             name: "Unarmed Strike".into(),
             source: Some("Rules".into()),
             description: Some(unarmed_desc.into()),
-            range: Some("5 ft".into()),
-            hit_bonus: Some(format!("{:+}", prof + str_mod)),
-            damage: Some(format!("{}", 1 + str_mod)),
+            range: Some("5 ft.".into()),
+            hit_bonus: Some(format!("{:+}", prof + unarmed_mod)),
+            damage: Some(unarmed_damage),
             max_uses: None,
             current_uses: None,
             reset_type: None,
@@ -765,20 +853,81 @@ impl App {
         derived
     }
 
-    /// Returns the max spell slots for a given slot index (0=1st level), preferring
-    /// the API-provided `char_spell_slots` over the hardcoded table.
+    /// Returns the max spell slots for a given slot index (0=1st level).
+    ///
+    /// The backend's count for the whole character wins. Without it (older
+    /// cache) the slots are derived from the class levels, never from the
+    /// total level: a Wizard 5 / Fighter 3 casts as a level 5 wizard.
     pub fn spell_slots_max_for_slot(&self, slot_idx: usize) -> u8 {
-        let level = self.active_total_level.unwrap_or(1);
+        use crate::models::rules::{multiclass_caster_level, spell_slots_max};
 
-        if !self.char_spell_slots.is_empty() {
-            self.char_spell_slots
+        if let Some(info) = &self.char_spellcasting_slots {
+            return info
+                .slots
+                .iter()
+                .find(|s| s.level == slot_idx as i32 + 1)
+                .map_or(0, |s| s.max as u8);
+        }
+
+        let total_level = self.active_total_level.unwrap_or(1);
+        let casters: Vec<_> = self
+            .char_classes
+            .iter()
+            .filter_map(|cc| {
+                let class = self.classes.iter().find(|c| c.id == cc.class_id)?;
+                // The compendium does not say which subclasses cast spells.
+                // All of them (Eldritch Knight, Scholar) are third casters.
+                let subclass_casts = || {
+                    self.char_class_sections
+                        .iter()
+                        .filter(|s| s.class_name == class.name)
+                        .flat_map(|s| &s.subclass_features)
+                        .any(|f| f.name == "Spellcasting" && f.level <= cc.level)
+                };
+                let progression = match class.caster_progression.as_deref() {
+                    Some(progression) => progression,
+                    None if subclass_casts() => "1/3",
+                    None => return None,
+                };
+                Some((cc, class, progression))
+            })
+            .collect();
+        if casters.len() > 1 {
+            let caster_level = casters
+                .iter()
+                .map(|(cc, class, progression)| {
+                    let round_up = class.source_slug.eq_ignore_ascii_case("XPHB");
+                    multiclass_caster_level(progression, cc.level, round_up)
+                })
+                .sum();
+            return spell_slots_max("full", caster_level, slot_idx);
+        }
+        // Slots per class level: the class's own table when it is loaded.
+        let from_table = |table: &[Vec<u8>], level: i32| {
+            table
                 .get((level as usize).saturating_sub(1))
                 .and_then(|row| row.get(slot_idx))
                 .copied()
                 .unwrap_or(0)
-        } else {
-            crate::models::rules::spell_slots_max(&self.char_caster_progression, level, slot_idx)
+        };
+        match casters.first() {
+            // One caster among several classes: only its own level counts.
+            Some((cc, _, _))
+                if cc.class_id == self.active_class_id && !self.char_spell_slots.is_empty() =>
+            {
+                from_table(&self.char_spell_slots, cc.level)
+            }
+            Some((cc, _, progression)) => spell_slots_max(progression, cc.level, slot_idx),
+            None if !self.char_spell_slots.is_empty() => {
+                from_table(&self.char_spell_slots, total_level)
+            }
+            None => spell_slots_max(&self.char_caster_progression, total_level, slot_idx),
         }
+    }
+
+    /// Warlock slots, when the character has any.
+    pub fn pact_magic(&self) -> Option<&crate::models::character::PactMagicSlots> {
+        self.char_spellcasting_slots.as_ref()?.pact_magic.as_ref()
     }
 
     /// The ability that governs spellcasting for the character's class.
@@ -787,15 +936,7 @@ impl App {
         if let Some(class) = self.classes.iter().find(|cl| cl.id == self.active_class_id)
             && let Some(ability) = &class.spellcasting_ability
         {
-            return Some(match ability.to_lowercase().as_str() {
-                "strength" => "str",
-                "dexterity" => "dex",
-                "constitution" => "con",
-                "intelligence" => "int",
-                "wisdom" => "wis",
-                "charisma" => "cha",
-                _ => "cha",
-            });
+            return crate::models::rules::ability_key(ability);
         }
         // Fallback based on class name
         match self.char_class_name.to_lowercase().as_str() {
@@ -843,22 +984,33 @@ impl App {
             None => return Vec::new(),
         };
 
+        // The backend's own numbers also cover casting subclasses.
+        if !self.active_sheet_spellcasting.is_empty() {
+            return self
+                .active_sheet_spellcasting
+                .iter()
+                .map(|s| {
+                    let score = crate::models::rules::ch_ability_score(character, &s.ability);
+                    (
+                        s.class_name.clone(),
+                        crate::models::rules::ability_modifier(score),
+                        s.attack_bonus,
+                        s.save_dc,
+                    )
+                })
+                .collect();
+        }
+
         let mut results = Vec::new();
         // For each class entry in char_classes
         for cc in &self.char_classes {
             // Find class name and spellcasting ability from compendium
             if let Some(class_data) = self.classes.iter().find(|c| c.id == cc.class_id)
-                && let Some(ability_name) = &class_data.spellcasting_ability
+                && let Some(ability_key) = class_data
+                    .spellcasting_ability
+                    .as_deref()
+                    .and_then(crate::models::rules::ability_key)
             {
-                let ability_key = match ability_name.to_lowercase().as_str() {
-                    "strength" => "str",
-                    "dexterity" => "dex",
-                    "constitution" => "con",
-                    "intelligence" => "int",
-                    "wisdom" => "wis",
-                    "charisma" => "cha",
-                    _ => "cha",
-                };
                 let score = crate::models::rules::ch_ability_score(character, ability_key);
                 let modifier = crate::models::rules::ability_modifier(score);
                 // The character's real level (sum of the class levels).
@@ -912,6 +1064,74 @@ impl App {
     }
 
     /// Helper to resolve feat / item / spell name
+    /// The character's background. Looked up by id, because two editions of
+    /// a background share one name.
+    pub fn background(&self) -> Option<&Background> {
+        let id = self.active_character.as_ref()?.background_id?;
+        self.backgrounds.iter().find(|b| b.id == id)
+    }
+
+    /// Classes the character has, each with whether it is the primary one.
+    pub fn classes_taken(&self) -> Vec<(&Class, bool)> {
+        let by_id = |id: i32| self.classes.iter().find(|c| c.id == id);
+        if self.char_classes.is_empty() {
+            return by_id(self.active_class_id)
+                .map(|class| (class, true))
+                .into_iter()
+                .collect();
+        }
+        let primary = self
+            .char_classes
+            .iter()
+            .position(|cc| cc.is_primary)
+            .unwrap_or(0);
+        let mut taken: Vec<_> = self
+            .char_classes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, cc)| Some((by_id(cc.class_id)?, i == primary)))
+            .collect();
+        taken.sort_by_key(|(_, is_primary)| !is_primary);
+        taken
+    }
+
+    /// Hit dice of every class as `(die size, total, used)`, smallest die
+    /// first. Classes with the same die share one pool.
+    pub fn hit_dice(&self) -> Vec<(i32, i32, i32)> {
+        let class = |id: i32| self.classes.iter().find(|c| c.id == id);
+        let mut totals = std::collections::BTreeMap::new();
+        for cc in &self.char_classes {
+            if let Some(c) = class(cc.class_id) {
+                *totals.entry(c.hit_die).or_insert(0) += cc.level;
+            }
+        }
+        if totals.is_empty() {
+            let die = class(self.active_class_id).map_or(8, |c| c.hit_die);
+            totals.insert(die, self.active_total_level.unwrap_or(1));
+        }
+        totals
+            .into_iter()
+            .map(|(die, total)| {
+                let used = hit_die_index(die).map_or(0, |i| self.hit_dice_used[i] as i32);
+                (die, total, used.min(total))
+            })
+            .collect()
+    }
+
+    /// The primary entry of `char_classes`; its position says nothing.
+    pub fn primary_char_class(&self) -> Option<&crate::models::character::CharacterClass> {
+        self.char_classes
+            .iter()
+            .find(|cc| cc.is_primary)
+            .or(self.char_classes.first())
+    }
+
+    pub fn primary_class(&self) -> Option<&Class> {
+        self.classes_taken()
+            .into_iter()
+            .find_map(|(class, is_primary)| is_primary.then_some(class))
+    }
+
     pub fn feat_name(&self, feat_id: i32) -> String {
         self.all_feats
             .iter()
@@ -1013,6 +1233,15 @@ impl App {
 
         // Apply: add missing spells and mark existing as prepared
         for (spell_id, source_name) in &to_add {
+            // Another printing of the same spell counts as already known.
+            let name_of = |id: i32| self.all_spells.iter().find(|s| s.id == id).map(|s| &s.name);
+            let name = name_of(*spell_id);
+            let known = self
+                .char_spells
+                .iter()
+                .map(|cs| cs.spell_id)
+                .find(|id| id == spell_id || (name.is_some() && name_of(*id) == name));
+            let spell_id = &known.unwrap_or(*spell_id);
             if !self.char_spells.iter().any(|cs| cs.spell_id == *spell_id) {
                 let character_id = self.active_character.as_ref().map(|c| c.id);
                 if let Some(cid) = character_id {
@@ -1029,6 +1258,7 @@ impl App {
                                     character_id: cid,
                                     spell_id: *spell_id,
                                     is_prepared: true,
+                                    ..Default::default()
                                 });
                         }
                     }
@@ -1057,7 +1287,7 @@ impl App {
     /// ```json
     /// [{"prepared": {"2": ["divine smite|xphb"], "5": ["find steed|xphb"]}}]
     /// ```
-    fn collect_additional_spells(
+    pub(crate) fn collect_additional_spells(
         additional: &serde_json::Value,
         char_level: i32,
         all_spells: &[crate::models::compendium::Spell],
@@ -1095,10 +1325,18 @@ impl App {
                             Some(s) => s,
                             None => continue,
                         };
-                        let spell_name = raw_name.split('|').next().unwrap_or(raw_name).trim();
+                        // "fireball|xphb": the same name exists in several books.
+                        let mut parts = raw_name.split('|').map(str::trim);
+                        let spell_name = parts.next().unwrap_or(raw_name);
+                        let book = parts.next().unwrap_or("");
+                        let named = |s: &&crate::models::compendium::Spell| {
+                            s.name.eq_ignore_ascii_case(spell_name)
+                        };
                         if let Some(spell) = all_spells
                             .iter()
-                            .find(|s| s.name.eq_ignore_ascii_case(spell_name))
+                            .filter(named)
+                            .find(|s| s.source_slug.eq_ignore_ascii_case(book))
+                            .or_else(|| all_spells.iter().find(named))
                             && !out.iter().any(|(id, _)| *id == spell.id)
                         {
                             out.push((spell.id, source_name.to_string()));
@@ -1234,6 +1472,12 @@ impl App {
             .iter()
             .filter(|(_, src)| src.as_str() != "Spellbook")
             .map(|(id, _)| *id)
+            .chain(
+                self.char_spells
+                    .iter()
+                    .filter(|cs| cs.always_prepared)
+                    .map(|cs| cs.spell_id),
+            )
             .collect()
     }
 
@@ -1460,6 +1704,7 @@ impl App {
             bg_ability_bonuses: b.bg_ability_bonuses,
             background_feat_id: b.background_feat_id,
             background_skill_replacements: b.background_skill_replacements.clone(),
+            grant_choices: b.grant_choices.clone(),
             species_id: b.race_id,
             lineage_id: b.lineage_id,
             race_lineage_id: b.race_lineage_id,
@@ -1474,10 +1719,13 @@ impl App {
             chosen_languages: b.chosen_languages.clone(),
             abilities: b.abilities,
             bg_ability_bonuses_applied: b.bg_ability_bonuses,
-            equipment_option: b.equipment_option,
-            starting_gold: b.starting_gold,
+            equipment_picks: b.equipment_picks.clone(),
+            equipment_skipped: b.equipment_skipped,
+            spell_picks: b.spell_picks.clone(),
             hp_method: b.hp_method.as_wire().to_string(),
             expertise_choice: b.expertise_choice.clone(),
+            structured_asi_choices: b.structured_asi_choices.clone(),
+            multiclass_entries: b.multiclass_entries.clone(),
         }
     }
 
@@ -1502,6 +1750,7 @@ impl App {
         b.bg_ability_bonuses = d.bg_ability_bonuses;
         b.background_feat_id = d.background_feat_id;
         b.background_skill_replacements = d.background_skill_replacements.clone();
+        b.grant_choices = d.grant_choices.clone();
         b.race_id = d.species_id;
         b.lineage_id = d.lineage_id;
         b.race_lineage_id = d.race_lineage_id;
@@ -1515,13 +1764,38 @@ impl App {
         b.known_spells = d.known_spells.clone();
         b.chosen_languages = d.chosen_languages.clone();
         b.abilities = d.abilities;
-        b.equipment_option = d.equipment_option;
-        b.starting_gold = d.starting_gold;
+        // Past the Abilities step the scores are the player's own.
+        if d.step_index > CharacterCreationStep::Abilities.to_index() {
+            b.ability_scores = d.abilities;
+            let mut sorted = d.abilities;
+            sorted.sort_unstable();
+            if sorted == [8, 10, 12, 13, 14, 15] {
+                b.ability_method = crate::models::app_state::AbilityMethod::StandardArray;
+                b.standard_scores = Some(d.abilities);
+            } else {
+                b.ability_method = crate::models::app_state::AbilityMethod::Manual;
+            }
+        }
+        b.equipment_picks = d.equipment_picks.clone();
+        b.equipment_skipped = d.equipment_skipped;
+        b.spell_picks = d.spell_picks.clone();
         b.hp_method = match d.hp_method.as_str() {
             "auto" => crate::app::submission::HpMethod::Auto,
             _ => crate::app::submission::HpMethod::Average,
         };
         b.expertise_choice = d.expertise_choice.clone();
+        b.structured_asi_choices = d.structured_asi_choices.clone();
+        b.multiclass_entries = d.multiclass_entries.clone();
+        // The draft stores the species feat as a pick, by name.
+        self.sync_species_feat();
+        let b = &mut self.builder;
+        // A subclass without a confirmed class is meaningless; repairs drafts
+        // saved while the right pane could confirm a subclass with no class.
+        if b.class_id.is_none() && b.multiclass_entries.is_empty() {
+            b.subclass_id = None;
+        }
+        b.active_multiclass_index = 0;
+        b.adding_multiclass = false;
         b.draft_id = None; // never a server draft
         b.focus_index = 0;
     }
@@ -1530,6 +1804,11 @@ impl App {
     ///
     /// Returns `true` on success. Never performs a network call.
     pub fn save_draft(&mut self) -> bool {
+        // Editing an existing character: the server is the source of truth, so
+        // the local create-draft file is neither written nor touched.
+        if self.builder.is_edit_mode() {
+            return true;
+        }
         let draft = self.to_draft();
         let path = crate::app::draft::draft_path();
         match crate::app::draft::save_to(&path, &draft) {
@@ -1557,13 +1836,137 @@ impl App {
 // ── Unit Tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn test_app() -> App {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let _guard = rt.enter();
         App::new(ApiClient::new(), rt.handle().clone())
+    }
+
+    #[test]
+    fn save_draft_is_a_noop_in_edit_mode() {
+        crate::test_env::ensure();
+        let _lock = crate::test_env::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("cad_edit_draft_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // SAFETY: serialized by ENV_LOCK; restored below.
+        let saved = std::env::var_os("XDG_DATA_HOME");
+        unsafe { std::env::set_var("XDG_DATA_HOME", &dir) };
+        let path = crate::app::draft::draft_path();
+        assert!(
+            path.starts_with(&dir),
+            "draft path must be under the temp dir"
+        );
+
+        let mut app = test_app();
+        // An existing create draft must survive untouched.
+        app.builder.name.set_value("Create Draft");
+        assert!(app.save_draft());
+        let before = std::fs::read_to_string(&path).expect("create draft written");
+
+        app.builder.name.set_value("Edited Name");
+        app.builder.mode = crate::models::app_state::BuilderMode::Edit {
+            character_id: uuid::Uuid::nil(),
+            baseline: Box::new(crate::app::submission::EditBaseline {
+                character_id: uuid::Uuid::nil(),
+                character: crate::models::character::Character::default(),
+                name: "Old".into(),
+                class_id: None,
+                level: 1,
+                subclass_id: None,
+                classes: Vec::new(),
+                proficiencies: Vec::new(),
+                completed_points: Vec::new(),
+                weapon_mastery_choices: Vec::new(),
+                known_spells: Vec::new(),
+            }),
+        };
+        assert!(app.save_draft(), "edit-mode save_draft must report success");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+        // With no prior draft, edit mode must not create one.
+        let _ = std::fs::remove_file(&path);
+        assert!(app.save_draft());
+        assert!(
+            !path.exists(),
+            "edit mode must not write builder_draft.json"
+        );
+
+        // SAFETY: still serialized by ENV_LOCK.
+        if let Some(saved) = saved {
+            unsafe { std::env::set_var("XDG_DATA_HOME", saved) };
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn app_draft_roundtrip_restores_structured_asi_choices() {
+        use crate::models::app_state::BuilderAsiChoice;
+        let mut app = test_app();
+        app.builder.structured_asi_choices = vec![BuilderAsiChoice {
+            class_id: 3,
+            level: 8,
+            bumps: [0; 6],
+            feat_id: Some(17),
+            label: "Alert".into(),
+        }];
+        let draft = app.to_draft();
+        let mut fresh = test_app();
+        fresh.apply_draft(&draft);
+        assert_eq!(
+            fresh.builder.structured_asi_choices,
+            app.builder.structured_asi_choices
+        );
+    }
+
+    #[test]
+    fn app_draft_roundtrip_restores_multiclass_entries() {
+        use crate::models::app_state::BuilderClassEntry;
+        let mut app = test_app();
+        app.builder.multiclass_entries = vec![BuilderClassEntry {
+            class_id: 1,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level: 5,
+            subclass_id: Some(133),
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        }];
+        let draft = app.to_draft();
+        let mut fresh = test_app();
+        fresh.apply_draft(&draft);
+        assert_eq!(
+            fresh.builder.multiclass_entries,
+            app.builder.multiclass_entries
+        );
+    }
+
+    #[test]
+    fn apply_draft_drops_subclass_when_no_class_is_confirmed() {
+        let mut src = test_app();
+        src.builder.class_id = None;
+        src.builder.multiclass_entries.clear();
+        src.builder.subclass_id = Some(133);
+        let draft = src.to_draft();
+        let mut fresh = test_app();
+        fresh.apply_draft(&draft);
+        assert_eq!(fresh.builder.class_id, None);
+        assert_eq!(fresh.builder.subclass_id, None);
+    }
+
+    #[test]
+    fn apply_draft_keeps_subclass_when_class_is_confirmed() {
+        let mut src = test_app();
+        src.builder.class_id = Some(1);
+        src.builder.subclass_id = Some(133);
+        let draft = src.to_draft();
+        let mut fresh = test_app();
+        fresh.apply_draft(&draft);
+        assert_eq!(fresh.builder.subclass_id, Some(133));
     }
 
     fn set_skills(app: &mut App, class: &[&str], species: Option<&str>, feat: &[&str]) {
@@ -1636,6 +2039,7 @@ mod tests {
     fn test_spellcasting_prefers_backend_sheet_values() {
         let mut app = test_app();
         app.active_sheet_spellcasting = vec![crate::models::character_sheet::SheetSpellcasting {
+            class_id: None,
             class_name: "Wizard".into(),
             ability: "int".into(),
             save_dc: 16,
