@@ -34,6 +34,34 @@ pub struct Class {
     pub edition: Option<String>,
 }
 
+impl Class {
+    /// Prepared spells at a class level, from the "Prepared Spells" column of
+    /// the 2024 class table. `None` for classes without that column.
+    pub fn prepared_spells_at(&self, class_level: i32) -> Option<i32> {
+        self.table_value(&["Prepared Spells"], class_level)
+    }
+
+    /// A number from the class table: the column with one of these labels.
+    pub fn table_value(&self, labels: &[&str], class_level: i32) -> Option<i32> {
+        let row = usize::try_from(class_level).ok()?.checked_sub(1)?;
+        self.class_table.iter().flatten().find_map(|group| {
+            let column = group
+                .get("colLabels")?
+                .as_array()?
+                .iter()
+                .position(|label| {
+                    label.as_str().is_some_and(|l| {
+                        labels.contains(&crate::utils::clean_5etools_markup(l).as_str())
+                    })
+                })?;
+            let cell = group.get("rows")?.get(row)?.get(column)?;
+            cell.as_i64()
+                .or_else(|| cell.as_str()?.trim().parse().ok())
+                .map(|n| n as i32)
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClassFeature {
     pub id: i32,
@@ -209,6 +237,22 @@ pub struct Feat {
     pub ability: Option<JsonValue>,
     pub entries: JsonValue,
     pub has_uses: bool,
+}
+
+// ── Optional feature ──
+
+/// A class option from the compendium: an Eldritch Invocation, a Metamagic, ...
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OptionalFeature {
+    pub id: i32,
+    pub name: String,
+    /// Empty when the backend predates this field.
+    #[serde(default)]
+    pub source_slug: String,
+    /// "EI" for invocations, "MM" for metamagic.
+    pub feature_type: String,
+    pub prerequisite: Option<JsonValue>,
+    pub entries: JsonValue,
 }
 
 // ── Item ──

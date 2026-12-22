@@ -138,6 +138,38 @@ impl ApiClient {
         self.handle_empty_response(resp).await
     }
 
+    /// Update one spell row (one source of a spell).
+    pub async fn update_spell_entry(
+        &self,
+        character_id: Uuid,
+        entry_id: i64,
+        req: &UpdateSpellRequest,
+    ) -> Result<CharacterSpell, ApiError> {
+        let resp = self
+            .auth_patch(&format!(
+                "/characters/{character_id}/spell-entries/{entry_id}"
+            ))
+            .json(req)
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    /// Remove one spell row, keeping the same spell from other sources.
+    pub async fn remove_spell_entry(
+        &self,
+        character_id: Uuid,
+        entry_id: i64,
+    ) -> Result<(), ApiError> {
+        let resp = self
+            .auth_delete(&format!(
+                "/characters/{character_id}/spell-entries/{entry_id}"
+            ))
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
     // ── Inventory ──
 
     pub async fn get_inventory(&self, character_id: Uuid) -> Result<Vec<InventoryItem>, ApiError> {
@@ -220,6 +252,32 @@ impl ApiClient {
         self.handle_response(resp).await
     }
 
+    pub async fn get_spellcasting_slots(
+        &self,
+        character_id: Uuid,
+    ) -> Result<crate::models::character::SpellcastingSlots, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{character_id}/spellcasting/slots"))
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn patch_pact_slots(
+        &self,
+        character_id: Uuid,
+        expended: i32,
+    ) -> Result<crate::models::character::SpellcastingSlots, ApiError> {
+        let resp = self
+            .auth_patch(&format!(
+                "/characters/{character_id}/spellcasting/pact-slots"
+            ))
+            .json(&json!({ "expended": expended }))
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
     pub async fn get_hit_dice(
         &self,
         character_id: Uuid,
@@ -231,7 +289,17 @@ impl ApiClient {
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(Vec::new());
         }
-        self.handle_response(resp).await
+        let hit_dice: crate::models::character::HitDiceResponse =
+            self.handle_response(resp).await?;
+        Ok(hit_dice
+            .dice
+            .into_iter()
+            .map(|d| crate::models::CharacterHitDice {
+                character_id,
+                die_size: d.die_size,
+                expended: d.expended,
+            })
+            .collect())
     }
 
     pub async fn patch_spell_slot(
@@ -343,6 +411,32 @@ impl ApiClient {
         self.handle_response(resp).await
     }
 
+    /// GET /characters/{id}/weapon-masteries
+    /// List a character's weapon masteries (id, mastery_name, source_level, ...).
+    pub async fn get_weapon_masteries(
+        &self,
+        character_id: Uuid,
+    ) -> Result<Vec<serde_json::Value>, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{character_id}/weapon-masteries"))
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    /// GET /characters/{id}/optional-features
+    /// Invocations and metamagic the character has picked.
+    pub async fn get_character_optional_features(
+        &self,
+        character_id: Uuid,
+    ) -> Result<Vec<crate::models::character::CharacterOptionalFeature>, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{character_id}/optional-features"))
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
     /// PUT /characters/{id}/weapon-masteries
     /// Replace weapon masteries for a character.
     #[allow(dead_code)]
@@ -435,10 +529,13 @@ impl ApiClient {
     pub async fn short_rest(&self, character_id: Uuid) -> Result<Character, ApiError> {
         let resp = self
             .auth_post(&format!("/characters/{character_id}/short-rest"))
-            .json(&json!({ "hit_dice_spent": {} }))
+            // Hit dice are spent one by one with `h`, so the rest itself
+            // neither spends dice nor heals.
+            .json(&json!({ "healing": "none" }))
             .send()
             .await?;
-        self.handle_response(resp).await
+        let rest: crate::models::character::ShortRestResponse = self.handle_response(resp).await?;
+        Ok(rest.character)
     }
 
     pub async fn patch_resource_uses(
