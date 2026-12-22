@@ -144,20 +144,6 @@ pub fn run(args: Vec<String>) -> i32 {
     // 3) Build the driver (TempEnv active: XDG_* and HOME are redirected).
     let mut driver = Driver::with_url(args.width, args.height, url);
 
-    // 4) CWD -> the temporary work folder: the app's CWD-relative log files
-    //    (api_error.log, api_debug.log, deserialize_err.log,
-    //    draft_payload.log) land in the temp dir and are removed with it
-    //    when the driver (and its TempEnv) is dropped.
-    let work = driver.work_dir();
-    if let Err(e) = std::fs::create_dir_all(&work) {
-        eprintln!("folder kerja tidak bisa dibuat {}: {e}", work.display());
-        return 2;
-    }
-    if let Err(e) = std::env::set_current_dir(&work) {
-        eprintln!("CWD tidak bisa diubah ke {}: {e}", work.display());
-        return 2;
-    }
-
     let report = run_scenario(&mut driver, &scenario);
     print!("{}", report.log);
     println!("{}", report.summary());

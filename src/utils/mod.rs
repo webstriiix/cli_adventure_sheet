@@ -1,3 +1,4 @@
+pub mod logs;
 pub mod proficiency;
 pub mod server;
 pub mod spell_info;

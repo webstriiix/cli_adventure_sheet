@@ -547,14 +547,10 @@ pub fn handle_edit_character_key(app: &mut App, key: KeyEvent) {
         let rt = app.rt.clone();
         // Log update payload for debugging level-up saves
         if let Ok(payload) = serde_json::to_string_pretty(&req) {
-            let _ = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open("draft_payload.log")
-                .and_then(|mut f| {
-                    use std::io::Write;
-                    writeln!(f, "UPDATE /characters/{} => {}\n", id, payload)
-                });
+            crate::utils::logs::append(
+                "draft_payload.log",
+                &format!("UPDATE /characters/{id} => {payload}"),
+            );
         }
 
         match rt.block_on(app.client.update_character(id, &req)) {

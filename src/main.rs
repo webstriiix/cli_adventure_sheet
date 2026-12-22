@@ -22,10 +22,33 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 
 use app::App;
 
+const HELP: &str = "\
+Character sheets for fifth edition games, in the terminal.
+The app needs an Adventure Sheets server and asks for its address.
+
+Usage: cli_adventure_sheet [--help | --version]
+
+Environment:
+  CAD_API_URL  server address for this run, instead of the saved one
+
+Logs are kept in ~/.local/state/cli-adventure-sheet on Linux.";
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version" | "-V") => {
+            println!("cli_adventure_sheet {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("--help" | "-h") => {
+            println!("{HELP}");
+            return Ok(());
+        }
+        _ => {}
+    }
+
     // Headless scenario entry point (`--headless <file>`), active only with
-    // the `headless` cargo feature. It runs BEFORE the log directory, raw
-    // mode, tracing and the tokio runtime are set up: the driver owns its
+    // the `headless` cargo feature. It runs BEFORE raw mode, tracing
+    // and the tokio runtime are set up: the driver owns its
     // own runtime, and `Handle::block_on` panics inside one, so it runs on
     // a fresh OS thread. Any other first argument leaves main() untouched.
     #[cfg(feature = "headless")]
@@ -47,18 +70,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    // Ensure logs directory exists
-    std::fs::create_dir_all("logs")?;
-
-    // Set up non-blocking file appender that writes to logs/tui.log in append mode
-    let file_appender = tracing_appender::rolling::never("logs", "tui.log");
-    let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
-
-    // Initialize formatting subscriber to write to the file only without ANSI colors
-    tracing_subscriber::fmt()
-        .with_writer(non_blocking)
-        .with_ansi(false)
-        .init();
+    // Trace to a file only, because stdout belongs to the TUI. The app also runs
+    // when the file cannot be opened.
+    let _guard = utils::logs::open("tui.log").ok().map(|file| {
+        let (non_blocking, guard) = tracing_appender::non_blocking(file);
+        tracing_subscriber::fmt()
+            .with_writer(non_blocking)
+            .with_ansi(false)
+            .init();
+        guard
+    });
 
     // Create a tokio runtime for async API calls (separate from the main thread)
     let rt = tokio::runtime::Runtime::new()?;

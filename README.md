@@ -27,6 +27,13 @@ In this version the CLI app primarily supports:
 - Rust 1.93.0+ (2024 edition)
 - A running instance of the Adventure Sheets API backend
 
+## Installing on Arch Linux
+
+The package files are attached to every
+[release](https://github.com/webstriiix/cli_adventure_sheet/releases) as
+`PKGBUILD`. Save `PKGBUILD` in an empty folder and run
+`makepkg -si` there. It installs the finished program, so nothing is compiled.
+
 ## Building
 
 ```bash
@@ -67,6 +74,12 @@ never asks for database credentials.
 - `CAD_API_URL` overrides the saved address for one run:
   `CAD_API_URL=https://test.example.com cli_adventure_sheet`.
 - The address is stored in `~/.config/cli-adventure-sheet/config.json` on Linux.
+
+## Logs
+
+Logs are kept in `~/.local/state/cli-adventure-sheet` on Linux. A log that
+grows past 1 MB is moved to `<name>.old`. Only your user can read them, but they
+contain character data, so look through them before sharing.
 
 ## Importing a character
 

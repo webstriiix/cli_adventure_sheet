@@ -49,15 +49,10 @@ fn api_base_url() -> String {
 /// A guard that redirects the app's storage directories into a temporary
 /// folder and restores the previous environment when dropped.
 ///
-/// Redirected variables: `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`
-/// and `HOME`. `HOME` is redirected as well because the `directories` crate
+/// Redirected variables: `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+/// `XDG_STATE_HOME` (logs) and `HOME`. `HOME` is redirected as well because the `directories` crate
 /// falls back to it, and so that a missing `XDG_*` never reaches the real
 /// home directory.
-///
-/// The CWD is **not** changed here: the app writes a few log files relative
-/// to it (`api_debug.log`, `api_error.log`, `deserialize_err.log`,
-/// `draft_payload.log`, `logs/tui.log`), so a scenario that wants them
-/// isolated must change the CWD itself.
 pub struct TempEnv {
     _guard: MutexGuard<'static, ()>,
     dir: PathBuf,
@@ -80,14 +75,15 @@ impl TempEnv {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        for sub in ["cache", "config", "data", "home"] {
+        for sub in ["cache", "config", "data", "state", "home"] {
             let _ = std::fs::create_dir_all(dir.join(sub));
         }
 
-        let vars: [(&'static str, PathBuf); 4] = [
+        let vars: [(&'static str, PathBuf); 5] = [
             ("XDG_CACHE_HOME", dir.join("cache")),
             ("XDG_CONFIG_HOME", dir.join("config")),
             ("XDG_DATA_HOME", dir.join("data")),
+            ("XDG_STATE_HOME", dir.join("state")),
             ("HOME", dir.join("home")),
         ];
 
@@ -181,16 +177,6 @@ impl Driver {
     /// The API base URL this driver points at (see [`Driver::with_url`]).
     pub fn base_url(&self) -> &str {
         &self.base_url
-    }
-
-    /// The CWD-relative work folder inside the temporary directory.
-    ///
-    /// The app writes a few log files relative to the process CWD
-    /// (`api_error.log`, `api_debug.log`, `deserialize_err.log`,
-    /// `draft_payload.log`); the `--headless` CLI moves the CWD here so those
-    /// files land in the temp dir and are removed with it.
-    pub fn work_dir(&self) -> PathBuf {
-        self._env.dir().join("work")
     }
 
     /// Redraw the app into the test backend.
