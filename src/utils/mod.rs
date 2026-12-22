@@ -1,4 +1,5 @@
 pub mod proficiency;
+pub mod server;
 pub mod spell_info;
 pub mod storage;
 pub mod text;

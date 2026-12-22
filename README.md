@@ -39,7 +39,7 @@ To embed a custom API URL at compile time:
 API_URL="https://your-server.com/api/v1" cargo build --release
 ```
 
-If `API_URL` is not set, it defaults to `http://localhost:8080/api/v1`.
+Without `API_URL`, the app asks for the server address the first time it starts.
 
 ## Usage
 
@@ -52,6 +52,21 @@ Or run the compiled binary directly:
 ```bash
 ./target/release/cli_adventure_sheet
 ```
+
+## Choosing a server
+
+The first time it starts, the app asks for the address of your Adventure Sheets
+backend, such as `https://dnd.example.com` or `localhost:8080`. It checks that
+the server answers, saves the address, and continues to the login screen. It
+never asks for database credentials.
+
+- To change the server, press `F3` on the login screen or `S` on the character
+  list.
+- Login, offline characters, and the unfinished builder draft are kept
+  separately for each server, so you can switch back without logging in again.
+- `CAD_API_URL` overrides the saved address for one run:
+  `CAD_API_URL=https://test.example.com cli_adventure_sheet`.
+- The address is stored in `~/.config/cli-adventure-sheet/config.json` on Linux.
 
 ## Importing a character
 

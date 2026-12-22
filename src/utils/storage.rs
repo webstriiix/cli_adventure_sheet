@@ -2,7 +2,8 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use crate::models::actions::CharacterActionsResponse;
 use crate::models::character::{
@@ -99,29 +100,114 @@ pub struct CompendiumCache {
     pub optional_features: Vec<OptionalFeature>,
 }
 
+/// Settings of the app itself, shared by all servers.
+#[derive(Debug, Serialize, Deserialize, Default)]
+pub struct Config {
+    /// Base URL of the server, including `/api/v1`.
+    #[serde(default)]
+    pub server_url: Option<String>,
+}
+
+fn project_dirs() -> Option<ProjectDirs> {
+    let dirs = ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")?;
+    #[cfg(test)]
+    for dir in [dirs.config_dir(), dirs.cache_dir(), dirs.data_dir()] {
+        crate::test_env::assert_test_storage_path(dir);
+    }
+    Some(dirs)
+}
+
+fn config_path() -> Option<PathBuf> {
+    Some(project_dirs()?.config_dir().join("config.json"))
+}
+
+pub fn load_config() -> Config {
+    config_path()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|content| serde_json::from_str(&content).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_config(config: &Config) -> io::Result<()> {
+    let path = config_path().ok_or(io::ErrorKind::NotFound)?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, serde_json::to_string_pretty(config)?)
+}
+
+/// Older versions knew one server and kept its data directly in the app's
+/// folders. Move that data to the folders of `server_url`, the only server it
+/// can be from, and keep using that server.
+pub fn adopt_data_without_server(server_url: &str) {
+    let Some(dirs) = project_dirs() else { return };
+    if config_path().is_none_or(|path| path.exists()) {
+        return;
+    }
+    let mut files: Vec<PathBuf> = Vec::new();
+    for dir in [dirs.config_dir(), dirs.cache_dir()] {
+        let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+        files.extend(
+            entries
+                .map(|entry| entry.path())
+                .filter(|path| path.is_file() && path.extension().is_some_and(|e| e == "json")),
+        );
+    }
+    let draft = crate::app::draft::draft_read_path();
+    if files.is_empty() && !draft.exists() {
+        return;
+    }
+
+    let Some(storage) = StorageManager::for_server(server_url) else {
+        return;
+    };
+    let mut moves: Vec<(PathBuf, PathBuf)> = vec![(draft, storage.draft_path())];
+    for from in files {
+        let Some(name) = from.file_name() else {
+            continue;
+        };
+        let dir = if from.starts_with(dirs.cache_dir()) {
+            &storage.cache_dir
+        } else {
+            &storage.config_dir
+        };
+        moves.push((from.clone(), dir.join(name)));
+    }
+    for (from, to) in moves {
+        if from.exists() && !to.exists() {
+            let _ = fs::rename(from, to);
+        }
+    }
+    let _ = save_config(&Config {
+        server_url: Some(server_url.to_string()),
+    });
+}
+
+/// Local data of one server. Tokens, characters and drafts hold ids that mean
+/// nothing, or something else, on another server.
 pub struct StorageManager {
     config_dir: PathBuf,
     cache_dir: PathBuf,
+    data_dir: PathBuf,
 }
 
 impl StorageManager {
-    pub fn new() -> Option<Self> {
-        let proj_dirs = ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")?;
-        let config_dir = proj_dirs.config_dir().to_path_buf();
-        let cache_dir = proj_dirs.cache_dir().to_path_buf();
-        #[cfg(test)]
-        {
-            crate::test_env::assert_test_storage_path(&config_dir);
-            crate::test_env::assert_test_storage_path(&cache_dir);
-        }
+    pub fn for_server(base_url: &str) -> Option<Self> {
+        let proj_dirs = project_dirs()?;
+        let server = PathBuf::from("servers").join(super::server::storage_key(base_url));
+        let config_dir = proj_dirs.config_dir().join(&server);
+        let cache_dir = proj_dirs.cache_dir().join(&server);
+        let data_dir = proj_dirs.data_dir().join(&server);
 
         // Ensure directories exist
         let _ = fs::create_dir_all(&config_dir);
         let _ = fs::create_dir_all(&cache_dir);
+        let _ = fs::create_dir_all(&data_dir);
 
         Some(Self {
             config_dir,
             cache_dir,
+            data_dir,
         })
     }
 
@@ -132,13 +218,19 @@ impl StorageManager {
         let _ = fs::create_dir_all(&cache_dir);
         Self {
             config_dir: cache_dir.clone(),
+            data_dir: cache_dir.clone(),
             cache_dir,
         }
     }
 
+    /// The unfinished character of the builder.
+    pub fn draft_path(&self) -> PathBuf {
+        self.data_dir.join("builder_draft.json")
+    }
+
     // ── Session (Auth Token) ──
 
-    fn session_path(&self) -> PathBuf {
+    pub fn session_path(&self) -> PathBuf {
         self.config_dir.join("session.json")
     }
 
@@ -154,7 +246,7 @@ impl StorageManager {
     pub fn save_session(&self, session: &Session) {
         let path = self.session_path();
         if let Ok(content) = serde_json::to_string_pretty(session) {
-            let _ = fs::write(path, content);
+            let _ = write_private(&path, &content);
         }
     }
 
@@ -218,6 +310,22 @@ impl StorageManager {
         }
         serde_json::from_value(value).ok()
     }
+}
+
+/// Write a file that only this user can read.
+fn write_private(path: &Path, content: &str) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(0o600);
+        // `mode` only counts for a new file.
+        if path.exists() {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    options.open(path)?.write_all(content.as_bytes())
 }
 
 /// Types that carry a `version` field usable by

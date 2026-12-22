@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Screen {
+    Server,
     Login,
     CharacterList,
     CharacterBuilder,

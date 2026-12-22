@@ -21,7 +21,6 @@ use crossterm::{
 use ratatui::{Terminal, backend::CrosstermBackend};
 
 use app::App;
-use client::ApiClient;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Headless scenario entry point (`--headless <file>`), active only with
@@ -39,6 +38,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::process::exit(code);
         }
     }
+
+    let server = match app::server::at_startup() {
+        Ok(server) => server,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    };
 
     // Ensure logs directory exists
     std::fs::create_dir_all("logs")?;
@@ -64,8 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = Terminal::new(backend)?;
 
     // Create app with the runtime handle
-    let client = ApiClient::new();
-    let mut app = App::new(client, rt.handle().clone());
+    let mut app = App::start(server, rt.handle().clone());
 
     // Run loop
     let result = run_loop(&mut terminal, &mut app);
