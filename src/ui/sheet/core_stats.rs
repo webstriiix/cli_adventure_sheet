@@ -28,51 +28,33 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     ])
     .split(area);
 
-    let level = app
-        .active_total_level
-        .unwrap_or_else(|| crate::models::rules::level_from_xp(character.experience_pts));
-    let prof_bonus = app
-        .active_proficiency_bonus
-        .unwrap_or_else(|| crate::models::rules::proficiency_bonus(level));
-
     let dex_mod = crate::models::rules::ability_modifier(character.dexterity);
-    let wis_mod = crate::models::rules::ability_modifier(character.wisdom);
 
     let ac = app.calc_ac(dex_mod);
 
-    // Alert feat (2024 PHB): "Initiative Proficiency" — add proficiency bonus to initiative.
-    let has_alert = app.char_feats.iter().any(|cf| {
-        app.all_feats
-            .iter()
-            .find(|f| f.id == cf.feat_id)
-            .map(|f| f.name.eq_ignore_ascii_case("alert"))
-            .unwrap_or(false)
-    });
-    let initiative = dex_mod + if has_alert { prof_bonus } else { 0 };
+    let initiative = app.initiative();
+    let mut init_text = crate::models::rules::format_modifier(initiative.modifier);
+    if initiative.advantage {
+        init_text.push_str(" adv");
+    }
 
-    let speed = app.race_speed();
+    let speed = app.speed();
 
-    let hit_die = app
-        .classes
+    // The marked die is the one `h` spends; with a single type there is no choice.
+    let hit_dice = app.hit_dice();
+    let hd_str = hit_dice
         .iter()
-        .find(|c| c.name == app.char_class_name)
-        .map(|c| c.hit_die)
-        .unwrap_or(8);
-
-    let hit_die_idx = match hit_die {
-        6 => 0,
-        8 => 1,
-        10 => 2,
-        12 => 3,
-        _ => 1,
-    };
-    let hd_used = app.hit_dice_used[hit_die_idx];
-    let hd_str = format!(
-        "d{} ({}/{}) [h]  [S]hort/[L]ong Rest",
-        hit_die,
-        level - (hd_used as i32),
-        level
-    );
+        .enumerate()
+        .map(|(i, (die, total, used))| {
+            let mark = if hit_dice.len() > 1 && i == app.hit_die_selected {
+                "▸"
+            } else {
+                ""
+            };
+            format!("{mark}{}/{total} d{die}", total - used)
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
 
     // ── Combat Bar ──────────────────────────────────────────────────────────
     let combat_cols = Layout::horizontal([
@@ -90,9 +72,9 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
 
     for (i, (label, value)) in [
         ("  AC", format!("{ac}")),
-        ("  INIT", crate::models::rules::format_modifier(initiative)),
+        ("  INIT", init_text),
         ("  SPEED", format!("{speed} ft")),
-        ("  HIT DIE", hd_str),
+        ("  HIT DICE", hd_str),
     ]
     .iter()
     .enumerate()
@@ -279,24 +261,11 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     ));
     frame.render_widget(saves_header, chunks[4]);
 
-    // Fix: match by class name, not first class found
-    let class_prof_saves: Vec<String> = app
-        .classes
-        .iter()
-        .find(|c| c.name == app.char_class_name)
-        .and_then(|c| c.proficiency_saves.clone())
-        .unwrap_or_default();
-
     let save_spans: Vec<Span> = scores
         .iter()
         .enumerate()
         .flat_map(|(idx, (name, _score))| {
-            let (is_prof, is_exp, total) = character.get_saving_throw_modifier(
-                name,
-                &app.char_proficiencies,
-                &class_prof_saves,
-                level,
-            );
+            let (is_prof, is_exp, total) = app.saving_throw(character, name);
 
             let color = if is_exp {
                 Color::Yellow
@@ -345,22 +314,9 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_widget(senses_header, chunks[6]);
 
     // Passive Perception: 10 + WIS mod + prof bonus if proficient in Perception
-    let (perc_prof, _, perc_mod) = character.get_skill_modifier(
-        "perception",
-        "wis",
-        &app.char_proficiencies,
-        &app.char_chosen_skills,
-        &app.char_expertise_skills,
-        level,
-    );
-    let (invest_prof, _, invest_mod) = character.get_skill_modifier(
-        "investigation",
-        "int",
-        &app.char_proficiencies,
-        &app.char_chosen_skills,
-        &app.char_expertise_skills,
-        level,
-    );
+    let (perc_prof, _, perc_mod) = app.skill_check(character, "perception", "wis");
+    let (invest_prof, _, invest_mod) = app.skill_check(character, "investigation", "int");
+    let (insight_prof, _, insight_mod) = app.skill_check(character, "insight", "wis");
 
     // Check observant feat
     let has_observant = app.char_feats.iter().any(|cf| {
@@ -373,7 +329,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     let observant_bonus = if has_observant { 5 } else { 0 };
 
     let passive_perception = 10 + perc_mod + observant_bonus;
-    let passive_insight = 10 + wis_mod; // usually insight also gets bonus but logic was basic
+    let passive_insight = 10 + insight_mod;
     let passive_investigation = 10 + invest_mod + observant_bonus;
 
     let senses_text = Paragraph::new(vec![
@@ -395,6 +351,11 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
                 format!("{passive_insight}"),
                 Style::default().fg(Color::White),
             ),
+            if insight_prof {
+                Span::styled("  (proficient)", Style::default().fg(Color::Green))
+            } else {
+                Span::raw("")
+            },
         ]),
         Line::from(vec![
             Span::styled("  Passive Investigation: ", label_style),

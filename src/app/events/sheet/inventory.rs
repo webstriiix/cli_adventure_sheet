@@ -204,7 +204,7 @@ pub fn handle_inventory_key(app: &mut App, key: KeyEvent) {
                 ep: Some(character.ep),
                 sp: Some(character.sp),
                 cp: Some(character.cp),
-                ..UpdateCharacterRequest::from_character(&character, app.active_class_id)
+                ..UpdateCharacterRequest::from_character(&character)
             };
             let rt = app.rt.clone();
             let id = character.id;

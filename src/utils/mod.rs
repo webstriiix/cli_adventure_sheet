@@ -1,3 +1,5 @@
+pub mod proficiency;
+pub mod spell_info;
 pub mod storage;
 pub mod text;
 pub mod weapon_mastery;

@@ -3,12 +3,21 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{List, ListItem, Paragraph},
+    widgets::{List, ListItem, ListState, Paragraph},
 };
 
 use crate::app::App;
-use crate::models::actions::ActionEntry;
+use crate::app::actions_view::{
+    ActionRow, Activation, AttackRow, FeatureRow, SharedPool, SpellRef, Uses, ordinal,
+};
 use crate::models::app_state::ActionsSubTab;
+
+/// Widths of the attack table: name, range, hit/DC, damage, type. The notes
+/// column takes whatever is left.
+const COLUMNS: [usize; 5] = [22, 16, 8, 18, 22];
+const INDENT: &str = "  ";
+/// Features show this many lines of text; the rest is in the detail popup.
+const FEATURE_LINES: usize = 2;
 
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let chunks = Layout::vertical([
@@ -18,61 +27,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     .split(area);
 
     render_nav_bar(app, frame, chunks[0]);
-
-    let local_actions = app.derive_actions();
-
-    if let Some(ref actions) = app.char_actions {
-        if app.actions_sub_tab == ActionsSubTab::LimitedUse {
-            let mut limited = actions.limited_use.clone();
-            // Merge derived limited-use actions (like LOH/CD) if not present
-            for la in local_actions {
-                if la.max_uses.is_some() && !limited.iter().any(|a| a.name == la.name) {
-                    limited.push(la);
-                }
-            }
-            render_limited_use_list(app, &limited, frame, chunks[1]);
-        } else {
-            let list = match app.actions_sub_tab {
-                ActionsSubTab::All => {
-                    let mut all = actions.all.clone();
-                    // Avoid duplicates if Unarmed Strike is already there
-                    for la in local_actions {
-                        if !all.iter().any(|a| a.name == la.name) {
-                            all.push(la);
-                        }
-                    }
-                    all
-                }
-                ActionsSubTab::Attack => {
-                    let mut attack = actions.attack.clone();
-                    for la in local_actions {
-                        if !attack.iter().any(|a| a.name == la.name) {
-                            attack.push(la);
-                        }
-                    }
-                    attack
-                }
-                ActionsSubTab::Action => actions.action.clone(),
-                ActionsSubTab::BonusAction => actions.bonus_action.clone(),
-                ActionsSubTab::Reaction => actions.reaction.clone(),
-                ActionsSubTab::Other => actions.other.clone(),
-                ActionsSubTab::LimitedUse => unreachable!(),
-            };
-            render_action_list(app, &list, frame, chunks[1]);
-        }
-    } else {
-        // Fallback to only local actions if server data is missing
-        if app.actions_sub_tab == ActionsSubTab::Attack || app.actions_sub_tab == ActionsSubTab::All
-        {
-            render_action_list(app, &local_actions, frame, chunks[1]);
-        } else {
-            let msg = "  No actions in this category (Offline).";
-            frame.render_widget(
-                Paragraph::new(msg).style(Style::default().fg(Color::DarkGray)),
-                chunks[1],
-            );
-        }
-    }
+    render_rows(app, frame, chunks[1]);
 }
 
 fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
@@ -108,225 +63,262 @@ fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_widget(p, area);
 }
 
-fn render_action_list(app: &mut App, actions: &[ActionEntry], frame: &mut Frame, area: Rect) {
-    if actions.is_empty() {
-        let msg = "  No actions in this category.";
+fn render_rows(app: &mut App, frame: &mut Frame, area: Rect) {
+    let rows = app.action_rows();
+    if rows.is_empty() {
         frame.render_widget(
-            Paragraph::new(msg).style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new("  No limited-use actions.").style(dim()),
             area,
         );
         return;
     }
 
-    let selected_idx = app.actions_list_state.selected().unwrap_or(0);
+    // The cursor counts selectable rows only; the list also has headings.
+    let selectable: Vec<usize> = (0..rows.len())
+        .filter(|i| rows[*i].is_selectable())
+        .collect();
+    let cursor = app
+        .actions_list_state
+        .selected()
+        .unwrap_or(0)
+        .min(selectable.len().saturating_sub(1));
+    let selected_row = selectable.get(cursor).copied();
 
-    let items: Vec<ListItem> = actions
+    let width = area.width as usize;
+    let items: Vec<ListItem> = rows
         .iter()
         .enumerate()
-        .map(|(i, action)| {
-            let is_selected = i == selected_idx;
-            let mut lines = Vec::new();
-
-            let name_style = if is_selected {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
-            };
-
-            let mut header_spans = vec![
-                Span::raw("  "),
-                Span::styled(format!("* {}", action.name), name_style),
-            ];
-
-            if let Some(source) = &action.source {
-                header_spans.push(Span::raw(" "));
-                header_spans.push(Span::styled(
-                    format!("({})", source),
-                    Style::default().fg(Color::DarkGray),
-                ));
+        .map(|(i, row)| {
+            let selected = !app.sidebar_focused && Some(i) == selected_row;
+            let mut lines = row_lines(row, selected, width);
+            // A blank line after everything but headings and table lines.
+            let in_table = matches!(row, ActionRow::AttackHeader | ActionRow::Attack(_))
+                && matches!(rows.get(i + 1), Some(ActionRow::Attack(_)));
+            if !in_table && !matches!(row, ActionRow::Group(_)) {
+                lines.push(Line::from(""));
             }
-            lines.push(Line::from(header_spans));
-
-            let mut props = Vec::new();
-            if let Some(r) = &action.range {
-                props.push(format!("Range: {}", r));
-            }
-            if let Some(h) = &action.hit_bonus {
-                props.push(format!("Hit/DC: {}", h));
-            }
-            if let Some(d) = &action.damage {
-                props.push(format!("Damage: {}", d));
-            }
-
-            if !props.is_empty() {
-                lines.push(Line::from(Span::styled(
-                    format!("    {}", props.join(" | ")),
-                    Style::default().fg(Color::Yellow),
-                )));
-            }
-
-            if let Some(desc) = &action.description
-                && !desc.is_empty()
-                && desc != "null"
-            {
-                let mut desc_clean = desc.replace("\\n", " ").replace("\"", "");
-                if desc_clean.starts_with('[') && desc_clean.ends_with(']') {
-                    desc_clean = desc_clean[1..desc_clean.len() - 1].to_string();
-                }
-                let cleaned = crate::utils::clean_5etools_markup(&desc_clean);
-                let snippet: String = cleaned.chars().take(100).collect();
-                let snippet = if cleaned.len() > 100 {
-                    format!("{}...", snippet)
-                } else {
-                    snippet
-                };
-                lines.push(Line::from(Span::styled(
-                    format!("    {}", snippet),
-                    Style::default().fg(Color::Gray),
-                )));
-            }
-
-            if is_selected {
-                lines.push(Line::from(Span::styled(
-                    "    Press Shift+K for full details",
-                    Style::default().fg(Color::DarkGray),
-                )));
-            }
-
-            lines.push(Line::from(""));
             ListItem::new(lines)
         })
         .collect();
 
-    let list = List::new(items)
-        .highlight_style(Style::default().bg(Color::Rgb(30, 30, 50)))
-        .highlight_symbol("");
-
-    frame.render_stateful_widget(list, area, &mut app.actions_list_state);
+    // Keep the scroll position between frames. On the first row, scroll all the
+    // way up so the headings above it stay visible.
+    let offset = if cursor == 0 {
+        0
+    } else {
+        app.actions_list_state.offset().min(rows.len() - 1)
+    };
+    let mut state = ListState::default()
+        .with_offset(offset)
+        .with_selected(selected_row);
+    frame.render_stateful_widget(List::new(items), area, &mut state);
+    *app.actions_list_state.offset_mut() = state.offset();
+    app.actions_list_state.select(Some(cursor));
 }
 
-fn render_limited_use_list(app: &mut App, actions: &[ActionEntry], frame: &mut Frame, area: Rect) {
-    if actions.is_empty() {
-        let msg = "  No limited-use actions.";
-        frame.render_widget(
-            Paragraph::new(msg).style(Style::default().fg(Color::DarkGray)),
-            area,
-        );
-        return;
+fn dim() -> Style {
+    Style::default().fg(Color::DarkGray)
+}
+
+fn title_style(selected: bool) -> Style {
+    Style::default()
+        .fg(if selected { Color::Yellow } else { Color::Cyan })
+        .add_modifier(Modifier::BOLD)
+}
+
+fn marker(selected: bool) -> Span<'static> {
+    Span::styled(
+        if selected { "> " } else { INDENT },
+        Style::default().fg(Color::Yellow),
+    )
+}
+
+fn row_lines(row: &ActionRow, selected: bool, width: usize) -> Vec<Line<'static>> {
+    match row {
+        ActionRow::Group(title) => vec![Line::from(Span::styled(
+            format!("── {title} ──"),
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        ))],
+        ActionRow::AttackHeader => vec![table_line(
+            INDENT.into(),
+            ["ATTACK", "RANGE", "HIT/DC", "DAMAGE", "TYPE"],
+            "NOTES",
+            [dim(); 6],
+        )],
+        ActionRow::Attack(attack) => vec![attack_line(attack, selected)],
+        ActionRow::Basic(names) => {
+            list_lines("Actions in Combat", &names.join(", "), selected, width)
+        }
+        ActionRow::Spells { title, spells } => {
+            let names: Vec<String> = spells.iter().map(spell_label).collect();
+            list_lines(title, &names.join(", "), selected, width)
+        }
+        ActionRow::Feature(feature) => feature_lines(feature, selected, width),
+    }
+}
+
+fn table_line(
+    marker: Span<'static>,
+    cells: [&str; 5],
+    notes: &str,
+    styles: [Style; 6],
+) -> Line<'static> {
+    let mut spans = vec![marker];
+    for ((cell, column), style) in cells.iter().zip(COLUMNS).zip(styles) {
+        // One space always separates the columns.
+        let text = truncate(cell, column - 1);
+        spans.push(Span::styled(format!("{text:<column$}"), style));
+    }
+    spans.push(Span::styled(notes.to_string(), styles[5]));
+    Line::from(spans)
+}
+
+fn attack_line(attack: &AttackRow, selected: bool) -> Line<'static> {
+    let text = Style::default().fg(Color::White);
+    table_line(
+        marker(selected),
+        [
+            &attack.name,
+            &attack.range,
+            &attack.hit_dc,
+            &attack.damage,
+            &attack.kind,
+        ],
+        &attack.notes,
+        [
+            title_style(selected),
+            text,
+            Style::default().fg(Color::Yellow),
+            text,
+            Style::default().fg(Color::Gray),
+            dim(),
+        ],
+    )
+}
+
+fn spell_label(spell: &SpellRef) -> String {
+    let level = match spell.level {
+        0 => "Cantrip".into(),
+        n => ordinal(n),
+    };
+    let mut tags = String::new();
+    if spell.concentration {
+        tags.push_str(" [C]");
+    }
+    if spell.ritual {
+        tags.push_str(" [R]");
+    }
+    format!("{}{} ({})", spell.name, tags, level)
+}
+
+fn list_lines(title: &str, text: &str, selected: bool, width: usize) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(vec![
+        marker(selected),
+        Span::styled(title.to_string(), title_style(selected)),
+    ])];
+    lines.extend(body_lines(wrap(text, body_width(width))));
+    lines
+}
+
+fn feature_lines(feature: &FeatureRow, selected: bool, width: usize) -> Vec<Line<'static>> {
+    let mut heading = vec![
+        marker(selected),
+        Span::styled(feature.name.clone(), title_style(selected)),
+    ];
+    if feature.activation == Activation::Special {
+        heading.push(Span::styled(" (Special)", dim()));
+    }
+    if let Some(uses) = &feature.uses {
+        heading.push(Span::raw("  "));
+        heading.push(Span::styled(
+            format!("{} / {}", counter_label(uses), uses.reset),
+            Style::default().fg(Color::Yellow),
+        ));
     }
 
-    let selected = app.actions_list_state.selected().unwrap_or(0);
+    if let Some(temp_hp) = &feature.temp_hp {
+        heading.push(Span::styled(
+            format!("  {temp_hp}"),
+            Style::default().fg(Color::Green),
+        ));
+    }
 
-    let items: Vec<ListItem> = actions
-        .iter()
-        .enumerate()
-        .map(|(i, action)| {
-            let is_selected = i == selected;
-            let current = action.current_uses.unwrap_or(0);
-            let max = action.max_uses.unwrap_or(0);
-            let reset = action.reset_type.as_deref().unwrap_or("Long Rest");
+    let mut lines = vec![Line::from(heading)];
+    if let Some(pool) = &feature.shares {
+        lines.push(Line::from(Span::styled(
+            format!("    {}", shared_label(pool)),
+            Style::default().fg(Color::Yellow),
+        )));
+    }
+    let summary = feature.description.lines().next().unwrap_or("");
+    let mut wrapped = wrap(summary, body_width(width));
+    if wrapped.len() > FEATURE_LINES {
+        wrapped.truncate(FEATURE_LINES);
+        if let Some(last) = wrapped.last_mut() {
+            *last = format!("{}…", truncate(last, body_width(width) - 1).trim_end());
+        }
+    }
+    lines.extend(body_lines(wrapped));
+    lines
+}
 
-            // Header line
-            let name_style = if is_selected {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
-            };
-            let name_line = Line::from(vec![
-                Span::raw("  "),
-                Span::styled(format!("★ {}", action.name), name_style),
-            ]);
+/// "[x][ ]" for small pools, "12/15" for big ones, then the die if any.
+fn counter_label(uses: &Uses) -> String {
+    let mut label = if uses.max <= 8 {
+        let spent = (uses.max - uses.current).max(0) as usize;
+        "[x]".repeat(spent) + &"[ ]".repeat(uses.current as usize)
+    } else {
+        format!("{}/{}", uses.current, uses.max)
+    };
+    if let Some(die) = &uses.die {
+        label.push(' ');
+        label.push_str(die);
+    }
+    label
+}
 
-            // Description snippet
-            let desc_line = if let Some(desc) = &action.description {
-                let mut d = desc.replace("\\n", " ").replace("\"", "");
-                if d.starts_with('[') && d.ends_with(']') {
-                    d = d[1..d.len() - 1].to_string();
-                }
-                let cleaned = crate::utils::clean_5etools_markup(&d);
-                let snippet: String = cleaned.chars().take(90).collect();
-                let snippet = if cleaned.len() > 90 {
-                    format!("{}…", snippet)
-                } else {
-                    snippet
-                };
-                Line::from(Span::styled(
-                    format!("    {}", snippet),
-                    Style::default().fg(Color::Gray),
-                ))
-            } else {
-                Line::from("")
-            };
+/// "Shares Perfect Plan dice [x][ ] d4 • regains 1"
+fn shared_label(pool: &SharedPool) -> String {
+    let mut label = format!("Shares {} {}", pool.label, counter_label(&pool.uses));
+    if pool.regain > 0 {
+        label.push_str(&format!(" • regains {}", pool.regain));
+    }
+    label
+}
 
-            // Counter line  ← /  ←  current / max  →
-            let (minus_style, plus_style) = if is_selected {
-                (
-                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-                    Style::default()
-                        .fg(Color::Green)
-                        .add_modifier(Modifier::BOLD),
-                )
-            } else {
-                (
-                    Style::default().fg(Color::DarkGray),
-                    Style::default().fg(Color::DarkGray),
-                )
-            };
+fn body_width(width: usize) -> usize {
+    width.saturating_sub(5).max(20)
+}
 
-            let counter_line = Line::from(vec![
-                Span::raw("    "),
-                Span::styled("[-]", minus_style),
-                Span::raw("  "),
-                Span::styled(
-                    format!("{} / {}", current, max),
-                    Style::default()
-                        .fg(if is_selected {
-                            Color::White
-                        } else {
-                            Color::Gray
-                        })
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("  "),
-                Span::styled("[+]", plus_style),
-                Span::raw("   "),
-                Span::styled(format!("⟳ {}", reset), Style::default().fg(Color::DarkGray)),
-            ]);
+fn body_lines(lines: Vec<String>) -> impl Iterator<Item = Line<'static>> {
+    lines.into_iter().map(|line| {
+        Line::from(Span::styled(
+            format!("    {line}"),
+            Style::default().fg(Color::Gray),
+        ))
+    })
+}
 
-            let hint_line = if is_selected {
-                Line::from(Span::styled(
-                    "    Press  -  to spend a use  /  +  to recover",
-                    Style::default().fg(Color::DarkGray),
-                ))
-            } else {
-                Line::from("")
-            };
+fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(max.saturating_sub(1)).collect();
+    format!("{kept}…")
+}
 
-            ListItem::new(vec![
-                name_line,
-                desc_line,
-                counter_line,
-                hint_line,
-                Line::from(""),
-            ])
-        })
-        .collect();
-
-    let list = List::new(items)
-        .highlight_style(
-            Style::default()
-                .bg(Color::Rgb(30, 30, 50))
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("");
-
-    frame.render_stateful_widget(list, area, &mut app.actions_list_state);
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= width => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+    lines
 }

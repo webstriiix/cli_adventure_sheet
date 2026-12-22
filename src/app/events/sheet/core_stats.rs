@@ -42,7 +42,7 @@ pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
                 let character = ch.clone();
                 let req = UpdateCharacterRequest {
                     inspiration: Some(new_val),
-                    ..UpdateCharacterRequest::from_character(&character, app.active_class_id)
+                    ..UpdateCharacterRequest::from_character(&character)
                 };
                 let rt = app.rt.clone();
                 let id = character.id;
@@ -76,31 +76,27 @@ pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
             persist_death_saves(app);
             app.status_msg = format!("Death fails: {}", app.death_saves_fail);
         }
-        // Hit dice usage (cycle sizes) - 'h'
+        // Spend one of the selected hit dice; past the last one, all are back
         KeyCode::Char('h') => {
-            let current_class_hd = app
-                .classes
-                .iter()
-                .find(|c| c.id == app.active_class_id)
-                .map(|c| c.hit_die)
-                .unwrap_or(8);
-
-            let idx = match current_class_hd {
-                6 => 0,
-                8 => 1,
-                10 => 2,
-                12 => 3,
-                _ => 1,
+            let dice = app.hit_dice();
+            let Some(&(size, total, used)) = dice.get(app.hit_die_selected).or(dice.first()) else {
+                return;
             };
-
-            let level = app.active_total_level.unwrap_or(1);
-
-            if (app.hit_dice_used[idx] as i32) < level {
-                app.hit_dice_used[idx] += 1;
-            } else {
-                app.hit_dice_used[idx] = 0;
+            let Some(idx) = crate::app::hit_die_index(size) else {
+                return;
+            };
+            let used = if used < total { used + 1 } else { 0 };
+            app.hit_dice_used[idx] = used as u8;
+            app.status_msg = format!("Hit dice left: {}/{total} d{size}", total - used);
+            persist_hit_dice(app, size, used);
+        }
+        // Next hit die type of a multiclass character
+        KeyCode::Char('H') => {
+            let dice = app.hit_dice();
+            app.hit_die_selected = (app.hit_die_selected + 1) % dice.len().max(1);
+            if let Some((size, ..)) = dice.get(app.hit_die_selected) {
+                app.status_msg = format!("h now spends d{size}");
             }
-            persist_hit_dice(app, current_class_hd, app.hit_dice_used[idx]);
         }
         // Short rest: Ctrl+S
         KeyCode::Char('S') => {
@@ -131,17 +127,15 @@ pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
         }
     }
 
-    pub fn persist_hit_dice(app: &mut App, size: i32, expended: u8) {
+    fn persist_hit_dice(app: &mut App, size: i32, expended: i32) {
         let id = match app.active_character.as_ref().map(|c| c.id) {
             Some(id) => id,
             None => return,
         };
         let rt = app.rt.clone();
-
-        let req_expended = expended as i32;
-
-        // Fire-and-forget; ignore error to keep UI responsive
-        let _ = rt.block_on(app.client.patch_hit_dice(id, size, req_expended));
+        if let Err(e) = rt.block_on(app.client.patch_hit_dice(id, size, expended)) {
+            app.status_msg = format!("Hit dice not saved: {e}");
+        }
     }
 
     pub fn do_long_rest(app: &mut App) {
@@ -157,6 +151,7 @@ pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
                 app.spell_slots_used = [0u8; 9];
                 app.hit_dice_used = [0u8; 4];
                 app.active_character = Some(updated);
+                app.refill_local_uses(true);
                 app.status_msg = "Long rest complete! HP and spell slots restored.".to_string();
             }
             Err(e) => app.status_msg = format!("Long rest failed: {e}"),
@@ -172,6 +167,7 @@ pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
         match rt.block_on(app.client.short_rest(id)) {
             Ok(updated) => {
                 app.active_character = Some(updated);
+                app.refill_local_uses(false);
                 app.status_msg = "Short rest complete! Short-rest resources restored.".to_string();
             }
             Err(e) => app.status_msg = format!("Short rest failed: {e}"),
