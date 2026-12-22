@@ -294,6 +294,22 @@ mod tests {
     }
 
     #[test]
+    fn compendium_requests_carry_the_login() {
+        with_empty_storage(|rt| {
+            let (address, requests) = fake_server("Server Good");
+            let url = format!("http://{address}/api/v1");
+            let mut app = App::start(StartServer::Fixed(url), rt);
+            app.client.set_token("my-token".into());
+            app.fetch_compendium_data();
+            let requests = requests.lock().unwrap();
+            assert!(requests.len() >= 9);
+            for request in requests.iter() {
+                assert!(request.contains("Bearer my-token"), "{request}");
+            }
+        });
+    }
+
+    #[test]
     fn address_from_the_environment_cannot_be_changed_in_the_app() {
         with_empty_storage(|rt| {
             let fixed = StartServer::Fixed("http://127.0.0.1:9/api/v1".into());

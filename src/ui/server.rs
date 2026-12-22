@@ -20,7 +20,7 @@ pub fn render(app: &App, frame: &mut Frame) {
     frame.render_widget(block, popup);
 
     let chunks = Layout::vertical([
-        Constraint::Length(4), // what to type
+        Constraint::Length(5), // what to type
         Constraint::Length(3), // address
         Constraint::Length(2), // keys
         Constraint::Min(1),    // error
@@ -30,7 +30,8 @@ pub fn render(app: &App, frame: &mut Frame) {
     let intro = Paragraph::new(
         "Type the address of the Adventure Sheet server you use, such as \
          https://dnd.example.com. You log in with your account on the next screen. \
-         Characters and login are kept separately for each server.",
+         Characters and login are kept separately for each server. \
+         A server that was asleep can take a minute to answer.",
     )
     .wrap(Wrap { trim: true });
     frame.render_widget(intro, chunks[0]);
