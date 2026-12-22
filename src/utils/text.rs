@@ -55,8 +55,16 @@ pub fn clean_5etools_markup(s: &str) -> String {
             // 5e-tools allows `{@tag text|source|displayText}`. When a third
             // segment is present it is an explicit display override and wins;
             // otherwise the first segment is the text and the rest is metadata.
+            // Two tags order their segments differently: `{@filter text|page|
+            // criteria...}` and `{@dice roll|displayText|name}`.
             let mut segments = body.split('|').map(str::trim);
             let display = match (segments.next(), segments.next(), segments.next()) {
+                (Some(first), _, _) if &without_at[..space_idx] == "filter" => first,
+                (Some(first), Some(shown), _)
+                    if matches!(&without_at[..space_idx], "dice" | "damage") =>
+                {
+                    if shown.is_empty() { first } else { shown }
+                }
                 (Some(_first), Some(_source), Some(third)) => third,
                 (Some(first), None, _) => first,
                 (Some(first), Some(_second), None) => first,
@@ -241,6 +249,19 @@ fn attr_names(obj: &serde_json::Map<String, serde_json::Value>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filter_and_dice_tags_show_their_own_text() {
+        assert_eq!(
+            clean_5etools_markup("{@filter Prepared Spells|spells|level=!0|class=Wizard}"),
+            "Prepared Spells"
+        );
+        assert_eq!(
+            clean_5etools_markup("{@dice 5d4 × 10|5d4 × 10|Starting Gold}"),
+            "5d4 × 10"
+        );
+        assert_eq!(clean_5etools_markup("{@damage 2d6}"), "2d6");
+    }
 
     #[test]
     fn strips_sense_tag() {

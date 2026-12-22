@@ -1,5 +1,5 @@
 mod actions;
-mod common;
+pub mod common;
 mod core_stats;
 mod features;
 mod inventory;
@@ -82,7 +82,12 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
                 app.screen = Screen::CharacterList;
             }
             KeyCode::Char('q') => app.should_quit = true,
-            KeyCode::Char('e') | KeyCode::Char('E') => {
+            KeyCode::Char('e') => {
+                if let Some(character_id) = app.active_character.as_ref().map(|c| c.id) {
+                    app.open_builder_edit(character_id, true);
+                }
+            }
+            KeyCode::Char('E') => {
                 if let Some(character) = app.active_character.clone() {
                     app.open_edit_character(&character, true);
                 }

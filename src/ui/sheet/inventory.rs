@@ -7,6 +7,7 @@ use ratatui::{
 };
 
 use crate::app::App;
+use crate::app::creature_size::pounds;
 
 const CURRENCY_NAMES: [&str; 5] = ["PP", "GP", "EP", "SP", "CP"];
 const CURRENCY_COLORS: [Color; 5] = [
@@ -56,16 +57,42 @@ fn render_currency_bar(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_widget(bar, area);
 }
 
+/// "Carried 63 / 225 lb  Push/drag/lift 450 lb  Size Medium"
+fn render_weight_bar(app: &App, frame: &mut Frame, area: Rect) {
+    let carried = app.carried_weight();
+    let limits = app.carry_limits();
+    let label = |text: &'static str| Span::styled(text, Style::default().fg(Color::DarkGray));
+    let value = |text: String, color: Color| Span::styled(text, Style::default().fg(color));
+
+    let too_heavy = limits.is_some_and(|l| carried > l.carry);
+    let color = if too_heavy { Color::Red } else { Color::White };
+    let (carry, lift) = match limits {
+        Some(l) => (pounds(l.carry), pounds(l.push_drag_lift)),
+        None => ("?".to_string(), "?".to_string()),
+    };
+    let line = Line::from(vec![
+        label("  Carried "),
+        value(format!("{} / {carry} lb", pounds(carried)), color),
+        label("   Push/Drag/Lift "),
+        value(format!("{lift} lb"), Color::White),
+        label("   Size "),
+        value(app.size_label(), Color::White),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
+}
+
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
-    // Split into currency bar + hint + item table
+    // Split into currency bar + weight + hint + item table
     let chunks = Layout::vertical([
         Constraint::Length(1), // currency bar
+        Constraint::Length(1), // carried weight and capacity
         Constraint::Length(1), // currency help hint
         Constraint::Min(0),    // item table
     ])
     .split(area);
 
     render_currency_bar(app, frame, chunks[0]);
+    render_weight_bar(app, frame, chunks[1]);
 
     // Currency help hint (only when content panel is focused)
     if !app.sidebar_focused {
@@ -93,10 +120,10 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             ),
             Span::styled(" +/-10", Style::default().fg(Color::DarkGray)),
         ]);
-        frame.render_widget(Paragraph::new(hint), chunks[1]);
+        frame.render_widget(Paragraph::new(hint), chunks[2]);
     }
 
-    let table_area = chunks[2];
+    let table_area = chunks[3];
 
     if app.char_inventory.is_empty() {
         let msg = if app.sidebar_focused {
@@ -109,7 +136,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         return;
     }
 
-    let header = Row::new(vec!["Item", "Qty", "Equipped", "Attuned"])
+    let header = Row::new(vec!["Item", "Qty", "Weight", "Equipped", "Attuned"])
         .style(
             Style::default()
                 .fg(Color::DarkGray)
@@ -123,11 +150,16 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         .map(|item| {
             let name = app.item_name(item.item_id);
             let equipped = if item.is_equipped { "Yes" } else { "No" };
+            let weight = app
+                .item_weight(item.item_id)
+                .map(|w| format!("{} lb", pounds(w * f64::from(item.quantity))))
+                .unwrap_or_else(|| "—".to_string());
             let attuned = if item.is_attuned { "Yes" } else { "No" };
 
             Row::new(vec![
                 name,
                 format!("{}", item.quantity),
+                weight,
                 equipped.to_string(),
                 attuned.to_string(),
             ])
@@ -138,6 +170,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let widths = [
         Constraint::Min(20),
         Constraint::Length(6),
+        Constraint::Length(9),
         Constraint::Length(10),
         Constraint::Length(10),
     ];
