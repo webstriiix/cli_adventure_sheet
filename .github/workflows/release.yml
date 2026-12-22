@@ -1,0 +1,103 @@
+name: Release
+
+# Tests every change. A tag such as v0.7.0 also publishes a GitHub release with
+# the program and the files for the AUR.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo test --locked --features headless
+
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check that the versions agree
+        run: |
+          version=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[0].version')
+          grep -qx "pkgver=$version" packaging/aur/PKGBUILD
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          echo "NAME=cli_adventure_sheet-$version" >> "$GITHUB_ENV"
+
+      - run: cargo build --release --locked
+
+      - name: Pack
+        run: |
+          mkdir -p "$NAME" dist
+          cp target/release/cli_adventure_sheet README.md LICENSE "$NAME/"
+          packaging/third-party-licenses.sh > "$NAME/THIRD-PARTY-LICENSES"
+          tar -czf "dist/$NAME-x86_64-linux.tar.gz" "$NAME"
+          sum=$(sha256sum "dist/$NAME-x86_64-linux.tar.gz" | cut -d ' ' -f 1)
+          sed "/^# The release workflow/d; s/'SKIP'/'$sum'/" packaging/aur/PKGBUILD > dist/PKGBUILD
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+
+  package:
+    needs: build
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      # makepkg uses the archive next to PKGBUILD instead of downloading it, so
+      # this also works before the release exists.
+      - name: Build and install the package
+        run: |
+          pacman -Syu --noconfirm namcap
+          useradd --create-home builder
+          chown -R builder dist
+          cd dist
+          runuser -u builder -- makepkg --printsrcinfo > default.SRCINFO
+          runuser -u builder -- makepkg
+          namcap PKGBUILD ./*.pkg.tar.zst
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          cli_adventure_sheet --version
+          cat default.SRCINFO
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aur
+          path: |
+            dist/PKGBUILD
+            dist/default.SRCINFO
+            dist/*.tar.gz
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [test, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: aur
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
+        env:
+          GH_TOKEN: ${{ github.token }}

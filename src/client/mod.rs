@@ -6,6 +6,7 @@ pub mod image_cache;
 
 use crate::client::image_cache::ImageCache;
 use crate::models::ApiErrorResponse;
+use crate::utils::logs;
 use image::DynamicImage;
 
 /// The server address compiled in with `API_URL`, if any.
@@ -238,23 +239,15 @@ impl ApiClient {
         let url = response.url().to_string();
         if status.is_success() {
             let body = response.text().await?;
-            {
-                use std::io::Write;
-                if let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("api_debug.log")
-                {
-                    let preview = log_preview(&body, 500, log_body);
-                    let _ = writeln!(
-                        file,
-                        "[{}] {} => {}\n",
-                        std::any::type_name::<T>(),
-                        url,
-                        preview
-                    );
-                }
-            }
+            logs::append(
+                "api_debug.log",
+                &format!(
+                    "[{}] {} => {}\n",
+                    std::any::type_name::<T>(),
+                    url,
+                    log_preview(&body, 500, log_body)
+                ),
+            );
             match serde_json::from_str::<T>(&body) {
                 Ok(data) => Ok(data),
                 // The error can quote the body.
@@ -262,19 +255,14 @@ impl ApiClient {
                     "unexpected response from the server".into(),
                 )),
                 Err(e) => {
-                    use std::io::Write;
-                    if let Ok(mut file) = std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open("deserialize_err.log")
-                    {
-                        let _ = writeln!(
-                            file,
+                    logs::append(
+                        "deserialize_err.log",
+                        &format!(
                             "Parse error for type {}: {}\n",
                             std::any::type_name::<T>(),
                             e
-                        );
-                    }
+                        ),
+                    );
                     Err(ApiError::Parse(e.to_string()))
                 }
             }
@@ -282,17 +270,15 @@ impl ApiClient {
             // Read body text for diagnostics and log it.
             let body_text = response.text().await.unwrap_or_default();
             // Log to api_error.log for debugging server validation errors
-            {
-                use std::io::Write;
-                if let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("api_error.log")
-                {
-                    let preview = log_preview(&body_text, 1000, log_body);
-                    let _ = writeln!(file, "[{}] HTTP {} => {}\n", url, status.as_u16(), preview);
-                }
-            }
+            logs::append(
+                "api_error.log",
+                &format!(
+                    "[{}] HTTP {} => {}\n",
+                    url,
+                    status.as_u16(),
+                    log_preview(&body_text, 1000, log_body)
+                ),
+            );
 
             let message = match serde_json::from_str::<ApiErrorResponse>(&body_text) {
                 Ok(err) => err.error,
@@ -313,17 +299,15 @@ impl ApiClient {
         } else {
             // Read body text and log for diagnostics
             let body_text = response.text().await.unwrap_or_default();
-            {
-                use std::io::Write;
-                if let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("api_error.log")
-                {
-                    let preview = log_preview(&body_text, 1000, true);
-                    let _ = writeln!(file, "[{}] HTTP {} => {}\n", url, status.as_u16(), preview);
-                }
-            }
+            logs::append(
+                "api_error.log",
+                &format!(
+                    "[{}] HTTP {} => {}\n",
+                    url,
+                    status.as_u16(),
+                    log_preview(&body_text, 1000, true)
+                ),
+            );
             let message = match serde_json::from_str::<ApiErrorResponse>(&body_text) {
                 Ok(err) => err.error,
                 Err(_) => format!("HTTP {}: {}", status.as_u16(), body_text),
