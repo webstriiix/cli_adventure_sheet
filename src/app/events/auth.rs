@@ -22,6 +22,7 @@ pub fn handle_login_key(app: &mut App, key: KeyEvent) {
             app.auth_focus = 0;
             app.status_msg.clear();
         }
+        KeyCode::F(3) => app.open_server_screen(),
         KeyCode::Tab => {
             if key.modifiers.contains(KeyModifiers::SHIFT) {
                 app.auth_focus = if app.auth_focus == 0 {
