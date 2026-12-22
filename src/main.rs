@@ -9,7 +9,7 @@ mod widgets;
 #[cfg(feature = "headless")]
 mod headless;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "headless"))]
 mod test_env;
 
 use std::io;

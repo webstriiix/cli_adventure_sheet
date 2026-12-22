@@ -1,0 +1,239 @@
+# S6 E2E: Eldritch Invocations, a Fighting Style of a second class, and the
+# Human's skill and Origin feat. Warlock [XPHB] 5 + Paladin [XPHB] 2.
+size 120 40
+
+expect_styled "<focus>┌ Login"
+type "test@gmail.com"
+key Tab
+expect "│_"
+type "test"
+key Enter
+expect "Characters"
+
+# 1. Warlock 5 (Fiend)
+key n
+key x
+type "Warlock"
+key Enter
+key +
+key +
+key Down
+key Down
+key Enter
+key +
+key +
+expect "Level: 5"
+
+# Level 1 gives one invocation. Thirsting Blade needs Pact of the Blade first.
+key Down
+key Down
+key Down
+key Enter
+expect "Eldritch Invocation — choose 1"
+expect "deals damage"
+type "thirsting"
+expect_not "Thirsting Blade"
+key Esc
+key Enter
+type "pact of the b"
+key Enter
+expect "[ Pact of the Blade ]"
+
+# Two skills: Deception and Arcana
+key Down
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+key Enter
+
+# Two more invocations at level 2 and at level 5
+key Down
+key Down
+key Enter
+type "devil"
+key Space
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+type "thirsting"
+key Enter
+expect "[ Devil's Sight, Thirsting Blade ]"
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Enter
+expect "ASI / Feat Choice — Level 4"
+key Enter
+key Enter
+key Up
+key Enter
+key Enter
+key Up
+key Enter
+key Enter
+expect "Charisma"
+key Down
+key Enter
+type "agonizing"
+key Enter
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+type "smite"
+key Enter
+expect "[ Agonizing Blast, Eldritch Smite ]"
+
+# 2. Fighter 1: the fighting style is a slot under its feature
+key a
+expect "Choose a class to multiclass"
+type "Fighter"
+key Enter
+expect "Added Fighter at level 1"
+key Down
+key Enter
+expect "Fighting Style — choose 1"
+expect_not "Blessed Warrior"
+type "defense"
+key Enter
+expect "[ Defense ]"
+key Down
+key Down
+key Enter
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+key Tab
+expect_styled "<focus>[2. Background]</focus>"
+
+# 3. Guard gives Alert, so the Human is not offered it again
+type "Guard"
+key Enter
+key Enter
+key Enter
+key Down
+key Enter
+key Enter
+expect_styled "<focus>[3. Species]</focus>"
+type "Human"
+key Enter
+expect "Origin Feat: <Choose 1>"
+key Enter
+expect "▶ Skill: <Choose 1>"
+key Enter
+expect_not "Deception"
+type "stealth"
+key Enter
+expect "▶ Origin Feat: <Choose 1>"
+key Enter
+expect "Tavern Brawler"
+expect_not "Alert"
+type "magic i"
+key Enter
+expect "Origin Feat: Magic Initiate"
+key Enter
+expect_styled "<focus>[4. Languages]</focus>"
+key Space
+key Down
+key Space
+key Enter
+
+# 4. Abilities as suggested, gold instead of the packages
+expect_styled "<focus>[5. Abilities]</focus>"
+key Enter
+expect_styled "<focus>[6. Equipment]</focus>"
+key Down
+key Space
+key Down
+key Down
+key Space
+key Tab
+expect "Gaming Set — choose 1"
+key Enter
+key Tab
+
+# 5. Magic Initiate from the Human feat: ability, two cantrips, one spell
+expect_styled "<focus>[7. Spells]</focus>"
+expect "Magic Initiate (Cleric)"
+key Tab
+expect "Cantrips 0/2   Prepared 0/1"
+key Down
+key Down
+key Space
+key Down
+key Space
+key Right
+key Right
+key Space
+key Enter
+key Enter
+expect_styled "<focus>┌ Character Name *"
+expect "Fighting Style: Defense"
+expect "Species Origin Feat: Magic Initiate"
+type "Options E2E"
+key Enter
+expect "Options E2E"
+
+# 6. Backend truth
+newest_character
+api_get /characters/{id}/optional-features
+expect_json /0/name "Pact of the Blade"
+expect_json /0/gained_at_level 1
+expect_json /4/gained_at_level 5
+api_get /characters/{id}/spells
+expect_json /0/source_type "feat"
+
+# 7. The sheet lists the invocations and the fighting style
+key Down
+key Down
+key Down
+key Down
+key Down
+key Enter
+expect "Invocation: Pact of the Blade"
+
+# 8. Edit: Warlock 5 -> 4 takes back the level 5 invocations; Defense -> Archery
+key Esc
+key e
+expect "[EDIT]"
+key Right
+key -
+expect "Warlock will drop to level 4 on save."
+key 2
+key Down
+key Enter
+expect "[X] Defense"
+type "arch"
+key Enter
+expect "[ Archery ]"
+key Tab
+key Enter
+key Enter
+key Enter
+key Tab
+key Enter
+key Enter
+expect_styled "<focus>┌ Character Name *"
+key Enter
+expect "Saved."
+newest_character
+api_get /characters/{id}/optional-features
+expect_json /0/name "Pact of the Blade"
+# Thirsting Blade needs level 5, so it went as well
+expect_json /1/name "Devil's Sight"
+api_get /characters/{id}/feats
+expect_json /2/source_type "class"

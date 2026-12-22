@@ -17,7 +17,7 @@ pub mod cli;
 mod scenario;
 
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::MutexGuard;
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
@@ -43,12 +43,8 @@ fn api_base_url() -> String {
 
 // ── TempEnv ──────────────────────────────────────────────────────────────────
 
-/// Global lock: the environment is process-global, so only one `TempEnv` may
-/// hold the redirected variables at a time.
-fn env_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
-}
+// The env lock is `crate::test_env::ENV_LOCK`: the environment is
+// process-global, so only one `TempEnv` may hold the redirected variables at a time.
 
 /// A guard that redirects the app's storage directories into a temporary
 /// folder and restores the previous environment when dropped.
@@ -72,7 +68,9 @@ impl TempEnv {
     /// Create a fresh temporary directory and redirect the storage variables
     /// into it.
     pub fn new() -> Self {
-        let guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let guard = crate::test_env::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
 
         let dir = std::env::temp_dir().join(format!(
             "cad_headless_{}_{}",
