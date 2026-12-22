@@ -34,8 +34,7 @@ impl App {
         // Whether the character already has a subclass — use char_classes (authoritative)
         // rather than char_subclass_name which can be stale from the local cache.
         let has_subclass = self
-            .char_classes
-            .first()
+            .primary_char_class()
             .and_then(|cc| cc.subclass_id)
             .is_some();
 

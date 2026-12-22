@@ -23,10 +23,11 @@ const F_INT: usize = 9;
 const F_WIS: usize = 10;
 const F_CHA: usize = 11;
 const F_INSPIRATION: usize = 12;
-const F_RACE: usize = 13;
-const F_CLASS: usize = 14;
-const F_SUBCLASS: usize = 15;
-const F_BG: usize = 16;
+const F_SIZE: usize = 13;
+const F_RACE: usize = 14;
+const F_CLASS: usize = 15;
+const F_SUBCLASS: usize = 16;
+const F_BG: usize = 17;
 
 pub fn render(app: &mut App, frame: &mut Frame) {
     let area = frame.area();
@@ -58,10 +59,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     // Help bar
     let section_hint = match app.edit_section {
+        EditSection::Fields if app.edit_field_index == F_SIZE => {
+            "←/→ choose size  Tab/↑↓ move field  Ctrl+S or F2 save  Esc cancel"
+        }
         EditSection::Fields => "Tab/↑↓ move field  Enter next field  Ctrl+S or F2 save  Esc cancel",
         EditSection::Race => "↑↓ choose race  Tab next section  Esc back to fields",
         EditSection::Class => "↑↓ choose class  Tab next section  Esc back to fields",
-        EditSection::Subclass => "↑↓ choose subclass  Tab next section  Esc back to fields",
+        EditSection::Subclass => "↑↓ choose  Enter pick  Tab next section  Esc back to fields",
         EditSection::Background => "↑↓ choose background  Tab next section  Esc back to fields",
         EditSection::Multiclass => "↑↓ select  a add class  l/+ level up  Tab next  Esc back",
         EditSection::LevelUpChoice => "↑↓ select  Enter confirm  Esc skip",
@@ -104,6 +108,7 @@ fn render_fields(app: &App, frame: &mut Frame, area: Rect) {
         ("WIS", F_WIS),
         ("CHA", F_CHA),
         ("Inspiration", F_INSPIRATION),
+        ("Size", F_SIZE),
     ];
 
     let lines: Vec<Line> = field_defs
@@ -129,6 +134,8 @@ fn render_fields(app: &App, frame: &mut Frame, area: Rect) {
 
             let value_text = if idx == F_XP {
                 format!("{}  (Level {} threshold)", app.edit_buffers[idx], level)
+            } else if idx == F_LEVEL && app.char_classes.len() > 1 {
+                format!("{}  (total of all classes)", app.edit_buffers[idx])
             } else if idx == F_STR
                 || idx == F_DEX
                 || idx == F_CON
@@ -140,11 +147,21 @@ fn render_fields(app: &App, frame: &mut Frame, area: Rect) {
                 let modifier = (v - 10).div_euclid(2);
                 let sign = if modifier >= 0 { "+" } else { "" };
                 format!("{}  ({}{} mod)", app.edit_buffers[idx], sign, modifier)
+            } else if idx == F_SIZE {
+                let size = match app.edit_buffers[idx].as_str() {
+                    "" => app.edit_species_size(),
+                    size => size.to_string(),
+                };
+                if is_focused {
+                    format!("< {size} >")
+                } else {
+                    size
+                }
             } else {
                 app.edit_buffers[idx].clone()
             };
 
-            let cursor = if is_focused { "_" } else { "" };
+            let cursor = if is_focused && idx != F_SIZE { "_" } else { "" };
 
             Line::from(vec![
                 Span::raw(prefix),

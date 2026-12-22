@@ -191,3 +191,28 @@ fn proficiency_screen_shows_the_total_level_and_its_bonus() {
         "proficiency bonus is +3 for level 5, got:\n{text}"
     );
 }
+
+// ── Import popup ────────────────────────────────────────────────────────────
+
+#[test]
+fn import_popup_wraps_long_errors_instead_of_cutting_them() {
+    use crate::app::ui_state::ImportPrompt;
+    use crate::widgets::text_input::TextInputState;
+
+    let mut app = test_app();
+    app.ui.import_prompt = Some(ImportPrompt::Path {
+        input: TextInputState::new(0),
+        errors: vec![
+            "Step 'add item Parchment' failed (HTTP 500): Database error".into(),
+            "The unfinished character was removed.".into(),
+        ],
+    });
+    let mut terminal = Terminal::new(TestBackend::new(60, 20)).unwrap();
+    terminal
+        .draw(|f| crate::ui::char_list::render(&mut app, f))
+        .unwrap();
+    let text = buffer_text(&terminal);
+    assert!(text.contains("Database error"), "{text}");
+    assert!(text.contains("unfinished character was removed"), "{text}");
+    assert!(text.contains("[Esc] Cancel"), "{text}");
+}
