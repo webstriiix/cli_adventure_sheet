@@ -56,7 +56,19 @@ jobs:
           name: dist
           path: dist
 
+  desktop-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --workspace --features headless
+
   desktop:
+    name: desktop (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +77,7 @@ jobs:
             targets: x86_64-pc-windows-msvc
             # Else a new computer needs the Visual C++ runtime first.
             rustflags: -C target-feature=+crt-static
-          - os: macos-15
+          - os: macos-26
             targets: aarch64-apple-darwin x86_64-apple-darwin
             rustflags: ""
     runs-on: ${{ matrix.os }}
@@ -78,7 +90,6 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup target add ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --workspace --features headless
 
       - name: Build
         run: |
@@ -154,7 +165,7 @@ jobs:
   # this also works before the release exists.
   try-homebrew:
     needs: archives
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
     steps:
@@ -223,7 +234,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [test, package, try-homebrew, try-chocolatey]
+    needs: [test, desktop-test, package, try-homebrew, try-chocolatey]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
