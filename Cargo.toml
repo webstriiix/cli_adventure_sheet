@@ -1,5 +1,7 @@
 [workspace]
 members = ["crates/core"]
+# The Android app has a lock file of its own, so the CLI does not carry Dioxus.
+exclude = ["mobile"]
 
 [package]
 name = "cli_adventure_sheet"

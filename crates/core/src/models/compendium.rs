@@ -666,6 +666,25 @@ pub struct CharacterRaceLineageResponse {
     pub selected_at: DateTime<Utc>,
 }
 
+impl CharacterRaceLineageResponse {
+    /// What the lineage gives at character level 1, 3 or 5: the name of a
+    /// spell, or the text of the benefit.
+    pub fn spell_at(&self, level: u8) -> Option<String> {
+        let (benefit, key) = match level {
+            1 => (&self.level_1_benefit, "cantrip"),
+            3 => (&self.level_3_benefit, "level_3_spell"),
+            5 => (&self.level_5_benefit, "level_5_spell"),
+            _ => return None,
+        };
+        let text = benefit
+            .as_deref()
+            .or_else(|| self.spell_data.as_ref()?.get(key)?.as_str())?;
+        let cleaned = crate::utils::clean_5etools_markup(text);
+        let cleaned = cleaned.trim();
+        (!cleaned.is_empty()).then(|| cleaned.to_string())
+    }
+}
+
 // ── Unit Tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]

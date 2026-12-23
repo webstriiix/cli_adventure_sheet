@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A d20, inside the part of the icon that every launcher shows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#C94439"
+        android:pathData="M54.0,37.5 L54.0,26.0 L78.2,40.0 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#D45044"
+        android:pathData="M54.0,37.5 L78.2,40.0 L68.3,62.2 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#A8352B"
+        android:pathData="M68.3,62.2 L78.2,40.0 L78.2,68.0 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#A8352B"
+        android:pathData="M68.3,62.2 L78.2,68.0 L54.0,82.0 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#8A251C"
+        android:pathData="M68.3,62.2 L54.0,82.0 L39.7,62.3 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#93291F"
+        android:pathData="M39.7,62.3 L54.0,82.0 L29.8,68.0 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#93291F"
+        android:pathData="M39.7,62.3 L29.8,68.0 L29.8,40.0 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#B53C32"
+        android:pathData="M39.7,62.3 L29.8,40.0 L54.0,37.5 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#C94439"
+        android:pathData="M54.0,37.5 L29.8,40.0 L54.0,26.0 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#EC6A5F"
+        android:pathData="M54.0,37.5 L68.3,62.2 L39.7,62.3 Z"
+        android:strokeColor="#12181C"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round" />
+</vector>

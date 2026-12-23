@@ -1,6 +1,8 @@
 use crate::app::App;
 use crate::models::compendium::Spell;
-use crate::utils::spell_info::{SpellCheck, spell_check, spell_effect};
+use crate::utils::spell_info::{
+    SpellCheck, short_casting_time, short_notes, short_range, spell_check, spell_effect,
+};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout, Rect},
@@ -400,12 +402,12 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
         rows.push(
             Row::new(vec![
                 format!("{mark}{}", spell.name),
-                format_casting_time(spell),
-                format_range(spell),
+                short_casting_time(spell),
+                short_range(spell),
                 entry.hit_dc.clone(),
                 entry.effect.clone(),
                 entry.source.clone(),
-                format_notes(spell),
+                short_notes(spell),
             ])
             .style(Style::default().fg(base_color)),
         );
@@ -463,117 +465,4 @@ fn level_group_label(level: i32) -> String {
         3 => "── 3rd Level ──".to_string(),
         n => format!("── {}th Level ──", n),
     }
-}
-
-// ── Helper: format casting time ────────────────────────────────────────────
-pub(crate) fn format_casting_time(spell: &Spell) -> String {
-    if let Some(ct) = &spell.casting_time
-        && let Some(first) = ct.first()
-    {
-        let num = first.get("number").and_then(|n| n.as_i64()).unwrap_or(1);
-        let unit = first
-            .get("unit")
-            .and_then(|u| u.as_str())
-            .unwrap_or("action");
-        return match unit {
-            "action" => format!("{}A", num),
-            "bonus" => format!("{}BA", num),
-            "reaction" => format!("{}R", num),
-            "minute" => format!("{}m", num),
-            "hour" => format!("{}h", num),
-            other => format!("{}{}", num, other),
-        };
-    }
-    "1A".to_string()
-}
-
-// ── Helper: format range ───────────────────────────────────────────────────
-pub(crate) fn format_range(spell: &Spell) -> String {
-    if let Some(range) = &spell.range
-        && let Some(rtype) = range.get("type").and_then(|t| t.as_str())
-    {
-        match rtype {
-            "point" => {
-                if let Some(dist) = range.get("distance") {
-                    let amount = dist.get("amount").and_then(|a| a.as_i64());
-                    let dtype = dist.get("type").and_then(|t| t.as_str()).unwrap_or("");
-                    return match (amount, dtype) {
-                        (Some(a), "feet") => format!("{}ft.", a),
-                        (Some(a), "miles") => format!("{}mi.", a),
-                        (None, "touch") => "Touch".to_string(),
-                        (None, "self") => "Self".to_string(),
-                        (Some(a), t) => format!("{}{}", a, t),
-                        _ => dtype.to_string(),
-                    };
-                }
-            }
-            "special" => return "Special".to_string(),
-            "self" => return "Self".to_string(),
-            _ => {}
-        }
-    }
-    "Self".to_string()
-}
-
-// ── Helper: format notes (components + duration) ───────────────────────────
-pub(crate) fn format_notes(spell: &Spell) -> String {
-    let mut parts: Vec<String> = Vec::new();
-
-    // Duration prefix
-    if let Some(dur) = &spell.duration
-        && let Some(first) = dur.first()
-    {
-        let dtype = first.get("type").and_then(|t| t.as_str()).unwrap_or("");
-        if dtype == "timed" {
-            let amount = first
-                .get("duration")
-                .and_then(|d| d.get("amount"))
-                .and_then(|a| a.as_i64())
-                .unwrap_or(0);
-            let unit = first
-                .get("duration")
-                .and_then(|d| d.get("type"))
-                .and_then(|t| t.as_str())
-                .unwrap_or("");
-            let unit_short = match unit {
-                "round" => "Rnd",
-                "minute" => "m",
-                "hour" => "h",
-                "day" => "d",
-                other => other,
-            };
-            if first
-                .get("concentration")
-                .and_then(|c| c.as_bool())
-                .unwrap_or(false)
-            {
-                parts.push(format!("C: {}{}", amount, unit_short));
-            } else {
-                parts.push(format!("D: {}{}", amount, unit_short));
-            }
-        }
-    }
-
-    // Components
-    if let Some(comp) = &spell.components {
-        let mut comp_parts: Vec<&str> = Vec::new();
-        if comp.get("v").and_then(|v| v.as_bool()).unwrap_or(false) {
-            comp_parts.push("V");
-        }
-        if comp.get("s").and_then(|v| v.as_bool()).unwrap_or(false) {
-            comp_parts.push("S");
-        }
-        if comp.get("m").is_some() {
-            comp_parts.push("M");
-        }
-        if !comp_parts.is_empty() {
-            parts.push(comp_parts.join("/"));
-        }
-    }
-
-    if spell.ritual.unwrap_or(false) {
-        parts.push("R".to_string());
-    }
-
-    parts.join(", ")
 }

@@ -1,0 +1,11 @@
+//! Adventure Sheets on Android. The rules, the data and the server access are
+//! in `adventure_sheet_core`, shared with the terminal app.
+
+mod folder;
+mod screens;
+mod view;
+mod worker;
+
+fn main() {
+    dioxus::launch(screens::App);
+}

@@ -239,7 +239,7 @@ impl Core {
     }
 
     /// Rules text of a standard action, preferring the 2024 rules.
-    fn basic_action_text(&self, name: &str) -> String {
+    pub fn basic_action_text(&self, name: &str) -> String {
         let wanted = match name {
             "Improvise" => "Improvising an Action",
             "Interact with an Object" => "Use an Object",

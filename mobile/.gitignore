@@ -1,0 +1,4 @@
+/target
+*.apk
+*.jks
+__pycache__/

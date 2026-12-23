@@ -1,0 +1,14 @@
+[application]
+name = "Adventure Sheet"
+android_manifest = "android/AndroidManifest.xml"
+android_main_activity = "android/MainActivity.kt"
+
+[bundle]
+identifier = "com.webstriix.adventuresheet"
+publisher = "webstriiix"
+
+[android]
+min_sdk = 28
+target_sdk = 34
+compile_sdk = 35
+proguard_rules = ["android/keep.pro"]

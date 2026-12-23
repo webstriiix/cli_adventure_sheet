@@ -1,0 +1,217 @@
+"""Plays through the app on a running emulator, against `fake_server.py`.
+
+    python3 run.py app.apk pictures/
+"""
+
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+HERE = Path(__file__).parent
+PACKAGE = "com.webstriix.adventuresheet"
+PORT = 8099
+
+
+def adb(*args, **options):
+    return subprocess.run(
+        ["adb", *args], check=True, capture_output=True, timeout=120, **options
+    ).stdout
+
+
+def shell(*args):
+    return adb("shell", *args).decode(errors="replace")
+
+
+def nodes():
+    """(text, class, center) of everything on screen."""
+    try:
+        shell("uiautomator", "dump", "/sdcard/screen.xml")
+        root = ET.fromstring(shell("cat", "/sdcard/screen.xml"))
+    except (subprocess.CalledProcessError, ET.ParseError):
+        return []  # The screen was still moving.
+    found = []
+    for node in root.iter("node"):
+        x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        text = node.get("text") or node.get("content-desc") or ""
+        found.append((text, node.get("class"), ((x1 + x2) // 2, (y1 + y2) // 2)))
+    return found
+
+
+def wait_for(text, seconds=60):
+    """The center of what shows this text, once it has stopped moving."""
+    end = time.time() + seconds
+    seen = []
+    before = None
+    while time.time() < end:
+        seen = nodes()
+        now = next((center for shown, _, center in seen if re.search(text, shown)), None)
+        if now and now == before:
+            return now
+        before = now
+        time.sleep(0.5)
+    raise SystemExit(f"Never saw {text!r}. On screen: {[t for t, *_ in seen if t]}")
+
+
+def tap(center):
+    shell("input", "tap", *map(str, center))
+    time.sleep(0.7)
+
+
+def type_in_field(index, text):
+    fields = [center for _, kind, center in nodes() if kind == "android.widget.EditText"]
+    tap(fields[index])
+    shell("input", "text", text)
+    time.sleep(0.7)
+
+
+def start_app():
+    shell(
+        "am", "start", "-W",
+        "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+        "-n", f"{PACKAGE}/dev.dioxus.main.MainActivity",
+    )
+
+
+def play(picture):
+    start_app()
+    wait_for("Server address")
+    picture("server")
+    type_in_field(0, f"10.0.2.2:{PORT}")
+    shell("input", "keyevent", "ENTER")
+
+    wait_for("Password")
+    type_in_field(0, "player@example.com")
+    type_in_field(1, "secret")
+    picture("login")
+    shell("input", "keyevent", "ENTER")
+
+    tap_target = wait_for("Mira Thornwick")
+    picture("characters")
+    tap(tap_target)
+
+    hp = wait_for("Hit points")
+    picture("sheet")
+    tap(hp)
+    wait_for("Amount")
+    shell("input", "text", "8")
+    time.sleep(1)
+    picture("hit-points")
+    tap(wait_for("^Damage$"))
+    wait_for("Took 8 damage: 49/69")
+    picture("after-damage")
+
+    print("Every tab opens")
+    for tab, content in [
+        ("Actions", "Bent Sword"),
+        ("Items", "Ring of Tea"),
+        ("Spells", "Spell slots"),
+        ("Features", "Page Turner"),
+        ("More", "Languages"),
+    ]:
+        tap(wait_for(f"^{tab}$"))
+        wait_for(content)
+        picture(tab.lower())
+    tap(wait_for("^Items$"))
+    tap(wait_for("Ring of Tea"))
+    tap(wait_for("Equip$"))
+    wait_for("Item equipped")
+    picture("item")
+    shell("input", "keyevent", "BACK")
+    time.sleep(1)
+    tap(wait_for("^Stats$"))
+
+    print("The back button closes the dialog, then the sheet")
+    tap(wait_for("Hit points"))
+    wait_for("Amount")
+    shell("input", "keyevent", "BACK")  # The keyboard.
+    time.sleep(1)
+    if any(text == "Amount" for text, *_ in nodes()):
+        shell("input", "keyevent", "BACK")
+    time.sleep(1)
+    wait_for("Hit points")
+    shell("input", "keyevent", "BACK")
+    wait_for("Tobin")
+
+    print("Leaving with the back button and coming back")
+    shell("input", "keyevent", "BACK")
+    time.sleep(3)
+    start_app()
+    wait_for("49/69")
+
+    print("The system dark theme changes while the app is open")
+    shell("cmd", "uimode", "night", "yes")
+    time.sleep(3)
+    tap(wait_for("Mira Thornwick"))
+    wait_for("Hit points")
+    shell("cmd", "uimode", "night", "no")
+    time.sleep(3)
+    wait_for("Hit points")
+
+    print("Bold text changes while the app is open")
+    shell("settings", "put", "secure", "font_weight_adjustment", "300")
+    time.sleep(3)
+    wait_for("Hit points")
+    shell("settings", "put", "secure", "font_weight_adjustment", "0")
+
+    print("The system colors change, which starts the screens again")
+    before = shell("pidof", PACKAGE).strip()
+    colors = '{"android.theme.customization.system_palette":"00AA55",' \
+        '"android.theme.customization.color_source":"preset"}'
+    shell("settings", "put", "secure", "theme_customization_overlay_packages", f"'{colors}'")
+    time.sleep(8)
+    wait_for("Mira Thornwick")
+    print(f"Process {before} before, {shell('pidof', PACKAGE).strip()} after")
+    picture("new-colors")
+
+    print("Swiped away from the recent apps, and opened again")
+    tasks = shell("dumpsys", "activity", "activities")
+    task = re.search(rf"Task\{{\w+ #(\d+) .*{re.escape(PACKAGE)}", tasks)
+    shell("am", "stack", "remove", task[1])
+    time.sleep(3)
+    start_app()
+    wait_for("49/69")
+
+    print("A new start keeps the login")
+    shell("am", "force-stop", PACKAGE)
+    start_app()
+    wait_for("49/69")
+    picture("restarted")
+
+
+def print_app_log(log):
+    """What the app itself logged, and why it crashed if it did."""
+    pids = set(re.findall(rf"Start proc (\d+):{PACKAGE}", log))
+    for line in log.splitlines():
+        fields = line.split(maxsplit=5)
+        crash = re.search(r" F DEBUG | E AndroidRuntime|RustStdoutStderr", line)
+        if "glBind" in line:
+            continue
+        if crash or (len(fields) > 4 and fields[2] in pids and fields[4] in "WEF"):
+            print(line[:300])
+
+
+def main():
+    apk, pictures = sys.argv[1], Path(sys.argv[2])
+    pictures.mkdir(parents=True, exist_ok=True)
+
+    def picture(name):
+        (pictures / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+
+    server = subprocess.Popen([sys.executable, HERE / "fake_server.py", str(PORT)])
+    try:
+        adb("install", "-r", apk)
+        adb("logcat", "-c")
+        play(picture)
+    finally:
+        server.terminate()
+        picture("last")
+        log = adb("logcat", "-d").decode(errors="replace")
+        (pictures / "logcat.txt").write_text(log)
+        print_app_log(log)
+
+
+if __name__ == "__main__":
+    main()
