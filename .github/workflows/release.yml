@@ -1,7 +1,7 @@
 name: Release
 
-# Tests every change. A tag such as v0.7.0 also publishes a GitHub release with
-# the program and the files for the AUR.
+# Tests every change. A tag such as v0.8.0 also publishes a GitHub release with
+# the program and sends the package to the AUR.
 
 on:
   push:
@@ -101,3 +101,47 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
         env:
           GH_TOKEN: ${{ github.token }}
+
+  aur:
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-24.04
+    # Holds AUR_SSH_KEY and only accepts v* tags. See packaging/aur/README.md.
+    environment: aur
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: aur
+          path: dist
+
+      - name: Send the package to the AUR
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+          # Listed on https://aur.archlinux.org
+          AUR_HOST_KEY: SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4
+        run: |
+          if [ -z "$AUR_SSH_KEY" ]; then
+            echo "::error::AUR_SSH_KEY is not set. Add it, then re-run this job."
+            exit 1
+          fi
+          ssh="$RUNNER_TEMP/ssh"
+          install -dm700 "$ssh"
+          (umask 077 && printf '%s\n' "$AUR_SSH_KEY" > "$ssh/key")
+          ssh-keyscan -t ed25519 aur.archlinux.org > "$ssh/known_hosts"
+          test "$(ssh-keygen -lf "$ssh/known_hosts" | cut -d ' ' -f 2)" = "$AUR_HOST_KEY"
+          export GIT_SSH_COMMAND="ssh -i $ssh/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh/known_hosts"
+
+          git clone ssh://aur@aur.archlinux.org/cli-adventure-sheet-bin.git aur
+          cp dist/PKGBUILD aur/PKGBUILD
+          cp dist/default.SRCINFO aur/.SRCINFO
+          cd aur
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "The AUR already has this version."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update to ${GITHUB_REF_NAME#v}"
+          git push origin HEAD:master
