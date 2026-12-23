@@ -99,7 +99,7 @@ pub struct DiceScene {
     first: u64,
     view: Option<View>,
     latest: Option<Picture>,
-    /// At least one picture has arrived.
+    /// The warm-up is over: a picture that has the dice in it has arrived.
     ready: bool,
     failed: bool,
 }
@@ -149,9 +149,9 @@ impl DiceScene {
         loop {
             match self.pictures.try_recv() {
                 Ok(picture) => {
-                    self.ready = true;
+                    self.ready |= picture.last;
                     // Pictures of a roll that was closed can still arrive.
-                    if picture.view >= self.first {
+                    if self.ready && picture.view >= self.first {
                         self.latest = Some(picture);
                     }
                 }
@@ -249,12 +249,12 @@ fn run(
     let mut scene = scene::Scene::new(any_adapter)?;
     tracing::info!("dice scene is up after {:?}", started.elapsed());
 
-    // The first picture takes the longest, because every shader is compiled for
-    // it. Draw one before the first roll; `DiceScene` only counts it.
+    // The first picture with a die in it takes the longest, because every shader is
+    // compiled for it. Draw it before the first roll; `DiceScene` only waits for it.
     let mut id = 0;
     scene.set(warm_up());
     // Pictures still wanted of the current view.
-    let mut left = 1;
+    let mut left = DRAWS;
     let mut serial = 0;
     // When each picture on the way was asked for.
     let mut in_flight: Vec<(u64, Instant)> = Vec::new();

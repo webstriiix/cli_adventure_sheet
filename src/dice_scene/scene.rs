@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use bevy::app::{PanicHandlerPlugin, PluginsState, TerminalCtrlCHandlerPlugin};
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::{Hdr, RenderTarget};
+use bevy::camera::{Hdr, RenderTarget, ShadowLodOrigin};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
@@ -120,6 +120,8 @@ impl Scene {
                 // Needs no lookup table.
                 Tonemapping::AcesFitted,
                 Msaa::Sample4,
+                // Nothing casts a shadow, but Bevy warns when this is missing.
+                ShadowLodOrigin,
                 bevy::camera::Projection::Perspective(PerspectiveProjection::default()),
                 AmbientLight {
                     color: Color::srgb(0.62, 0.68, 0.85),
