@@ -35,13 +35,78 @@ impl Core {
             };
             let rt = self.rt.clone();
             let id = character.id;
-            if let Ok(updated) = rt.block_on(self.client.update_character(id, &req)) {
+            match rt.block_on(self.client.update_character(id, &req)) {
+                Ok(updated) => {
+                    self.active_character = Some(updated);
+                    self.status_msg = if new_val {
+                        "Inspiration gained!".into()
+                    } else {
+                        "Inspiration spent.".into()
+                    };
+                }
+                Err(e) => self.status_msg = format!("Inspiration not saved: {e}"),
+            }
+        }
+    }
+
+    /// Lose hit points, temporary ones first. Returns whether it was saved.
+    pub fn take_damage(&mut self, amount: i32) -> bool {
+        let Some(character) = &self.active_character else {
+            return false;
+        };
+        let amount = amount.max(0);
+        let absorbed = amount.min(character.temp_hp.max(0));
+        let request = UpdateCharacterRequest {
+            temp_hp: Some(character.temp_hp - absorbed),
+            current_hp: Some((character.current_hp - (amount - absorbed)).max(0)),
+            ..UpdateCharacterRequest::from_character(character)
+        };
+        self.save_hit_points(&request, format!("Took {amount} damage"))
+    }
+
+    /// Regain hit points up to the maximum, which also ends death saves.
+    /// Returns whether it was saved.
+    pub fn heal(&mut self, amount: i32) -> bool {
+        let Some(character) = &self.active_character else {
+            return false;
+        };
+        let hp = character
+            .current_hp
+            .saturating_add(amount.max(0))
+            .min(character.max_hp);
+        let healed = hp - character.current_hp;
+        if healed <= 0 {
+            self.status_msg = "HP is already full.".into();
+            return false;
+        }
+        let request = UpdateCharacterRequest {
+            current_hp: Some(hp),
+            death_saves_successes: Some(0),
+            death_saves_failures: Some(0),
+            ..UpdateCharacterRequest::from_character(character)
+        };
+        self.save_hit_points(&request, format!("Healed {healed}"))
+    }
+
+    fn save_hit_points(&mut self, request: &UpdateCharacterRequest, done: String) -> bool {
+        let Some(id) = self.active_character.as_ref().map(|c| c.id) else {
+            return false;
+        };
+        if self.refuse_while_sheet_refreshes() {
+            return false;
+        }
+        let rt = self.rt.clone();
+        match rt.block_on(self.client.update_character(id, request)) {
+            Ok(updated) => {
+                self.status_msg = format!("{done}: {}/{} HP.", updated.current_hp, updated.max_hp);
+                self.death_saves_success = updated.death_saves_successes.clamp(0, 3) as u8;
+                self.death_saves_fail = updated.death_saves_failures.clamp(0, 3) as u8;
                 self.active_character = Some(updated);
-                self.status_msg = if new_val {
-                    "Inspiration gained!".into()
-                } else {
-                    "Inspiration spent.".into()
-                };
+                true
+            }
+            Err(e) => {
+                self.status_msg = format!("HP not saved: {e}");
+                false
             }
         }
     }
@@ -348,5 +413,102 @@ impl Core {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    use crate::Core;
+    use crate::client::ApiClient;
+    use crate::models::character::Character;
+
+    /// A character on a server that stores what it is sent and sends it back.
+    fn core(current_hp: i32, temp_hp: i32) -> (tokio::runtime::Runtime, Core) {
+        crate::test_env::ensure();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let character = Character {
+            max_hp: 20,
+            current_hp,
+            temp_hp,
+            death_saves_failures: 2,
+            ..Default::default()
+        };
+        let mut stored = serde_json::to_value(&character).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = BufReader::new(stream.unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    stream.read_line(&mut line).unwrap();
+                    if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).unwrap();
+                let sent: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                for (key, value) in sent.as_object().unwrap() {
+                    stored[key] = value.clone();
+                }
+                let body = stored.to_string();
+                write!(
+                    stream.get_mut(),
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let client = ApiClient::for_server(format!("http://{address}/api/v1"));
+        let mut core = Core::new(client, rt.handle().clone());
+        core.active_character = Some(character);
+        core.death_saves_fail = 2;
+        (rt, core)
+    }
+
+    fn hit_points(core: &Core) -> (i32, i32) {
+        let character = core.active_character.as_ref().unwrap();
+        (character.current_hp, character.temp_hp)
+    }
+
+    #[test]
+    fn damage_takes_temporary_hit_points_first() {
+        let (_rt, mut core) = core(15, 5);
+        assert!(core.take_damage(3), "{}", core.status_msg);
+        assert_eq!(hit_points(&core), (15, 2));
+        assert!(core.take_damage(6));
+        assert_eq!(hit_points(&core), (11, 0));
+        assert!(core.take_damage(100));
+        assert_eq!(hit_points(&core), (0, 0));
+        assert_eq!(core.death_saves_fail, 2);
+    }
+
+    #[test]
+    fn healing_stops_at_the_maximum_and_ends_death_saves() {
+        let (_rt, mut core) = core(0, 0);
+        assert!(core.heal(7), "{}", core.status_msg);
+        assert_eq!(hit_points(&core), (7, 0));
+        assert_eq!(core.death_saves_fail, 0);
+        assert!(core.heal(i32::MAX));
+        assert_eq!(hit_points(&core), (20, 0));
+        assert!(!core.heal(1));
+    }
+
+    #[test]
+    fn hit_points_stay_when_the_server_is_gone() {
+        let (_rt, mut core) = core(10, 0);
+        core.client = ApiClient::for_server("http://127.0.0.1:9/api/v1".into());
+        assert!(!core.take_damage(4));
+        assert_eq!(hit_points(&core), (10, 0));
+        assert!(core.status_msg.starts_with("HP not saved"));
     }
 }

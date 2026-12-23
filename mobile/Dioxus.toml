@@ -1,0 +1,11 @@
+[application]
+name = "Adventure Sheet"
+
+[bundle]
+identifier = "com.webstriix.adventuresheet"
+publisher = "webstriiix"
+
+[android]
+min_sdk = 28
+target_sdk = 34
+compile_sdk = 35

@@ -1,0 +1,40 @@
+[package]
+name = "adventure_sheet_mobile"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+description = "Character sheets for fifth edition games, on Android"
+publish = false
+
+[workspace]
+
+[features]
+default = []
+# What `dx build --android` turns on.
+mobile = ["dioxus/mobile"]
+# The same screens in a window, to try them without a phone.
+desktop = ["dioxus/desktop"]
+
+[dependencies]
+adventure_sheet_core = { path = "../crates/core" }
+dioxus = { version = "=0.7.10", default-features = false, features = [
+  "macro",
+  "html",
+  "signals",
+  "hooks",
+  "launch",
+  "document",
+] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+uuid = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
+[dev-dependencies]
+adventure_sheet_core = { path = "../crates/core", features = ["test-support"] }
+
+[profile.release]
+strip = true
+lto = "thin"

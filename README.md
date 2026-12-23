@@ -33,6 +33,8 @@ provided, so you need a server of your own, or an account on someone else's.
   another computer. Spent uses of most class features are kept only on the
   computer where you marked them.
 
+An [Android app](mobile/) that shows the character sheet is in the making.
+
 ## Supported content
 
 The app has no fixed list of classes, species, or backgrounds. It offers what

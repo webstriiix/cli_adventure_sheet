@@ -1,0 +1,328 @@
+//! The thread that owns [`Core`]. Its calls wait for the server, so the screens
+//! send it commands and get back a [`View`].
+
+use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::Duration;
+
+use adventure_sheet_core::client::{ApiClient, BUILT_IN_BASE_URL, DEFAULT_BASE_URL};
+use adventure_sheet_core::utils::{server, storage};
+use adventure_sheet_core::{Core, Showing};
+use tokio::sync::watch;
+use uuid::Uuid;
+
+use crate::view::{self, Screen, View};
+
+/// How often to look for data that is loading in the background.
+const REFRESH_POLL: Duration = Duration::from_millis(150);
+
+#[derive(Debug)]
+pub enum Command {
+    /// Use the server at this address, once it answers.
+    Connect(String),
+    ChangeServer,
+    KeepServer,
+    Login {
+        email: String,
+        password: String,
+    },
+    Logout,
+    Open(Uuid),
+    CloseSheet,
+    Refresh,
+    TakeDamage(i32),
+    Heal(i32),
+    ToggleInspiration,
+    MarkDeathSave {
+        success: bool,
+    },
+}
+
+impl Command {
+    /// What to show while it runs, if it can take a while.
+    fn busy(&self) -> Option<&'static str> {
+        match self {
+            Self::Connect(_) => Some("Looking for the server. It can take a minute to wake up."),
+            Self::Login { .. } => Some("Logging in. The first time takes longer."),
+            Self::Open(_) => Some("Opening the character."),
+            Self::TakeDamage(_)
+            | Self::Heal(_)
+            | Self::ToggleInspiration
+            | Self::MarkDeathSave { .. } => Some("Saving."),
+            Self::ChangeServer
+            | Self::KeepServer
+            | Self::Logout
+            | Self::CloseSheet
+            | Self::Refresh => None,
+        }
+    }
+}
+
+/// The way to the worker, for the screens.
+#[derive(Clone)]
+pub struct Link {
+    commands: Sender<Command>,
+    views: watch::Receiver<View>,
+}
+
+impl Link {
+    pub fn send(&self, command: Command) {
+        // The worker only ends with the app.
+        let _ = self.commands.send(command);
+    }
+
+    pub fn views(&self) -> watch::Receiver<View> {
+        self.views.clone()
+    }
+}
+
+/// The worker of this app. Android can start the screens again while the app
+/// still runs; they then find the open character as it was.
+pub fn link() -> Link {
+    static LINK: OnceLock<Link> = OnceLock::new();
+    LINK.get_or_init(start).clone()
+}
+
+fn start() -> Link {
+    let (commands, received) = channel();
+    let (show, views) = watch::channel(View::default());
+    std::thread::spawn(move || {
+        if let Err(problem) = run(&received, &show) {
+            show.send_modify(|view| {
+                view.busy = None;
+                view.message = problem;
+            });
+        }
+    });
+    Link { commands, views }
+}
+
+fn run(commands: &Receiver<Command>, show: &watch::Sender<View>) -> Result<(), String> {
+    crate::folder::choose()?;
+    let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    show.send_modify(|view| view.busy = Some("Loading your characters."));
+    let mut worker = Worker::start(rt.handle().clone());
+    loop {
+        worker.publish(show, None);
+        let command = if worker.core.refreshing() {
+            match commands.recv_timeout(REFRESH_POLL) {
+                Ok(command) => Some(command),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            }
+        } else {
+            match commands.recv() {
+                Ok(command) => Some(command),
+                Err(_) => return Ok(()),
+            }
+        };
+        if let Some(command) = command {
+            if let Some(busy) = command.busy() {
+                worker.core.status_msg.clear();
+                worker.publish(show, Some(busy));
+            }
+            worker.handle(command);
+        }
+        worker.poll();
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Place {
+    /// `back` is where the player came from, if there is a server already.
+    Server {
+        back: Option<Back>,
+    },
+    Login,
+    Characters,
+    Sheet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Back {
+    Login,
+    Characters,
+}
+
+struct Worker {
+    core: Core,
+    place: Place,
+}
+
+impl Worker {
+    fn start(rt: tokio::runtime::Handle) -> Self {
+        let saved = storage::load_config().server_url;
+        let url = saved
+            .as_deref()
+            .or(BUILT_IN_BASE_URL)
+            .and_then(|url| server::normalize(url).ok());
+        match url {
+            Some(url) => Self::on_server(url, rt),
+            None => Self {
+                core: Core::new(ApiClient::for_server(DEFAULT_BASE_URL.into()), rt),
+                place: Place::Server { back: None },
+            },
+        }
+    }
+
+    /// A fresh `Core`, so nothing of another server is shown or sent here.
+    fn on_server(url: String, rt: tokio::runtime::Handle) -> Self {
+        let mut core = Core::new(ApiClient::for_server(url), rt);
+        let place = if core.restore_session() {
+            core.status_msg.clear();
+            Place::Characters
+        } else {
+            Place::Login
+        };
+        Self { core, place }
+    }
+
+    fn handle(&mut self, command: Command) {
+        let core = &mut self.core;
+        match command {
+            Command::Connect(address) => self.connect(&address),
+            Command::ChangeServer => {
+                core.status_msg.clear();
+                let back = match self.place {
+                    Place::Login => Back::Login,
+                    Place::Characters => Back::Characters,
+                    Place::Server { .. } | Place::Sheet => return,
+                };
+                self.place = Place::Server { back: Some(back) };
+            }
+            Command::KeepServer => {
+                core.status_msg.clear();
+                self.place = match self.place {
+                    Place::Server {
+                        back: Some(Back::Login),
+                    } => Place::Login,
+                    Place::Server {
+                        back: Some(Back::Characters),
+                    } => Place::Characters,
+                    place => place,
+                };
+            }
+            Command::Login { email, password } => {
+                if core.login(email.trim().to_string(), password) {
+                    self.place = Place::Characters;
+                }
+            }
+            Command::Logout => {
+                core.logout();
+                core.characters.clear();
+                core.active_character = None;
+                self.place = Place::Login;
+            }
+            Command::Open(id) => {
+                if core.open_character(id) {
+                    // Nothing of what "loaded" says is news on the sheet.
+                    core.status_msg.clear();
+                    self.place = Place::Sheet;
+                }
+            }
+            Command::CloseSheet => {
+                if self.place == Place::Sheet {
+                    core.save_open_sheet();
+                    core.status_msg.clear();
+                    self.place = Place::Characters;
+                }
+            }
+            Command::Refresh => {
+                core.status_msg.clear();
+                core.refresh_everything();
+            }
+            Command::TakeDamage(amount) => self.change(|core| {
+                core.take_damage(amount);
+            }),
+            Command::Heal(amount) => self.change(|core| {
+                core.heal(amount);
+            }),
+            Command::ToggleInspiration => self.change(Core::toggle_inspiration),
+            Command::MarkDeathSave { success: true } => {
+                self.change(Core::cycle_death_save_successes);
+            }
+            Command::MarkDeathSave { success: false } => {
+                self.change(Core::cycle_death_save_failures);
+            }
+        }
+    }
+
+    /// Change the open character, and keep the change in the saved copy.
+    fn change(&mut self, change: impl FnOnce(&mut Core)) {
+        if self.place == Place::Sheet && !self.core.refuse_while_sheet_refreshes() {
+            change(&mut self.core);
+            self.core.save_open_sheet();
+        }
+    }
+
+    fn connect(&mut self, address: &str) {
+        let rt = self.core.rt.clone();
+        let found = server::candidates(address)
+            .and_then(|urls| rt.block_on(ApiClient::find_server(&urls)))
+            .and_then(|url| {
+                storage::save_config(&storage::Config {
+                    server_url: Some(url.clone()),
+                })
+                .map_err(|e| format!("Could not save the address: {e}"))?;
+                Ok(url)
+            });
+        match found {
+            Ok(url) => *self = Self::on_server(url, rt),
+            Err(problem) => self.core.status_msg = problem,
+        }
+    }
+
+    fn poll(&mut self) {
+        self.core.poll_refreshes(Showing {
+            character_list: self.place == Place::Characters,
+            sheet: self.place == Place::Sheet,
+            compendium_unused: true,
+        });
+    }
+
+    fn publish(&self, show: &watch::Sender<View>, busy: Option<&'static str>) {
+        let view = self.view(busy);
+        show.send_if_modified(|shown| {
+            let changed = *shown != view;
+            *shown = view;
+            changed
+        });
+    }
+
+    fn view(&self, busy: Option<&'static str>) -> View {
+        let core = &self.core;
+        let url = core.client.base_url();
+        let screen = match self.place {
+            Place::Server { back } => Screen::Server {
+                address: match back {
+                    Some(_) => server::display(url).to_string(),
+                    None => String::new(),
+                },
+                can_cancel: back.is_some(),
+            },
+            Place::Sheet => match view::sheet(core) {
+                Some(sheet) => Screen::Sheet(Box::new(sheet)),
+                None => Screen::Starting,
+            },
+            Place::Login => Screen::Login {
+                server: server::display(url).to_string(),
+                unencrypted: server::is_unencrypted(url),
+            },
+            Place::Characters => Screen::Characters {
+                server: server::display(url).to_string(),
+                characters: view::list(core),
+            },
+        };
+        let saved_copy = match self.place {
+            Place::Characters => core.refresh_label(true),
+            Place::Sheet => core.refresh_label(false),
+            Place::Server { .. } | Place::Login => None,
+        };
+        View {
+            screen,
+            busy,
+            message: core.status_msg.clone(),
+            saved_copy: saved_copy.map(str::to_string),
+        }
+    }
+}

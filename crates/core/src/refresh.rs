@@ -486,7 +486,7 @@ impl Core {
 fn describe(error: ApiError) -> String {
     match error {
         ApiError::Api { status: 401, .. } => {
-            "the login has expired. Log out with L in the character list and log in again.".into()
+            "the login has expired. Log out in the character list and log in again.".into()
         }
         ApiError::Request(e) if e.is_connect() || e.is_timeout() => {
             "the server cannot be reached.".into()

@@ -306,6 +306,13 @@ impl Core {
         (proficient, expert, total + extra)
     }
 
+    /// Passive score of a skill, such as Perception.
+    pub fn passive_score(&self, c: &Character, skill: &str, ability: &str) -> i32 {
+        // The 2014 feat covers what is seen, not what is read in a face.
+        let observant = !skill.eq_ignore_ascii_case("insight") && self.has_feat("Observant");
+        10 + self.skill_check(c, skill, ability).2 + if observant { 5 } else { 0 }
+    }
+
     /// Saving throw proficiencies: the primary class plus later features.
     fn save_proficiencies(&self) -> Vec<String> {
         let mut saves = self
