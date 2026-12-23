@@ -128,13 +128,18 @@ def play(picture):
     time.sleep(3)
     wait_for("Hit points")
 
-    print("Android ends the screens and starts them again")
-    # Bold text is one of the few settings that the manifest cannot list.
+    print("Bold text changes while the app is open")
     shell("settings", "put", "secure", "font_weight_adjustment", "300")
     time.sleep(3)
-    wait_for("Mira Thornwick")
+    wait_for("Hit points")
     shell("settings", "put", "secure", "font_weight_adjustment", "0")
+
+    print("Swiped away from the recent apps, and opened again")
+    tasks = shell("dumpsys", "activity", "activities")
+    task = re.search(rf"Task\{{\w+ #(\d+) .*{re.escape(PACKAGE)}", tasks)
+    shell("am", "stack", "remove", task[1])
     time.sleep(3)
+    start_app()
     wait_for("49/69")
 
     print("A new start keeps the login")
