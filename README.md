@@ -59,9 +59,10 @@ from the AUR (x86_64):
 yay -S cli-adventure-sheet-bin
 ```
 
-Then start it. The command has underscores:
+Then start it with either name:
 
 ```bash
+cli-adventure-sheet
 cli_adventure_sheet
 ```
 
