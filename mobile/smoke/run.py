@@ -60,6 +60,17 @@ def tap(center):
     time.sleep(0.7)
 
 
+def wait_for_keyboard():
+    """Slow emulators show it late, and it moves the dialog away from under a tap."""
+    end = time.time() + 30
+    while time.time() < end:
+        if "mInputShown=true" in shell("dumpsys", "input_method"):
+            time.sleep(1)
+            return
+        time.sleep(0.5)
+    print("The keyboard never opened")
+
+
 def type_in_field(index, text):
     fields = [center for _, kind, center in nodes() if kind == "android.widget.EditText"]
     tap(fields[index])
@@ -96,6 +107,7 @@ def play(picture):
     picture("sheet")
     tap(hp)
     wait_for("Amount")
+    wait_for_keyboard()
     shell("input", "text", "8")
     time.sleep(1)
     picture("hit-points")
