@@ -179,6 +179,7 @@ fn bevy_draws_the_dice() {
         ("mixed", "2d20kh1+d12+d10+d8+d6+d4+d100"),
         ("d4", "3d4"),
         ("d10", "3d10"),
+        ("d100", "d100"),
     ] {
         let dice = settled(expr);
         let start = std::time::Instant::now();
@@ -208,9 +209,10 @@ fn bevy_draws_the_dice() {
             let i = ((y as u32 * picture.width + x as u32) * 3) as usize;
             picture.rgb[i..i + 3].iter().map(|c| u32::from(*c)).sum()
         };
-        for die in &dice.tray.dice {
-            let (x, y) = project_to_cell(&picture.camera, die.pos, 84.0, 24.0).unwrap();
-            assert!(brightness(x, y) > 40, "no d{} at {x}, {y}", die.sides);
+        for piece in crate::dice_scene::shape::pieces(&dice.tray.dice) {
+            let center = piece.center(&dice.tray.dice[piece.die], DIE_R);
+            let (x, y) = project_to_cell(&picture.camera, center, 84.0, 24.0).unwrap();
+            assert!(brightness(x, y) > 40, "no {piece:?} at {x}, {y}");
         }
         assert_eq!(brightness(0.0, 0.0), 0);
         assert!(!out.is_empty(), "nothing was sent to the terminal");

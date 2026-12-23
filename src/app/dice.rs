@@ -5,12 +5,12 @@
 //! drawn before the dice move, so the animation never changes a result.
 
 use glam::Quat;
-use tinhorn_core::app::{App as Tray, Die};
+use tinhorn_core::app::App as Tray;
 use tinhorn_core::parse;
 
 use crate::app::App;
 use crate::app::dice_table::{Surface, Throw};
-use crate::dice_scene::shape::{Kind, Shape};
+use crate::dice_scene::shape::{Piece, Shape, pieces};
 use adventure_sheet_core::sheet::actions_view::ActionRow;
 pub use adventure_sheet_core::sheet::dice::{D20Mode, RollKind, RollRequest};
 
@@ -40,7 +40,7 @@ fn settle(tray: &mut Tray) {
 pub struct DiceTray {
     pub request: RollRequest,
     pub tray: Tray,
-    /// For each die, how its faces are turned inside its body so that the rolled
+    /// For each piece, how its faces are turned inside its body so that the rolled
     /// value is on top in the end. Has exploding dice too.
     pub turns: Vec<Quat>,
     /// 0 while the dice roll, 1 once the camera is close to them.
@@ -61,13 +61,13 @@ impl DiceTray {
         // will lie.
         let mut ahead = Tray::with_seed(request.expr(), seed);
         settle(&mut ahead);
-        let turn = |die: &Die| {
-            let shape = Shape::get(Kind::new(die.sides, die.final_value));
-            shape.turn(die.final_value, die.rot)
+        let turn = |piece: Piece| {
+            let shape = Shape::get(piece.kind);
+            shape.turn(piece.value, ahead.dice[piece.die].rot)
         };
         Self {
             tray: Tray::with_seed(request.expr(), seed),
-            turns: ahead.dice.iter().map(turn).collect(),
+            turns: pieces(&ahead.dice).map(turn).collect(),
             request,
             zoom: 0.0,
             finished: false,

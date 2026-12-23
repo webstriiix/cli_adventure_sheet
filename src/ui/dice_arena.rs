@@ -18,6 +18,7 @@ use tinhorn_core::physics::DIE_R;
 use tinhorn_core::view_math::{Camera, Projection, arena_aspect, live_camera, project_to_cell};
 
 use crate::dice_scene::Picture;
+use crate::dice_scene::shape::{Piece, pieces};
 
 /// A cell shows 2x2 pixels, and each pixel averages this many samples from top
 /// to bottom, which makes a sample square.
@@ -63,24 +64,27 @@ struct Plane {
 
 struct Body {
     center: Vec3,
+    radius: f32,
     inverse: Quat,
     planes: Vec<Plane>,
     color: Vec3,
 }
 
 impl Body {
-    fn new(die: &Die, finished: bool) -> Self {
+    fn new(piece: Piece, die: &Die, finished: bool) -> Self {
+        let radius = DIE_R * piece.size();
         let mut planes: Vec<Plane> = Vec::new();
-        for vertex in &mesh_for(die.sides).vertices {
+        for vertex in &mesh_for(piece.kind.sides()).vertices {
             if !planes.iter().any(|p| p.normal.dot(vertex.normal) > 0.999) {
                 planes.push(Plane {
                     normal: vertex.normal,
-                    distance: vertex.normal.dot(vertex.position) * DIE_R,
+                    distance: vertex.normal.dot(vertex.position) * radius,
                 });
             }
         }
         Self {
-            center: die.pos,
+            center: piece.center(die, DIE_R),
+            radius,
             inverse: die.rot.inverse(),
             planes,
             color: die_color(die, finished),
@@ -91,7 +95,7 @@ impl Body {
     fn hit(&self, eye: Vec3, ray: Vec3, light: Vec3) -> Option<(f32, Vec3)> {
         let to_center = self.center - eye;
         let along = to_center.dot(ray);
-        if to_center.length_squared() - along * along > DIE_R * DIE_R {
+        if to_center.length_squared() - along * along > self.radius * self.radius {
             return None;
         }
         let origin = self.inverse * -to_center;
@@ -213,7 +217,9 @@ pub fn render(tray: &Tray, finished: bool, zoom: f32, area: Rect, buf: &mut Buff
     let tan = (fov_y / 2.0).tan();
     let light = Vec3::new(-0.45, 1.0, 0.40).normalize();
     let glow = tray.flash() * 0.25;
-    let bodies: Vec<Body> = tray.dice.iter().map(|d| Body::new(d, finished)).collect();
+    let bodies: Vec<Body> = pieces(&tray.dice)
+        .map(|piece| Body::new(piece, &tray.dice[piece.die], finished))
+        .collect();
 
     let mut pixels = vec![Vec3::ZERO; width * height];
     for (i, pixel) in pixels.iter_mut().enumerate() {
@@ -288,13 +294,15 @@ fn paint(
     // The values: large digits when the die has room for them, else plain text.
     let mut labels = Vec::new();
     if finished {
-        for die in &tray.dice {
-            let Some((x, y)) = project_to_cell(camera, die.pos, cols, rows) else {
+        for piece in pieces(&tray.dice) {
+            let die = &tray.dice[piece.die];
+            let center = piece.center(die, DIE_R);
+            let Some((x, y)) = project_to_cell(camera, center, cols, rows) else {
                 continue;
             };
-            let text = die.final_value.to_string();
-            let away = (die.pos - camera.position).length();
-            let radius = DIE_R / (away * tan) * rows / 2.0;
+            let text = piece.kind.label(piece.value);
+            let away = (center - camera.position).length();
+            let radius = DIE_R * piece.size() / (away * tan) * rows / 2.0;
             // A digit is 5 pixels high (2.5 rows) and 3 square pixels wide.
             let widest = (radius * 0.72 / 1.25).min(radius * 1.6 / (text.len() as f32 * 2.0));
             // Slightly too large is still easier to read than plain text.

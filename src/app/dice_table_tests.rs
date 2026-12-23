@@ -31,10 +31,10 @@ fn walk(expr: &str, mut check: impl FnMut(&[Spot], bool)) -> f32 {
     }
     let spots = throw.spots(surface().size);
     check(&spots, true);
-    assert_eq!(spots.len(), dice.tray.dice.len());
-    for (spot, die) in spots.iter().zip(&dice.tray.dice) {
-        let shape = Shape::get(Kind::new(die.sides, die.final_value));
-        assert_eq!(shape.on_top(spot.rotation).0, die.final_value, "{expr}");
+    assert_eq!(spots.len(), pieces(&dice.tray.dice).count());
+    for (spot, die) in spots.iter().zip(pieces(&dice.tray.dice)) {
+        let shape = Shape::get(die.kind);
+        assert_eq!(shape.on_top(spot.rotation).0, die.value, "{expr}");
     }
     time
 }

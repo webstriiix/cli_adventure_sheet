@@ -9,7 +9,7 @@ use rapier3d::prelude::*;
 use tinhorn_core::app::Die;
 use tinhorn_core::dice_geom::mesh_for;
 
-use crate::dice_scene::shape::{Kind, Shape};
+use crate::dice_scene::shape::{Piece, Shape, pieces};
 
 const STEP: f32 = 1.0 / 60.0;
 /// A throw is cut off after this many steps.
@@ -68,9 +68,12 @@ pub struct Throw {
 }
 
 impl Throw {
-    /// Throw `dice`, of which all after the first `thrown` appear once the ones
-    /// before them rest.
+    /// Throw the pieces of `dice`. Those of dice after the first `thrown` appear once
+    /// the ones before them rest.
     pub fn new(dice: &[Die], thrown: usize, surface: Surface, seed: u64) -> Self {
+        let dice: Vec<Piece> = pieces(dice).collect();
+        let thrown = dice.iter().filter(|piece| piece.die < thrown).count();
+        let dice = dice.as_slice();
         let radius = surface.radius(dice.len());
         let mut best: Option<(usize, Vec<Vec<Pose>>)> = None;
         for attempt in 0..TRIES {
@@ -95,10 +98,7 @@ impl Throw {
         let turns = dice
             .iter()
             .zip(rest)
-            .map(|(die, (_, rotation))| {
-                let shape = Shape::get(Kind::new(die.sides, die.final_value));
-                shape.turn(die.final_value, *rotation)
-            })
+            .map(|(piece, (_, rotation))| Shape::get(piece.kind).turn(piece.value, *rotation))
             .collect();
         Self {
             surface,
@@ -171,13 +171,9 @@ fn magnify(height: f32, eye: f32) -> f32 {
 }
 
 /// Whether the top of a die that came to rest can be read.
-fn lies_flat(die: &Die, (position, rotation): &Pose) -> bool {
+fn lies_flat(piece: &Piece, (position, rotation): &Pose) -> bool {
     // A d10 is drawn flat however it lies.
-    let flat = die.sides == 10
-        || Shape::get(Kind::new(die.sides, die.final_value))
-            .on_top(*rotation)
-            .1
-            > 0.995;
+    let flat = piece.kind.sides() == 10 || Shape::get(piece.kind).on_top(*rotation).1 > 0.995;
     flat && position.y < 1.05
 }
 
@@ -195,16 +191,14 @@ fn drop_wobble(steps: &mut Vec<Vec<Pose>>) {
 }
 
 /// Turn dice that lean on another one or on a wall until they can be read.
-fn lay_flat(dice: &[Die], steps: &mut Vec<Vec<Pose>>) {
+fn lay_flat(dice: &[Piece], steps: &mut Vec<Vec<Pose>>) {
     let Some(rest) = steps.last().cloned() else {
         return;
     };
     let flat: Vec<Quat> = dice
         .iter()
         .zip(&rest)
-        .map(|(die, (_, rotation))| {
-            Shape::get(Kind::new(die.sides, die.final_value)).flat(*rotation)
-        })
+        .map(|(piece, (_, rotation))| Shape::get(piece.kind).flat(*rotation))
         .collect();
     let count = if rest
         .iter()
@@ -373,7 +367,7 @@ impl World {
 }
 
 fn simulate(
-    dice: &[Die],
+    dice: &[Piece],
     thrown: usize,
     surface: Surface,
     radius: f32,
@@ -403,7 +397,7 @@ fn simulate(
         );
         let speed = direction * speed * rng.range(0.8, 1.15);
         let spin = rng.spin();
-        world.throw(die.sides, position, speed, spin);
+        world.throw(die.kind.sides(), position, speed, spin);
     }
 
     let mut waiting = dice.iter().skip(thrown);
@@ -419,7 +413,7 @@ fn simulate(
             let position = Vec3::new(-half.x * 0.8, 2.0, rng.range(-0.5, 0.5) * half.y);
             let speed = Vec3::new(speed, 0.0, rng.range(-0.5, 0.5) * half.y * SPEED);
             let spin = rng.spin();
-            world.throw(die.sides, position, speed, spin);
+            world.throw(die.kind.sides(), position, speed, spin);
             limit = steps.len() + MAX_STEPS;
         }
         steps.push(world.poses());
@@ -427,7 +421,7 @@ fn simulate(
     // Dice that are still waiting would never show.
     for die in waiting {
         let position = Vec3::new(-half.x * 0.8, 2.0, 0.0);
-        world.throw(die.sides, position, Vec3::ZERO, Vec3::ZERO);
+        world.throw(die.kind.sides(), position, Vec3::ZERO, Vec3::ZERO);
         steps.push(world.poses());
     }
     steps
