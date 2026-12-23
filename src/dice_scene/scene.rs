@@ -1,4 +1,4 @@
-//! The Bevy app: a camera, two lights, the tray and the dice.
+//! The Bevy app: a camera, two lights and the dice, with nothing around them.
 //!
 //! Adapted from the arena of tinhorn (https://github.com/puradox/tinhorn), MIT or
 //! Apache-2.0.
@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use bevy::app::{PanicHandlerPlugin, PluginsState, TerminalCtrlCHandlerPlugin};
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::{Hdr, RenderTarget, ShadowLodOrigin};
+use bevy::camera::{Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
@@ -18,12 +18,12 @@ use bevy::render::render_resource::{
     Extent3d, PrimitiveTopology, TextureDimension, TextureFormat, TextureUsages,
 };
 use bevy::render::renderer::RenderAdapterInfo;
-use bevy::render::settings::{Backends, PowerPreference, WgpuSettings};
+use bevy::render::settings::{Backends, MemoryHints, PowerPreference, WgpuSettings};
 use bevy::window::{ExitCondition, WindowPlugin};
 use tinhorn_core::physics::{DIE_R, HY};
 
 use super::shape::{Kind, Shape};
-use super::{DieView, Picture, View, arena};
+use super::{DieView, Picture, View};
 
 const KEY_LIGHT: f32 = 2_300_000.0;
 
@@ -78,6 +78,7 @@ impl Scene {
                 })
                 .set(RenderPlugin {
                     render_creation: WgpuSettings {
+                        memory_hints: MemoryHints::MemoryUsage,
                         backends: Some(Backends::from_env().unwrap_or(Backends::PRIMARY)),
                         // The built-in GPU of a laptop is fast enough for a few
                         // dice.
@@ -91,7 +92,7 @@ impl Scene {
                     ..default()
                 }),
         )
-        .insert_resource(ClearColor(Color::srgb(0.03, 0.025, 0.025)))
+        .insert_resource(ClearColor(Color::BLACK))
         .init_resource::<Finished>()
         .add_observer(collect);
 
@@ -119,16 +120,15 @@ impl Scene {
                 // Needs no lookup table.
                 Tonemapping::AcesFitted,
                 Msaa::Sample4,
-                ShadowLodOrigin,
                 bevy::camera::Projection::Perspective(PerspectiveProjection::default()),
                 AmbientLight {
                     color: Color::srgb(0.62, 0.68, 0.85),
-                    brightness: 550.0,
+                    brightness: 900.0,
                     ..default()
                 },
             ))
             .id();
-        // A warm lamp above the tray, and a cool light from behind so that edges
+        // A warm lamp above the dice, and a cool light from behind so that edges
         // stand out.
         let key_light = world
             .spawn((
@@ -137,7 +137,6 @@ impl Scene {
                     intensity: KEY_LIGHT,
                     range: 40.0,
                     radius: 0.15,
-                    shadow_maps_enabled: true,
                     ..default()
                 },
                 Transform::from_xyz(-2.4, -HY + 5.5, 1.0),
@@ -151,7 +150,6 @@ impl Scene {
             },
             Transform::from_xyz(2.0, 3.0, -3.0).looking_at(Vec3::ZERO, Vec3::Y),
         ));
-        arena::spawn(world);
 
         Ok(Self {
             app,
@@ -165,10 +163,12 @@ impl Scene {
         })
     }
 
-    /// Move everything to where `view` has it.
-    pub fn set(&mut self, view: View) {
+    /// Move everything to where `view` has it. Returns whether there is a die or a
+    /// picture size that was not there before.
+    pub fn set(&mut self, view: View) -> bool {
         let size = (view.width.max(1), view.height.max(1));
         let old = self.view.as_ref().map(|v| (v.width, v.height));
+        let mut new = old != Some((view.width, view.height));
         let world = self.app.world_mut();
         if old != Some((view.width, view.height)) {
             let mut images = world.resource_mut::<Assets<Image>>();
@@ -213,6 +213,7 @@ impl Scene {
                     }
                 }
                 old => {
+                    new = true;
                     let key = (
                         die.kind,
                         die.color.to_array().map(f32::to_bits),
@@ -236,6 +237,7 @@ impl Scene {
             }
         }
         self.view = Some(view);
+        new
     }
 
     /// Copy the next frame back from the GPU.
@@ -255,6 +257,14 @@ impl Scene {
 
     /// Draw a frame and return the pictures that arrived.
     pub fn update(&mut self) -> Vec<Picture> {
+        // While pictures are on their way back, a frame nobody asked for would keep
+        // the GPU busy and delay them.
+        let draw = self.requested.is_some();
+        if let Some(mut camera) = self.app.world_mut().get_mut::<Camera>(self.camera)
+            && camera.is_active != draw
+        {
+            camera.is_active = draw;
+        }
         self.app.update();
         if let Some(picture) = self.requested.take()
             && let Ok(mut picture) = self.app.world_mut().get_entity_mut(picture)

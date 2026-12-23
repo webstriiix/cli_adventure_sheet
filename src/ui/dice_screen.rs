@@ -2,7 +2,7 @@
 //! characters, or the app's own renderer when there is no such picture.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::time::Duration;
 
 use ratatui::{buffer::Buffer, layout::Rect};
 use tinhorn_core::view_math::arena_aspect;
@@ -10,11 +10,16 @@ use tinhorn_core::view_math::arena_aspect;
 use crate::app::dice::DiceTray;
 use crate::dice_scene::shape::Kind;
 use crate::dice_scene::{DiceScene, DieView, View};
-use crate::ui::{dice_arena, dice_image};
+use crate::ui::dice_arena;
+use crate::ui::dice_image::{self, SharedFiles};
 
 /// Pixels per cell width for block characters, twice what they can show, so
 /// that edges are smooth.
 const BLOCK_SCALE: u32 = 4;
+
+/// Time between two frames of rolling dice.
+const IMAGE_FRAME: Duration = Duration::from_millis(16);
+const BLOCK_FRAME: Duration = Duration::from_millis(33);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Output {
@@ -48,7 +53,7 @@ pub struct DiceScreen {
     /// Area and serial of the image on the screen.
     shown: Option<(Rect, u64)>,
     /// Where images are handed to the terminal, `None` to send them as text.
-    file: Option<PathBuf>,
+    files: Option<SharedFiles>,
 }
 
 impl DiceScreen {
@@ -66,7 +71,7 @@ impl DiceScreen {
         Self {
             output,
             any_adapter: matches!(choice.as_str(), "blocks" | "image"),
-            file: dice_image::shared_file(var),
+            files: SharedFiles::new(var),
             ..Self::default()
         }
     }
@@ -75,6 +80,14 @@ impl DiceScreen {
     pub fn start(&mut self) {
         if self.output != Output::Simple && self.scene.is_none() {
             self.scene = Some(DiceScene::start(self.any_adapter));
+        }
+    }
+
+    /// Time between two frames of rolling dice.
+    pub fn frame(&self) -> Duration {
+        match self.output {
+            Output::Image if self.scene.as_ref().is_some_and(DiceScene::ready) => IMAGE_FRAME,
+            _ => BLOCK_FRAME,
         }
     }
 
@@ -132,8 +145,8 @@ impl DiceScreen {
         match self.wanted.take() {
             Some(image) => {
                 if !image.rgb.is_empty() {
-                    let file = self.file.as_deref();
-                    dice_image::show(out, &image.rgb, image.size, image.area, file)?;
+                    let files = self.files.as_mut();
+                    dice_image::show(out, &image.rgb, image.size, image.area, files)?;
                     self.shown = Some((image.area, image.serial));
                 }
             }
@@ -146,8 +159,8 @@ impl DiceScreen {
     /// Clean up before the app ends.
     pub fn close(&mut self, out: &mut impl Write) -> io::Result<()> {
         self.scene = None;
-        if let Some(file) = &self.file {
-            let _ = std::fs::remove_file(file);
+        if let Some(files) = &self.files {
+            files.remove();
         }
         if self.shown.take().is_some() {
             dice_image::remove(out)?;

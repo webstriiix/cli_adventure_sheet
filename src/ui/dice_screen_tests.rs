@@ -49,15 +49,14 @@ fn images_only_go_to_terminals_that_show_them() {
 
 #[test]
 fn a_file_is_not_used_over_ssh() {
-    use dice_image::shared_file;
     let local = [("XDG_RUNTIME_DIR", "/run/user/1000")];
-    assert!(shared_file(env(&local)).is_some());
+    assert!(SharedFiles::new(env(&local)).is_some());
     let remote = [
         ("XDG_RUNTIME_DIR", "/run/user/0"),
         ("SSH_TTY", "/dev/pts/0"),
     ];
-    assert!(shared_file(env(&remote)).is_none());
-    assert!(shared_file(env(&[])).is_none());
+    assert!(SharedFiles::new(env(&remote)).is_none());
+    assert!(SharedFiles::new(env(&[])).is_none());
 }
 
 #[test]
@@ -176,12 +175,18 @@ fn bevy_draws_the_dice() {
             .map(|d| (d.sides, d.final_value))
             .collect();
         println!("{name}: {:?} {values:?}", start.elapsed());
-        // The die in the middle is brighter than the corner.
-        let brightness = |x: u32, y: u32| -> u32 {
-            let i = ((y * picture.width + x) * 3) as usize;
+        // There is nothing but dice.
+        let brightness = |x: f32, y: f32| -> u32 {
+            let (width, height) = (picture.width as f32, picture.height as f32);
+            let (x, y) = (x / 84.0 * width, y / 24.0 * height);
+            let i = ((y as u32 * picture.width + x as u32) * 3) as usize;
             picture.rgb[i..i + 3].iter().map(|c| u32::from(*c)).sum()
         };
-        assert!(brightness(picture.width / 2, picture.height / 2) > 30);
+        for die in &dice.tray.dice {
+            let (x, y) = project_to_cell(&picture.camera, die.pos, 84.0, 24.0).unwrap();
+            assert!(brightness(x, y) > 40, "no d{} at {x}, {y}", die.sides);
+        }
+        assert_eq!(brightness(0.0, 0.0), 0);
         assert!(!out.is_empty(), "nothing was sent to the terminal");
         if let Ok(dir) = std::env::var("DICE_PICTURES") {
             let rgb = picture.rgb.clone();

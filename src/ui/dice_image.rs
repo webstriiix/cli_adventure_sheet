@@ -33,18 +33,46 @@ pub fn supported(var: impl Fn(&str) -> String) -> bool {
         || program == "wezterm"
 }
 
-/// A file that hands images to a terminal on the same computer, in the user's
-/// own directory in memory.
-pub fn shared_file(var: impl Fn(&str) -> String) -> Option<PathBuf> {
-    let remote = ["SSH_CONNECTION", "SSH_TTY"]
-        .iter()
-        .any(|name| !var(name).is_empty());
-    let dir = var("XDG_RUNTIME_DIR");
-    if remote || !Path::new(&dir).is_absolute() {
-        return None;
+/// Files that hand images to a terminal on the same computer, in the user's own
+/// directory in memory. kitty refuses a file that is replaced while it opens it,
+/// so each image goes to the next one.
+#[derive(Debug)]
+pub struct SharedFiles {
+    paths: [PathBuf; 4],
+    next: usize,
+}
+
+impl SharedFiles {
+    /// `None` when the terminal can be on another computer.
+    pub fn new(var: impl Fn(&str) -> String) -> Option<Self> {
+        let remote = ["SSH_CONNECTION", "SSH_TTY"]
+            .iter()
+            .any(|name| !var(name).is_empty());
+        let dir = PathBuf::from(var("XDG_RUNTIME_DIR"));
+        if remote || !dir.is_absolute() {
+            return None;
+        }
+        let id = std::process::id();
+        let paths =
+            [0, 1, 2, 3].map(|i| dir.join(format!("cli-adventure-sheet-dice-{id}-{i}.rgb")));
+        Some(Self { paths, next: 0 })
     }
-    let name = format!("cli-adventure-sheet-dice-{}.rgb", std::process::id());
-    Some(Path::new(&dir).join(name))
+
+    fn write(&mut self, data: &[u8]) -> io::Result<&Path> {
+        let path = &self.paths[self.next];
+        self.next = (self.next + 1) % self.paths.len();
+        // Replaced in one step, in case the terminal is that far behind.
+        let new = path.with_extension("new");
+        std::fs::write(&new, data)?;
+        std::fs::rename(&new, path)?;
+        Ok(path)
+    }
+
+    pub fn remove(&self) {
+        for path in &self.paths {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Pixels per cell width that fit the terminal's font.
@@ -62,14 +90,14 @@ pub fn show(
     rgb: &[u8],
     size: (u32, u32),
     area: Rect,
-    file: Option<&Path>,
+    files: Option<&mut SharedFiles>,
 ) -> io::Result<()> {
     let mut control = format!(
         "a=T,f=24,i={ID},p=1,z=-1073741825,C=1,q=2,s={},v={},c={},r={}",
         size.0, size.1, area.width, area.height
     );
-    let data = match file {
-        Some(file) if write_whole(file, rgb).is_ok() => {
+    let data = match files.map(|files| files.write(rgb)) {
+        Some(Ok(file)) => {
             control += ",t=f";
             file.to_string_lossy().into_owned().into_bytes()
         }
@@ -97,13 +125,6 @@ pub fn show(
 
 fn separator(control: &str) -> &'static str {
     if control.is_empty() { "" } else { "," }
-}
-
-/// Replace the file in one step, because the terminal can be reading it.
-fn write_whole(file: &Path, data: &[u8]) -> io::Result<()> {
-    let new = file.with_extension("new");
-    std::fs::write(&new, data)?;
-    std::fs::rename(&new, file)
 }
 
 /// Take the image off the screen.

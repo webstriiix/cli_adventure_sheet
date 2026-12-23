@@ -229,7 +229,7 @@ contain character data, so look through them before sharing.
 ## Credits
 
 The dice physics come from [tinhorn](https://github.com/puradox/tinhorn), and
-the Bevy tray is adapted from its arena (MIT or Apache-2.0).
+the Bevy scene is adapted from its arena (MIT or Apache-2.0).
 
 ## License
 

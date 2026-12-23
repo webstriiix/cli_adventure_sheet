@@ -4,7 +4,6 @@
 //! and the camera are, and gets pictures back a frame or two later. Anything that
 //! goes wrong ends the thread, and the app draws the dice itself again.
 
-mod arena;
 mod numerals;
 mod scene;
 pub mod shape;
@@ -19,8 +18,8 @@ use tinhorn_core::view_math::{Camera, arena_camera};
 
 /// Name of the thread, which the panic hook looks for.
 const THREAD: &str = "dice-scene";
-/// How often one view is drawn. A new die can miss the first picture, because
-/// its data is still on the way to the GPU.
+/// How often a view with a new die is drawn. The die can miss the first picture,
+/// because its data is still on the way to the GPU.
 const DRAWS: u32 = 3;
 /// Pictures on their way back from the GPU at the same time.
 const IN_FLIGHT: usize = 2;
@@ -276,8 +275,9 @@ fn run(
         }
         if let Some((number, view)) = next {
             id = number;
-            left = DRAWS;
-            scene.set(view);
+            // Drawing the same view again would keep the GPU from the next one.
+            let new = scene.set(view);
+            left = if new { DRAWS } else { left.max(1) };
         }
 
         let draw = left > 0 && in_flight.len() < IN_FLIGHT;

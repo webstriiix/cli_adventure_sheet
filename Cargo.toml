@@ -48,3 +48,7 @@ flate2 = "1.1"
 
 [profile.release]
 strip = true
+
+# Without this, linking a debug build takes several GB of memory for Bevy alone.
+[profile.dev.package."*"]
+debug = false

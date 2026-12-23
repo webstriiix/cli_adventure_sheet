@@ -1,10 +1,10 @@
-//! Draws the 3D dice tray with block characters, for computers without a GPU, and
+//! Draws the 3D dice with block characters, for computers without a GPU, and
 //! turns Bevy's pictures into block characters for terminals without images.
 //!
-//! Without Bevy, every sample of the picture is a ray from tinhorn's camera. A die is convex,
-//! so a ray enters it through the last of the planes facing the ray; the
-//! distance to the next plane at that point says how close the edge is. That
-//! needs no triangles, no depth buffer and no GPU.
+//! Without Bevy, every sample of the picture is a ray from tinhorn's camera. A
+//! die is convex, so a ray enters it through the last of the planes facing the
+//! ray; the distance to the next plane at that point says how close the edge is.
+//! That needs no triangles, no depth buffer and no GPU.
 
 use glam::{Quat, Vec3};
 use ratatui::{
@@ -14,7 +14,7 @@ use ratatui::{
 };
 use tinhorn_core::app::{App as Tray, Die};
 use tinhorn_core::dice_geom::mesh_for;
-use tinhorn_core::physics::{DIE_R, HX, HY, HZ};
+use tinhorn_core::physics::DIE_R;
 use tinhorn_core::view_math::{Camera, Projection, arena_aspect, live_camera, project_to_cell};
 
 use crate::dice_scene::Picture;
@@ -22,16 +22,11 @@ use crate::dice_scene::Picture;
 /// A cell shows 2x2 pixels, and each pixel averages this many samples from top
 /// to bottom, which makes a sample square.
 const SAMPLES: usize = 2;
-/// Width of the wooden rim around the felt.
-const RIM: f32 = 0.22;
 /// Width of the bright line along the edges of a die.
 const EDGE: f32 = 0.022;
 /// How far the camera follows the dice while they roll, as part of the zoom.
 const FOLLOW: f32 = 0.45;
 
-const FELT: Vec3 = Vec3::new(0.07, 0.25, 0.20);
-const WOOD: Vec3 = Vec3::new(0.34, 0.20, 0.11);
-const ROOM: Vec3 = Vec3::new(0.04, 0.04, 0.06);
 const GOLD: Vec3 = Vec3::new(1.0, 0.80, 0.30);
 
 /// The die that Advantage or Disadvantage leaves out.
@@ -201,38 +196,6 @@ pub fn camera(tray: &Tray, aspect: f32, zoom: f32) -> Camera {
     camera
 }
 
-/// Felt, rim and room, with the shadows of the dice on them.
-fn table(eye: Vec3, ray: Vec3, bodies: &[Body], light: Vec3) -> Vec3 {
-    if ray.y > -1e-4 {
-        return ROOM;
-    }
-    let point = eye + ray * ((-HY - eye.y) / ray.y);
-    let (over_x, over_z) = (point.x.abs() - HX, point.z.abs() - HZ);
-    let over = over_x.max(over_z);
-    if over > RIM {
-        return ROOM;
-    }
-    let mut color = if over > 0.0 {
-        // Lighter toward the middle of the rim, so it looks rounded.
-        WOOD * (1.3 - 1.4 * (over / RIM - 0.5).abs())
-    } else {
-        // Darker near the rim.
-        FELT * (0.70 + 0.45 * (-over).min(1.2) / 1.2)
-    };
-    for body in bodies {
-        let height = (body.center.y + HY).max(0.0);
-        let x = point.x - (body.center.x - light.x / light.y * height);
-        let z = point.z - (body.center.z - light.z / light.y * height);
-        // Higher dice have a wider and weaker shadow.
-        let radius = DIE_R * (1.0 + 0.35 * height);
-        let near = 1.0 - (x * x + z * z).sqrt() / radius;
-        if near > 0.0 {
-            color *= 1.0 - (near * 2.0).min(1.0) * 0.65 / (1.0 + 0.5 * height);
-        }
-    }
-    color
-}
-
 /// Draw the tray over `area`. `finished` shows the values and `zoom` (0 to 1)
 /// moves the camera to the dice.
 pub fn render(tray: &Tray, finished: bool, zoom: f32, area: Rect, buf: &mut Buffer) {
@@ -264,10 +227,7 @@ pub fn render(tray: &Tray, finished: bool, zoom: f32, area: Rect, buf: &mut Buff
                 .iter()
                 .filter_map(|b| b.hit(camera.position, ray, light))
                 .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map_or_else(
-                    || table(camera.position, ray, &bodies, light),
-                    |(_, color)| color,
-                );
+                .map_or(Vec3::ZERO, |(_, color)| color);
             *pixel += color.lerp(GOLD, glow);
         }
         *pixel /= SAMPLES as f32;

@@ -26,9 +26,6 @@ use app::App;
 use models::app_state::Screen;
 use ui::dice_screen::DiceScreen;
 
-/// Time between two frames of rolling dice.
-const FRAME: Duration = Duration::from_millis(33);
-
 /// How often to look for data that is loading in the background.
 const REFRESH_POLL: Duration = Duration::from_millis(100);
 
@@ -141,8 +138,9 @@ fn run_loop(
 
         // Dice on the table move between key presses; anything else waits.
         let moving = app.dice_animating();
+        let frame = app.dice_screen.frame();
         if moving || app.dice_screen.pending() {
-            if !crossterm::event::poll(FRAME.saturating_sub(last_frame.elapsed()))? {
+            if !crossterm::event::poll(frame.saturating_sub(last_frame.elapsed()))? {
                 if moving {
                     app.tick_dice(last_frame.elapsed().as_secs_f32());
                 }
