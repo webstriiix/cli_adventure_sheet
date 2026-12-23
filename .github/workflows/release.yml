@@ -78,6 +78,7 @@ jobs:
           namcap PKGBUILD ./*.pkg.tar.zst
           pacman -U --noconfirm ./*.pkg.tar.zst
           cli_adventure_sheet --version
+          cli-adventure-sheet --version
           cat default.SRCINFO
 
       - uses: actions/upload-artifact@v7
