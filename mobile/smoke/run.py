@@ -40,15 +40,18 @@ def nodes():
     return found
 
 
-def wait_for(text, seconds=60):
-    """The center of what shows this text, once it has stopped moving."""
+def wait_for(text, seconds=60, passing=False):
+    """The center of what shows this text, once it has stopped moving.
+
+    A `passing` message is gone after five seconds, so seeing it once is enough.
+    """
     end = time.time() + seconds
     seen = []
     before = None
     while time.time() < end:
         seen = nodes()
         now = next((center for shown, _, center in seen if re.search(text, shown)), None)
-        if now and now == before:
+        if now and (passing or now == before):
             return now
         before = now
         time.sleep(0.5)
@@ -100,7 +103,8 @@ def play(picture):
     time.sleep(1)
     picture("hit-points")
     tap(wait_for("^Damage$"))
-    wait_for("Took 8 damage: 49/69")
+    wait_for("Took 8 damage: 49/69", passing=True)
+    wait_for("Hit points 49 / 69")
     picture("after-damage")
 
     print("Every tab opens")
@@ -128,7 +132,7 @@ def play(picture):
     tap(wait_for("^Items$"))
     tap(wait_for("Ring of Tea"))
     tap(wait_for("Equip$"))
-    wait_for("Item equipped")
+    wait_for("Item equipped", passing=True)
     picture("item")
     shell("input", "keyevent", "BACK")
     time.sleep(1)
