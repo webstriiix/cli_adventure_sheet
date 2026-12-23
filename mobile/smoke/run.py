@@ -65,9 +65,9 @@ def type_in_field(index, text):
     time.sleep(0.7)
 
 
-def start_app(*flags):
+def start_app():
     shell(
-        "am", "start", "-W", *flags,
+        "am", "start", "-W",
         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
         "-n", f"{PACKAGE}/dev.dioxus.main.MainActivity",
     )
@@ -129,7 +129,12 @@ def play(picture):
     wait_for("Hit points")
 
     print("Android ends the screens and starts them again")
-    start_app("--activity-clear-task")
+    # Bold text is one of the few settings that the manifest cannot list.
+    shell("settings", "put", "secure", "font_weight_adjustment", "300")
+    time.sleep(3)
+    wait_for("Mira Thornwick")
+    shell("settings", "put", "secure", "font_weight_adjustment", "0")
+    time.sleep(3)
     wait_for("49/69")
 
     print("A new start keeps the login")
