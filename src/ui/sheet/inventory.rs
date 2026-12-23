@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::app::creature_size::pounds;
+use adventure_sheet_core::sheet::creature_size::pounds;
 
 const CURRENCY_NAMES: [&str; 5] = ["PP", "GP", "EP", "SP", "CP"];
 const CURRENCY_COLORS: [Color; 5] = [

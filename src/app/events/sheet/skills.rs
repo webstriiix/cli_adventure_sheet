@@ -1,27 +1,6 @@
 use crate::app::App;
+use crate::models::rules::SKILLS;
 use crossterm::event::{KeyCode, KeyEvent};
-
-const SKILLS_COUNT: usize = 18;
-const SKILLS: [&str; 18] = [
-    "Acrobatics",
-    "Animal Handling",
-    "Arcana",
-    "Athletics",
-    "Deception",
-    "History",
-    "Insight",
-    "Intimidation",
-    "Investigation",
-    "Medicine",
-    "Nature",
-    "Perception",
-    "Performance",
-    "Persuasion",
-    "Religion",
-    "Sleight of Hand",
-    "Stealth",
-    "Survival",
-];
 
 pub fn handle_skills_key(app: &mut App, key: KeyEvent) {
     match key.code {
@@ -31,18 +10,18 @@ pub fn handle_skills_key(app: &mut App, key: KeyEvent) {
             if app.selected_list_index > 0 {
                 app.selected_list_index -= 1;
             } else {
-                app.selected_list_index = SKILLS_COUNT - 1;
+                app.selected_list_index = SKILLS.len() - 1;
             }
             let idx = app.selected_list_index;
             app.sheet_table_state.select(Some(idx));
         }
         KeyCode::Down | KeyCode::Char('j') => {
-            app.selected_list_index = (app.selected_list_index + 1) % SKILLS_COUNT;
+            app.selected_list_index = (app.selected_list_index + 1) % SKILLS.len();
             let idx = app.selected_list_index;
             app.sheet_table_state.select(Some(idx));
         }
         KeyCode::Enter | KeyCode::Char(' ') => {
-            let skill_name = SKILLS[app.selected_list_index].to_lowercase();
+            let skill_name = SKILLS[app.selected_list_index].0.to_lowercase();
             app.toggle_proficiency("skill", &skill_name);
         }
         _ => {}

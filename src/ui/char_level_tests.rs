@@ -200,7 +200,7 @@ fn import_popup_wraps_long_errors_instead_of_cutting_them() {
     use crate::widgets::text_input::TextInputState;
 
     let mut app = test_app();
-    app.ui.import_prompt = Some(ImportPrompt::Path {
+    app.import_prompt = Some(ImportPrompt::Path {
         input: TextInputState::new(0),
         errors: vec![
             "Step 'add item Parchment' failed (HTTP 500): Database error".into(),

@@ -43,7 +43,7 @@ fn api_base_url() -> String {
 
 // ── TempEnv ──────────────────────────────────────────────────────────────────
 
-// The env lock is `crate::test_env::ENV_LOCK`: the environment is
+// The env lock is `adventure_sheet_core::test_env::ENV_LOCK`: the environment is
 // process-global, so only one `TempEnv` may hold the redirected variables at a time.
 
 /// A guard that redirects the app's storage directories into a temporary
@@ -63,7 +63,7 @@ impl TempEnv {
     /// Create a fresh temporary directory and redirect the storage variables
     /// into it.
     pub fn new() -> Self {
-        let guard = crate::test_env::ENV_LOCK
+        let guard = adventure_sheet_core::test_env::ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
 

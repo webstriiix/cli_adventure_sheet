@@ -1,7 +1,14 @@
 use super::*;
+use crate::models::character::Character;
+use crate::utils::storage::{
+    COMPENDIUM_CACHE_VERSION, CharacterListCache, CompendiumCache, FullCharacterCache,
+};
+use adventure_sheet_core::refresh::{COMPENDIUM_FILE, LIST_FILE, REFUSED, sheet_file};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 /// A backend with one character that can be put to sleep: requests are
 /// accepted, but not answered until it wakes up.
@@ -288,8 +295,8 @@ fn start_shows_the_saved_list_while_the_server_sleeps() {
     };
 
     // Other tests move the storage for a while, and both apps need the same one.
-    crate::test_env::ensure();
-    let env = crate::test_env::ENV_LOCK
+    adventure_sheet_core::test_env::ensure();
+    let env = adventure_sheet_core::test_env::ENV_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     let storage = start().storage.clone();
@@ -316,5 +323,5 @@ fn start_shows_the_saved_list_while_the_server_sleeps() {
     backend.change(|s| s.asleep = false);
     app.wait_for_refreshes();
     assert_eq!(app.characters[0].name, "Renamed");
-    assert!(app.refreshes.compendium.is_none(), "the copy is recent");
+    assert!(!app.refreshing(), "the copy is recent");
 }

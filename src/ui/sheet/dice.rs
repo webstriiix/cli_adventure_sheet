@@ -57,10 +57,9 @@ fn key(name: &str, what: &str) -> [Span<'static>; 2] {
 }
 
 pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
-    let ui = &mut app.ui;
-    let Some(dice) = &mut ui.dice else { return };
+    let Some(dice) = &mut app.dice else { return };
     if let Some(throw) = &dice.throw {
-        ui.dice_screen.render_over(dice, throw, area);
+        app.dice_screen.render_over(dice, throw, area);
         let inner = framed(frame, panel(area), &dice.request.title);
         frame.render_widget(Paragraph::new(result_lines(dice)).centered(), inner);
         return;
@@ -72,7 +71,7 @@ pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
     // tinhorn places its sparks in cells, so it has to know the size.
     dice.tray.arena_w = arena.width.into();
     dice.tray.arena_h = arena.height.into();
-    ui.dice_screen.render(dice, arena, frame.buffer_mut());
+    app.dice_screen.render(dice, arena, frame.buffer_mut());
     frame.render_widget(Paragraph::new(result_lines(dice)).centered(), result);
 }
 

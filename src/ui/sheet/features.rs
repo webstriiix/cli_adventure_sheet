@@ -6,8 +6,10 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::app::{App, ClassFeatureSection, FeaturesSubTab};
+use crate::app::App;
+use crate::app::ui_state::FeaturesSubTab;
 use crate::models::features::Feature;
+use adventure_sheet_core::ClassFeatureSection;
 
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let chunks = Layout::vertical([

@@ -1,8 +1,8 @@
 //! Which server the app talks to: found at startup, changed by the player.
 
 use super::App;
+use crate::app::ui_state::Screen;
 use crate::client::{ApiClient, BUILT_IN_BASE_URL, DEFAULT_BASE_URL};
-use crate::models::app_state::Screen;
 use crate::utils::{server, storage};
 
 /// Overrides the saved address for one run. Never saved.
@@ -159,8 +159,8 @@ mod tests {
 
     /// Runs `test` with empty storage folders of its own.
     fn with_empty_storage(test: impl FnOnce(tokio::runtime::Handle)) {
-        crate::test_env::ensure();
-        let _lock = crate::test_env::ENV_LOCK
+        adventure_sheet_core::test_env::ensure();
+        let _lock = adventure_sheet_core::test_env::ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("cad_server_{}", uuid::Uuid::new_v4()));

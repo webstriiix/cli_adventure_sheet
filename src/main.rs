@@ -1,17 +1,11 @@
 mod app;
-mod client;
 mod dice_scene;
-mod models;
 mod theme;
 mod ui;
-mod utils;
 mod widgets;
 
 #[cfg(feature = "headless")]
 mod headless;
-
-#[cfg(any(test, feature = "headless"))]
-mod test_env;
 
 use std::io;
 use std::time::{Duration, Instant};
@@ -22,8 +16,9 @@ use crossterm::{
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
 
+use adventure_sheet_core::{client, models, utils};
 use app::App;
-use models::app_state::Screen;
+use app::ui_state::Screen;
 use ui::dice_screen::DiceScreen;
 
 /// How often to look for data that is loading in the background.

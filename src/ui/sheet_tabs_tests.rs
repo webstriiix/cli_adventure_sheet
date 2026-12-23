@@ -237,7 +237,7 @@ fn stored_weapon_proficiencies_are_listed_too() {
 #[test]
 fn offline_slots_count_a_casting_subclass() {
     let mut app = biru();
-    app.char_class_sections = vec![crate::app::ClassFeatureSection {
+    app.char_class_sections = vec![adventure_sheet_core::ClassFeatureSection {
         class_name: "Tactician".into(),
         class_level: 3,
         subclass_name: "Scholar".into(),
@@ -318,7 +318,7 @@ fn with_intelligent_defense(app: &mut App) {
         "class_name": "Tactician", "level": 1, "is_subclass_gate": false,
         "entries": ["Intelligence may take the place of Dexterity in your Armor Class."],
     });
-    app.char_class_sections = vec![crate::app::ClassFeatureSection {
+    app.char_class_sections = vec![adventure_sheet_core::ClassFeatureSection {
         class_name: "Tactician".into(),
         class_level: 3,
         features: vec![serde_json::from_value(feature).unwrap()],
@@ -434,7 +434,7 @@ fn inventory_shows_the_weight_and_what_can_be_carried() {
 fn features_show_the_temporary_hit_points_they_give() {
     let mut app = biru();
     app.active_character.as_mut().unwrap().charisma = 17;
-    app.char_class_sections = vec![crate::app::ClassFeatureSection {
+    app.char_class_sections = vec![adventure_sheet_core::ClassFeatureSection {
         class_name: "Warlock".into(),
         class_level: 5,
         features: vec![
@@ -450,8 +450,8 @@ fn features_show_the_temporary_hit_points_they_give() {
         ..Default::default()
     }];
     for tab in [
-        crate::app::FeaturesSubTab::All,
-        crate::app::FeaturesSubTab::ClassFeatures,
+        crate::app::ui_state::FeaturesSubTab::All,
+        crate::app::ui_state::FeaturesSubTab::ClassFeatures,
     ] {
         app.features_sub_tab = tab;
         let screen = draw(|f, area| super::sheet::features::render(&mut app, f, area));

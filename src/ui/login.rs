@@ -7,13 +7,13 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::models::app_state::AuthMode;
+use crate::app::ui_state::AuthMode;
 
 pub fn render(app: &App, frame: &mut Frame) {
     let area = frame.area();
 
     // Center a box
-    let popup = crate::utils::centered_rect(50, 60, area);
+    let popup = crate::ui::centered_rect(50, 60, area);
     frame.render_widget(Clear, popup);
 
     let title = match app.auth_mode {

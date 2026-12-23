@@ -19,7 +19,7 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::models::app_state::{PickerMode, SheetTab};
+use crate::app::ui_state::{PickerMode, SheetTab};
 
 pub fn render(app: &mut App, frame: &mut Frame) {
     // Only sync spells when dirty (e.g. after character load, subclass change, level up)
@@ -543,7 +543,7 @@ fn render_feat_picker(app: &mut App, frame: &mut Frame, area: Rect) {
 
     let character = app.active_character.clone();
     let feats: Vec<ListItem> = app
-        .filtered_feats(character, None)
+        .filtered_feats(character)
         .iter()
         .map(|f| {
             let prereq_tag = if f.prerequisite.is_some() { " *" } else { "" };
@@ -609,7 +609,7 @@ fn render_asi_choice(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn render_condition_picker(app: &App, frame: &mut Frame, area: Rect) {
-    use crate::app::events::sheet::ALL_CONDITIONS;
+    use adventure_sheet_core::sheet::combat::ALL_CONDITIONS;
     use ratatui::widgets::{List, ListItem, ListState};
 
     let items: Vec<ListItem> = ALL_CONDITIONS

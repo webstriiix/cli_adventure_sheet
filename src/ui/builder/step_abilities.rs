@@ -1,6 +1,7 @@
 use crate::app::App;
-use crate::models::app_state::{AbilityMethod, CharacterCreationStep};
 use crate::theme;
+pub use adventure_sheet_core::builder::abilities::*;
+use adventure_sheet_core::builder::state::{AbilityMethod, CharacterCreationStep};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
@@ -11,98 +12,9 @@ use ratatui::{
 };
 
 const ABILITIES: [&str; 6] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
-const STANDARD_ARRAY: [i32; 6] = [15, 14, 13, 12, 10, 8];
-const POINT_BUY_BUDGET: i32 = 27;
-
-/// Where a class usually puts the standard array (STR, DEX, CON, INT, WIS, CHA).
-fn recommended_array(class: &str) -> [i32; 6] {
-    match class {
-        "Barbarian" => [15, 13, 14, 10, 12, 8],
-        "Bard" => [8, 14, 12, 13, 10, 15],
-        "Cleric" => [14, 8, 13, 10, 15, 12],
-        "Druid" => [8, 12, 14, 13, 15, 10],
-        "Fighter" => [15, 14, 13, 8, 10, 12],
-        "Monk" => [12, 15, 13, 10, 14, 8],
-        "Paladin" => [15, 10, 13, 8, 12, 14],
-        "Ranger" => [12, 15, 13, 8, 14, 10],
-        "Rogue" => [12, 15, 13, 14, 10, 8],
-        "Sorcerer" => [10, 13, 14, 8, 12, 15],
-        "Warlock" => [8, 14, 13, 12, 10, 15],
-        "Wizard" => [8, 12, 13, 15, 14, 10],
-        "Tactician" => [8, 14, 13, 15, 12, 10],
-        _ => STANDARD_ARRAY,
-    }
-}
-
-/// The standard array as placed by the player, else the class default.
-fn standard_scores(app: &App) -> [i32; 6] {
-    app.builder.standard_scores.unwrap_or_else(|| {
-        let class = app
-            .builder
-            .class_id
-            .and_then(|id| app.classes.iter().find(|c| c.id == id));
-        recommended_array(class.map_or("", |c| c.name.as_str()))
-    })
-}
-
-/// Raise (or lower) the selected ability to the next value of the array by
-/// trading with the ability that has it.
-fn swap_standard(app: &mut App, up: bool) {
-    let mut scores = standard_scores(app);
-    let i = app.builder.ability_cursor;
-    let current = scores[i];
-    let other = if up {
-        (0..6)
-            .filter(|&j| scores[j] > current)
-            .min_by_key(|&j| scores[j])
-    } else {
-        (0..6)
-            .filter(|&j| scores[j] < current)
-            .max_by_key(|&j| scores[j])
-    };
-    if let Some(j) = other {
-        scores.swap(i, j);
-        app.builder.standard_scores = Some(scores);
-    }
-}
-
-fn points_spent(scores: &[i32; 6]) -> i32 {
-    scores.iter().map(|&s| point_cost(s)).sum()
-}
-
-fn point_cost(score: i32) -> i32 {
-    match score {
-        8 => 0,
-        9 => 1,
-        10 => 2,
-        11 => 3,
-        12 => 4,
-        13 => 5,
-        14 => 7,
-        15 => 9,
-        _ => 0,
-    }
-}
 
 fn modifier(score: i32) -> i32 {
     (score - 10) / 2
-}
-
-/// Parse a typed digit string into an ability score, clamped to 1..=30.
-/// Empty input -> None (no change). Out-of-range -> clamped (not rejected).
-pub fn parse_manual_score(input: &str) -> Option<i32> {
-    let t = input.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let n: i32 = t.parse().ok()?;
-    Some(n.clamp(1, 30))
-}
-
-/// Ability modifier: floor((score - 10) / 2), so 9 -> -1, 11 -> 0.
-#[allow(dead_code)] // used by tests; live modifier shown via render
-pub fn score_modifier(score: i32) -> i32 {
-    (score - 10).div_euclid(2)
 }
 
 /// Origin ASI bonus cell: "+2" or a dash when the background adds nothing.
@@ -204,7 +116,7 @@ fn render_ability_table(app: &mut App, frame: &mut Frame, area: Rect) {
         .iter()
         .enumerate()
         .map(|(i, &ab)| {
-            let is_selected = app.builder.ability_cursor == i;
+            let is_selected = app.builder_ui.ability_cursor == i;
             let score = if method == AbilityMethod::StandardArray {
                 standard[i]
             } else {
@@ -334,7 +246,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Esc => {
             app.builder.step = CharacterCreationStep::Languages;
-            app.builder.list_state.select(Some(0));
+            app.builder_ui.list_state.select(Some(0));
             app.status_msg.clear();
         }
         KeyCode::Tab => {
@@ -345,28 +257,28 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             };
         }
         KeyCode::Up => {
-            if app.builder.ability_cursor > 0 {
-                app.builder.ability_cursor -= 1;
+            if app.builder_ui.ability_cursor > 0 {
+                app.builder_ui.ability_cursor -= 1;
             }
         }
         KeyCode::Down => {
-            if app.builder.ability_cursor < 5 {
-                app.builder.ability_cursor += 1;
+            if app.builder_ui.ability_cursor < 5 {
+                app.builder_ui.ability_cursor += 1;
             }
         }
         KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right
             if method == AbilityMethod::StandardArray =>
         {
-            swap_standard(app, true);
+            swap_standard(&mut app.core, app.builder_ui.ability_cursor, true);
         }
         KeyCode::Char('-') | KeyCode::Char('_') | KeyCode::Left
             if method == AbilityMethod::StandardArray =>
         {
-            swap_standard(app, false);
+            swap_standard(&mut app.core, app.builder_ui.ability_cursor, false);
         }
         KeyCode::Char('+') | KeyCode::Char('=') => {
             if method == AbilityMethod::PointBuy {
-                let i = app.builder.ability_cursor;
+                let i = app.builder_ui.ability_cursor;
                 let cur = app.builder.ability_scores[i];
                 let budget_left = POINT_BUY_BUDGET - points_spent(&app.builder.ability_scores);
                 let new_score = cur + 1;
@@ -383,7 +295,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 }
             } else if method == AbilityMethod::Manual {
                 // Manual: + raises the selected score by 1, free 1..=30.
-                let i = app.builder.ability_cursor;
+                let i = app.builder_ui.ability_cursor;
                 let cur = app.builder.ability_scores[i];
                 if cur < 30 {
                     app.builder.ability_scores[i] = cur + 1;
@@ -392,14 +304,14 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Char('-') | KeyCode::Char('_') => {
             if method == AbilityMethod::PointBuy {
-                let i = app.builder.ability_cursor;
+                let i = app.builder_ui.ability_cursor;
                 let cur = app.builder.ability_scores[i];
                 if cur > 8 {
                     app.builder.ability_scores[i] = cur - 1;
                 }
             } else if method == AbilityMethod::Manual {
                 // Manual: - lowers the selected score by 1, free 1..=30.
-                let i = app.builder.ability_cursor;
+                let i = app.builder_ui.ability_cursor;
                 let cur = app.builder.ability_scores[i];
                 if cur > 1 {
                     app.builder.ability_scores[i] = cur - 1;
@@ -408,14 +320,14 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         // Manual: arrow keys also adjust the selected score by 1.
         KeyCode::Right if method == AbilityMethod::Manual => {
-            let i = app.builder.ability_cursor;
+            let i = app.builder_ui.ability_cursor;
             let cur = app.builder.ability_scores[i];
             if cur < 30 {
                 app.builder.ability_scores[i] = cur + 1;
             }
         }
         KeyCode::Left if method == AbilityMethod::Manual => {
-            let i = app.builder.ability_cursor;
+            let i = app.builder_ui.ability_cursor;
             let cur = app.builder.ability_scores[i];
             if cur > 1 {
                 app.builder.ability_scores[i] = cur - 1;
@@ -423,21 +335,21 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         // Manual mode: type digits 1..=30 (buffered; Enter applies).
         KeyCode::Char(c) if method == AbilityMethod::Manual && c.is_ascii_digit() => {
-            if app.builder.manual_score_buf.len() < 2 {
-                app.builder.manual_score_buf.push(c);
+            if app.builder_ui.manual_score_buf.len() < 2 {
+                app.builder_ui.manual_score_buf.push(c);
             }
         }
         KeyCode::Backspace if method == AbilityMethod::Manual => {
-            app.builder.manual_score_buf.pop();
+            app.builder_ui.manual_score_buf.pop();
         }
         KeyCode::Enter => {
             // Manual mode: apply the buffered score (clamped 1..=30) to the
             // highlighted row, then clear the buffer.
             if method == AbilityMethod::Manual
-                && let Some(score) = parse_manual_score(&app.builder.manual_score_buf)
+                && let Some(score) = parse_manual_score(&app.builder_ui.manual_score_buf)
             {
-                app.builder.ability_scores[app.builder.ability_cursor] = score;
-                app.builder.manual_score_buf.clear();
+                app.core.builder.ability_scores[app.builder_ui.ability_cursor] = score;
+                app.builder_ui.manual_score_buf.clear();
             }
             // Apply standard array if selected
             if method == AbilityMethod::StandardArray {
@@ -462,30 +374,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_manual_score_valid_range() {
-        assert_eq!(parse_manual_score("1"), Some(1));
-        assert_eq!(parse_manual_score("15"), Some(15));
-        assert_eq!(parse_manual_score("30"), Some(30));
-    }
-
-    #[test]
-    fn parse_manual_score_clamps_out_of_range() {
-        // Out-of-range is CLAMPED (not rejected).
-        assert_eq!(parse_manual_score("0"), Some(1));
-        assert_eq!(parse_manual_score("31"), Some(30));
-        assert_eq!(parse_manual_score("99"), Some(30));
-    }
-
-    #[test]
     fn standard_array_swaps_and_stays_a_permutation() {
         let mut app = manual_app();
         app.builder.ability_method = AbilityMethod::StandardArray;
-        app.builder.ability_cursor = 3; // INT 12 by default
+        app.builder_ui.ability_cursor = 3; // INT 12 by default
         super::handle_key(&mut app, key(KeyCode::Char('+')));
         assert_eq!(app.builder.standard_scores, Some([15, 14, 12, 13, 10, 8]));
         super::handle_key(&mut app, key(KeyCode::Left));
         assert_eq!(app.builder.standard_scores, Some([15, 14, 13, 12, 10, 8]));
-        app.builder.ability_cursor = 0;
+        app.builder_ui.ability_cursor = 0;
         super::handle_key(&mut app, key(KeyCode::Right)); // already the highest
         assert_eq!(app.builder.standard_scores, Some([15, 14, 13, 12, 10, 8]));
         assert_eq!(recommended_array("Wizard")[3], 15);
@@ -512,26 +409,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_manual_score_empty_is_none() {
-        assert_eq!(parse_manual_score(""), None);
-        assert_eq!(parse_manual_score("   "), None);
-    }
-
-    #[test]
-    fn parse_manual_score_non_numeric_is_none() {
-        assert_eq!(parse_manual_score("abc"), None);
-    }
-
-    #[test]
-    fn score_modifier_floor_not_truncation() {
-        assert_eq!(score_modifier(1), -5); // (1-10)/2 = -4.5 -> floor -5
-        assert_eq!(score_modifier(9), -1); // (9-10)/2 = -0.5 -> floor -1
-        assert_eq!(score_modifier(10), 0);
-        assert_eq!(score_modifier(11), 0); // (11-10)/2 = 0.5 -> floor 0
-        assert_eq!(score_modifier(30), 10); // (30-10)/2 = 10
-    }
-
-    #[test]
     fn manual_mode_old_8_15_bounds_no_longer_apply() {
         // The old code capped manual at 15 and floored at 8. The pure parser
         // now allows 1..=30; prove the bounds are gone for manual.
@@ -547,7 +424,7 @@ mod tests {
         let mut app = crate::app::App::new(crate::client::ApiClient::new(), rt.handle().clone());
         app.builder.ability_method = AbilityMethod::Manual;
         app.builder.ability_scores = [10, 10, 10, 10, 10, 10];
-        app.builder.ability_cursor = 0;
+        app.builder_ui.ability_cursor = 0;
         app
     }
 
@@ -599,13 +476,13 @@ mod tests {
         let mut app = manual_app();
         super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('2')));
         super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('0')));
-        assert_eq!(app.builder.manual_score_buf, "20");
+        assert_eq!(app.builder_ui.manual_score_buf, "20");
         super::handle_key(&mut app, key(crossterm::event::KeyCode::Enter));
         assert_eq!(
             app.builder.ability_scores[0], 20,
             "Enter applies buffered score"
         );
-        assert!(app.builder.manual_score_buf.is_empty());
+        assert!(app.builder_ui.manual_score_buf.is_empty());
     }
 
     #[test]
@@ -614,7 +491,7 @@ mod tests {
         super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('2')));
         super::handle_key(&mut app, key(crossterm::event::KeyCode::Char('5')));
         super::handle_key(&mut app, key(crossterm::event::KeyCode::Backspace));
-        assert_eq!(app.builder.manual_score_buf, "2");
+        assert_eq!(app.builder_ui.manual_score_buf, "2");
     }
 }
 
@@ -631,7 +508,7 @@ mod render_tests {
         let mut app = App::new(ApiClient::new(), rt.handle().clone());
         app.builder.ability_method = AbilityMethod::Manual;
         app.builder.ability_scores = [10, 10, 10, 10, 10, 10];
-        app.builder.ability_cursor = 0;
+        app.builder_ui.ability_cursor = 0;
         app
     }
 

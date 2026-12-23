@@ -1,10 +1,10 @@
 //! Builder step: spells, one tab per class, subclass or feat that grants them.
 
 use crate::app::App;
-use crate::app::builder_spells::{FEAT_ABILITY_KEY, FEAT_LIST_KEY, SpellSource};
-use crate::models::app_state::CharacterCreationStep;
 use crate::models::compendium::Spell;
 use crate::theme;
+use adventure_sheet_core::builder::spells::{FEAT_ABILITY_KEY, FEAT_LIST_KEY, SpellSource};
+use adventure_sheet_core::builder::state::CharacterCreationStep;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
@@ -17,8 +17,8 @@ use ratatui::{
 /// Open the step.
 pub fn enter(app: &mut App) {
     app.prune_builder_spells();
-    let b = &mut app.builder;
-    b.step = CharacterCreationStep::Spells;
+    app.builder.step = CharacterCreationStep::Spells;
+    let b = &mut app.builder_ui;
     b.spell_source_idx = 0;
     b.spell_cursor = 0;
     b.spell_level_filter = None;
@@ -42,12 +42,12 @@ fn current_source(app: &App) -> Option<SpellSource> {
     if sources.is_empty() {
         return None;
     }
-    let idx = app.builder.spell_source_idx.min(sources.len() - 1);
+    let idx = app.builder_ui.spell_source_idx.min(sources.len() - 1);
     Some(sources.swap_remove(idx))
 }
 
 fn rows(app: &App, source: &SpellSource) -> Vec<Row> {
-    let b = &app.builder;
+    let b = &app.builder_ui;
     let query = b.spell_search.value().trim().to_lowercase();
     let mut out = Vec::new();
     if query.is_empty() && b.spell_level_filter.is_none() {
@@ -115,9 +115,12 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     }
 
     let rows = rows(app, &source);
-    app.builder.spell_cursor = app.builder.spell_cursor.min(rows.len().saturating_sub(1));
+    app.builder_ui.spell_cursor = app
+        .builder_ui
+        .spell_cursor
+        .min(rows.len().saturating_sub(1));
     render_list(app, frame, panes[0], &source, &rows);
-    render_detail(app, frame, panes[1], rows.get(app.builder.spell_cursor));
+    render_detail(app, frame, panes[1], rows.get(app.builder_ui.spell_cursor));
 }
 
 fn render_header(
@@ -198,7 +201,7 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect, source: &SpellSource, r
             }
         })
         .collect();
-    let filter = match app.builder.spell_level_filter {
+    let filter = match app.builder_ui.spell_level_filter {
         None => "All levels".to_string(),
         Some(l) => level_label(l),
     };
@@ -208,14 +211,14 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect, source: &SpellSource, r
                 .borders(Borders::ALL)
                 .title(format!(
                     " ◀ {filter} ▶   Search: {} ",
-                    app.builder.spell_search.display_with_cursor()
+                    app.builder_ui.spell_search.display_with_cursor()
                 ))
                 .border_style(theme::section_title()),
         )
         .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD))
         .highlight_symbol(">> ");
-    let mut state =
-        ListState::default().with_selected((!rows.is_empty()).then_some(app.builder.spell_cursor));
+    let mut state = ListState::default()
+        .with_selected((!rows.is_empty()).then_some(app.builder_ui.spell_cursor));
     frame.render_stateful_widget(list, area, &mut state);
 }
 
@@ -322,9 +325,9 @@ fn next_option(options: &[String], current: &str) -> Option<String> {
 pub fn handle_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => {
-            if !app.builder.spell_search.is_empty() {
-                app.builder.spell_search.clear();
-                app.builder.spell_cursor = 0;
+            if !app.builder_ui.spell_search.is_empty() {
+                app.builder_ui.spell_search.clear();
+                app.builder_ui.spell_cursor = 0;
                 return;
             }
             app.status_msg.clear();
@@ -337,12 +340,15 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         _ => {}
     }
-    app.builder.spell_skip_armed = false;
+    app.builder_ui.spell_skip_armed = false;
     let Some(source) = current_source(app) else {
         return;
     };
     let rows = rows(app, &source);
-    let cursor = app.builder.spell_cursor.min(rows.len().saturating_sub(1));
+    let cursor = app
+        .builder_ui
+        .spell_cursor
+        .min(rows.len().saturating_sub(1));
     match key.code {
         KeyCode::Tab | KeyCode::BackTab => {
             let count = app.builder_spell_sources().len();
@@ -351,29 +357,29 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             } else {
                 count - 1
             };
-            app.builder.spell_source_idx = (app.builder.spell_source_idx + step) % count;
-            app.builder.spell_cursor = 0;
-            app.builder.spell_level_filter = None;
-            app.builder.spell_search.clear();
+            app.builder_ui.spell_source_idx = (app.builder_ui.spell_source_idx + step) % count;
+            app.builder_ui.spell_cursor = 0;
+            app.builder_ui.spell_level_filter = None;
+            app.builder_ui.spell_search.clear();
             app.status_msg.clear();
         }
         KeyCode::Up if !rows.is_empty() => {
-            app.builder.spell_cursor = cursor.checked_sub(1).unwrap_or(rows.len() - 1);
+            app.builder_ui.spell_cursor = cursor.checked_sub(1).unwrap_or(rows.len() - 1);
         }
         KeyCode::Down if !rows.is_empty() => {
-            app.builder.spell_cursor = (cursor + 1) % rows.len();
+            app.builder_ui.spell_cursor = (cursor + 1) % rows.len();
         }
         KeyCode::Left | KeyCode::Right => {
             // All, then every level from cantrips (if any) up.
             let first = i32::from(source.cantrips == 0);
-            let filter = app.builder.spell_level_filter;
-            app.builder.spell_level_filter = match (key.code, filter) {
+            let filter = app.builder_ui.spell_level_filter;
+            app.builder_ui.spell_level_filter = match (key.code, filter) {
                 (KeyCode::Right, None) => Some(first),
                 (KeyCode::Right, Some(l)) => (l < source.max_level).then_some(l + 1),
                 (_, None) => Some(source.max_level),
                 (_, Some(l)) => (l > first).then_some(l - 1),
             };
-            app.builder.spell_cursor = 0;
+            app.builder_ui.spell_cursor = 0;
         }
         // A space inside a search ("magic missile") is typed by its words;
         // Space always acts on the highlighted row.
@@ -396,12 +402,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             None => {}
         },
         KeyCode::Backspace => {
-            app.builder.spell_search.delete_before();
-            app.builder.spell_cursor = 0;
+            app.builder_ui.spell_search.delete_before();
+            app.builder_ui.spell_cursor = 0;
         }
         KeyCode::Char(c) => {
-            app.builder.spell_search.insert(c);
-            app.builder.spell_cursor = 0;
+            app.builder_ui.spell_search.insert(c);
+            app.builder_ui.spell_cursor = 0;
         }
         _ => {}
     }
@@ -414,8 +420,8 @@ fn advance(app: &mut App) {
     } else {
         Vec::new()
     };
-    if !missing.is_empty() && !app.builder.spell_skip_armed {
-        app.builder.spell_skip_armed = true;
+    if !missing.is_empty() && !app.builder_ui.spell_skip_armed {
+        app.builder_ui.spell_skip_armed = true;
         app.status_msg = format!(
             "Still to choose: {}. Enter again to skip.",
             missing.join(", ")
@@ -424,6 +430,6 @@ fn advance(app: &mut App) {
     }
     app.status_msg.clear();
     app.builder.step = CharacterCreationStep::Summary;
-    app.builder.focus_index = 0;
+    app.builder_ui.focus_index = 0;
     let _ = app.save_draft();
 }

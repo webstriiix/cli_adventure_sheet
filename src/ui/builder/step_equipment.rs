@@ -4,9 +4,9 @@
 //! "any gaming set" are picked from a list.
 
 use crate::app::App;
-use crate::app::equipment::{EquipEntry, EquipOption, format_money};
-use crate::models::app_state::CharacterCreationStep;
 use crate::theme;
+use adventure_sheet_core::builder::equipment::{EquipEntry, EquipOption, format_money};
+use adventure_sheet_core::builder::state::CharacterCreationStep;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
@@ -20,8 +20,8 @@ use ratatui::{
 pub fn enter(app: &mut App) {
     app.prune_equipment_picks();
     app.builder.step = CharacterCreationStep::Equipment;
-    app.builder.equipment_cursor = 0;
-    app.builder.focus_index = 0;
+    app.builder_ui.equipment_cursor = 0;
+    app.builder_ui.focus_index = 0;
 }
 
 /// A row the cursor can stop on.
@@ -131,7 +131,7 @@ fn build_lines(app: &App, width: usize) -> Vec<(Option<Row>, Text<'static>)> {
             }
         }
     }
-    if let Some(line) = pick_line(crate::app::equipment::BG_TOOL_KEY) {
+    if let Some(line) = pick_line(adventure_sheet_core::builder::equipment::BG_TOOL_KEY) {
         out.push((
             None,
             Text::from(Span::styled(
@@ -188,15 +188,15 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     // Borders and the cursor mark take five columns.
     let lines = build_lines(app, usize::from(panes[0].width.saturating_sub(5)));
     let row_count = lines.iter().filter(|(r, _)| r.is_some()).count();
-    app.builder.equipment_cursor = app
-        .builder
+    app.builder_ui.equipment_cursor = app
+        .builder_ui
         .equipment_cursor
         .min(row_count.saturating_sub(1));
     let selected = lines
         .iter()
         .enumerate()
         .filter(|(_, (r, _))| r.is_some())
-        .nth(app.builder.equipment_cursor)
+        .nth(app.builder_ui.equipment_cursor)
         .map(|(i, _)| i);
     let items: Vec<ListItem> = if app.builder.equipment_skipped && lines.is_empty() {
         vec![ListItem::new("Starting equipment skipped (S to undo).")]
@@ -263,24 +263,24 @@ fn render_result(app: &App, frame: &mut Frame, area: Rect) {
 pub fn handle_key(app: &mut App, key: KeyEvent) {
     let rows = rows(app);
     let cursor = app
-        .builder
+        .builder_ui
         .equipment_cursor
         .min(rows.len().saturating_sub(1));
     match key.code {
         KeyCode::Esc => {
             app.builder.step = CharacterCreationStep::Abilities;
-            app.builder.focus_index = 0;
+            app.builder_ui.focus_index = 0;
             app.status_msg.clear();
         }
         KeyCode::Up if !rows.is_empty() => {
-            app.builder.equipment_cursor = cursor.checked_sub(1).unwrap_or(rows.len() - 1);
+            app.builder_ui.equipment_cursor = cursor.checked_sub(1).unwrap_or(rows.len() - 1);
         }
         KeyCode::Down if !rows.is_empty() => {
-            app.builder.equipment_cursor = (cursor + 1) % rows.len();
+            app.builder_ui.equipment_cursor = (cursor + 1) % rows.len();
         }
         KeyCode::Char('s') | KeyCode::Char('S') => {
             app.builder.equipment_skipped = !app.builder.equipment_skipped;
-            app.builder.equipment_cursor = 0;
+            app.builder_ui.equipment_cursor = 0;
             app.status_msg.clear();
         }
         KeyCode::Char(' ') | KeyCode::Enter => match rows.get(cursor) {
@@ -319,7 +319,7 @@ fn advance(app: &mut App) {
             _ => None,
         });
     if let Some((row, label)) = missing {
-        app.builder.equipment_cursor = row;
+        app.builder_ui.equipment_cursor = row;
         app.status_msg = format!("Choose your {label} first (Enter opens the list).");
         return;
     }

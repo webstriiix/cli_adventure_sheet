@@ -23,8 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo test --locked --features headless
+      - run: cargo fmt --all --check
+      - run: cargo test --locked --workspace --features headless
 
   build:
     runs-on: ubuntu-24.04
@@ -34,7 +34,7 @@ jobs:
 
       - name: Check that the versions agree
         run: |
-          version=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[0].version')
+          version=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[] | select(.name == "cli_adventure_sheet") | .version')
           grep -qx "pkgver=$version" packaging/aur/PKGBUILD
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
           echo "NAME=cli_adventure_sheet-$version" >> "$GITHUB_ENV"

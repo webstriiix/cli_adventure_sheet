@@ -1,6 +1,6 @@
 use crate::app::App;
-use crate::app::actions_view::ActionRow;
-use crate::models::app_state::ActionsSubTab;
+use adventure_sheet_core::sheet::actions_view::ActionRow;
+use adventure_sheet_core::sheet::actions_view::ActionsSubTab;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::widgets::ListState;
 
@@ -13,7 +13,7 @@ fn select_sub_tab(app: &mut App, tab: ActionsSubTab) {
 
 fn move_cursor(app: &mut App, down: bool) {
     let len = app
-        .action_rows()
+        .action_rows(app.actions_sub_tab)
         .iter()
         .filter(|r| r.is_selectable())
         .count();
@@ -95,70 +95,6 @@ pub fn handle_actions_key(app: &mut App, key: KeyEvent) {
     }
 }
 
-/// Adjust the uses left of the selected feature by `delta` (−1 to spend, +1 to
-/// recover) and save it.
-pub fn change_limited_use(app: &mut App, delta: i32) {
-    let Some(ActionRow::Feature(feature)) = app.selected_action_row() else {
-        return;
-    };
-    // A feature without uses of its own spends the pool it shares.
-    let Some(uses) = feature
-        .uses
-        .clone()
-        .or_else(|| feature.shares.as_ref().map(|s| s.uses.clone()))
-    else {
-        return;
-    };
-    let new_val = (uses.current + delta).clamp(0, uses.max);
-    if new_val == uses.current {
-        return;
-    }
-    if uses.on_server {
-        change_server_uses(app, &uses.counter, new_val);
-        app.status_msg = format!("{}: {}/{}", feature.name, new_val, uses.max);
-        return;
-    }
-
-    // Using a feature such as Contingency Plan refills the pool it shares.
-    let refilled = feature
-        .shares
-        .filter(|s| delta < 0 && s.regain > 0 && feature.uses.is_some());
-    if let Some(pool) = &refilled
-        && pool.uses.current == pool.uses.max
-    {
-        app.status_msg = format!("{}: no {} to regain", feature.name, pool.label);
-        return;
-    }
-    app.change_local_uses(&uses, delta);
-    app.status_msg = format!("{}: {}/{}", uses.counter, new_val, uses.max);
-    if let Some(pool) = refilled {
-        app.change_local_uses(&pool.uses, pool.regain);
-        let left = (pool.uses.current + pool.regain).min(pool.uses.max);
-        app.status_msg = format!("{}: {} {left}/{}", feature.name, pool.label, pool.uses.max);
-    }
-}
-
-fn change_server_uses(app: &mut App, counter: &str, new_val: i32) {
-    let Some(char_id) = app.active_character.as_ref().map(|c| c.id) else {
-        return;
-    };
-    let Some(item) = app
-        .char_actions
-        .as_mut()
-        .and_then(|a| a.limited_use.iter_mut().find(|a| a.name == counter))
-    else {
-        return;
-    };
-    item.current_uses = Some(new_val);
-    let resource_name = item.name.clone();
-    let client = app.client.clone();
-    app.rt.spawn(async move {
-        let _ = client
-            .patch_resource_uses(char_id, &resource_name, new_val)
-            .await;
-    });
-}
-
 /// Open the detail popup for the selected row.
 pub fn open_action_detail_modal(app: &mut App) {
     let detail = app
@@ -167,5 +103,13 @@ pub fn open_action_detail_modal(app: &mut App) {
     if let Some(detail) = detail {
         app.content_scroll = 0;
         app.actions_detail_modal = Some(detail);
+    }
+}
+
+/// Adjust the uses left of the selected feature by `delta` (−1 to spend, +1 to
+/// recover) and save it.
+pub fn change_limited_use(app: &mut App, delta: i32) {
+    if let Some(ActionRow::Feature(feature)) = app.selected_action_row() {
+        app.core.change_limited_use(feature, delta);
     }
 }

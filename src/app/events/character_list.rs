@@ -1,15 +1,15 @@
 use crate::app::App;
-use crate::models::app_state::Screen;
+use crate::app::ui_state::Screen;
 use crossterm::event::{KeyCode, KeyEvent};
 
 pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
     // Handle the "resume or discard local draft?" prompt first.
-    if let Some(prompt) = app.ui.draft_resume_prompt.clone() {
+    if let Some(prompt) = app.draft_resume_prompt.clone() {
         handle_draft_prompt_key(app, key, prompt);
         return;
     }
 
-    if app.ui.import_prompt.is_some() {
+    if app.import_prompt.is_some() {
         crate::app::events::import::handle_import_key(app, key);
         return;
     }
@@ -105,21 +105,8 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
         if app.characters.is_empty() {
             return;
         }
-        let id = app.characters[app.selected_char].id;
-        let rt = app.rt.clone();
-        match rt.block_on(app.client.delete_character(id)) {
-            Ok(()) => {
-                app.characters.remove(app.selected_char);
-                if app.selected_char > 0 && app.selected_char >= app.characters.len() {
-                    app.selected_char -= 1;
-                }
-                let idx = app.selected_char;
-                app.char_list_state.select(Some(idx));
-                app.status_msg = "Character deleted.".to_string();
-            }
-            Err(e) => {
-                app.status_msg = format!("Delete failed: {e}");
-            }
+        if app.core.delete_character(app.selected_char) {
+            app.keep_character_selected(None);
         }
     }
 }
@@ -131,17 +118,17 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
 /// "unusable" prompt that only offers Discard (never panics).
 fn start_new_character(app: &mut App) {
     app.status_msg.clear();
-    app.builder = crate::models::app_state::BuilderState::default();
+    app.reset_builder();
     app.screen = Screen::CharacterBuilder;
 
     let path = app.storage.draft_path();
-    match crate::app::draft::load_from(&path) {
+    match adventure_sheet_core::builder::draft::load_from(&path) {
         Ok(draft) => {
             // Stash it on the builder so Resuming needs no second read.
             app.builder.pending_draft = Some(draft);
-            app.ui.draft_resume_prompt = Some(crate::app::ui_state::DraftResumePrompt::Found);
+            app.draft_resume_prompt = Some(crate::app::ui_state::DraftResumePrompt::Found);
         }
-        Err(crate::app::draft::DraftLoadError::NotFound) => {
+        Err(adventure_sheet_core::builder::draft::DraftLoadError::NotFound) => {
             // Nothing to resume — start fresh, load compendium if needed.
             app.builder.pending_draft = None;
             if app.all_items.is_empty() {
@@ -150,7 +137,7 @@ fn start_new_character(app: &mut App) {
         }
         Err(e) => {
             app.builder.pending_draft = None;
-            app.ui.draft_resume_prompt = Some(crate::app::ui_state::DraftResumePrompt::Unusable(
+            app.draft_resume_prompt = Some(crate::app::ui_state::DraftResumePrompt::Unusable(
                 e.to_string(),
             ));
         }
@@ -167,7 +154,7 @@ fn handle_draft_prompt_key(
     match (&prompt, key.code) {
         // A clean draft: Resume with R/Enter.
         (DraftResumePrompt::Found, KeyCode::Char('r') | KeyCode::Char('R') | KeyCode::Enter) => {
-            app.ui.draft_resume_prompt = None;
+            app.draft_resume_prompt = None;
             if let Some(draft) = app.builder.pending_draft.take() {
                 app.apply_draft(&draft);
                 app.status_msg = "Draft resumed.".to_string();
@@ -185,8 +172,8 @@ fn handle_draft_prompt_key(
         (DraftResumePrompt::Found, KeyCode::Char('d') | KeyCode::Char('D')) => {
             app.discard_draft();
             app.builder.pending_draft = None;
-            app.ui.draft_resume_prompt = None;
-            app.builder = crate::models::app_state::BuilderState::default();
+            app.draft_resume_prompt = None;
+            app.reset_builder();
             app.status_msg = "Draft discarded. Starting fresh.".to_string();
             if app.all_items.is_empty() {
                 app.fetch_compendium_data();
@@ -198,8 +185,8 @@ fn handle_draft_prompt_key(
             KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Enter,
         ) => {
             app.discard_draft();
-            app.ui.draft_resume_prompt = None;
-            app.builder = crate::models::app_state::BuilderState::default();
+            app.draft_resume_prompt = None;
+            app.reset_builder();
             app.status_msg = "Discarded unusable draft. Starting fresh.".to_string();
             if app.all_items.is_empty() {
                 app.fetch_compendium_data();
@@ -207,8 +194,8 @@ fn handle_draft_prompt_key(
         }
         // Esc backs out of the whole builder.
         (_, KeyCode::Esc) => {
-            app.ui.draft_resume_prompt = None;
-            app.builder = crate::models::app_state::BuilderState::default();
+            app.draft_resume_prompt = None;
+            app.reset_builder();
             app.screen = Screen::CharacterList;
             app.status_msg = "Character creation cancelled.".to_string();
         }

@@ -4,9 +4,9 @@
 use ratatui::{Frame, layout::Rect};
 
 use super::info_page::InfoPage;
-use super::skills::SKILLS;
 use crate::app::App;
 use crate::models::compendium::Class;
+use crate::models::rules::SKILLS;
 use crate::models::rules::{ability_full_name, format_modifier};
 use crate::utils::proficiency::{Granted, armor_name, granted, names_in, title_case, weapon_name};
 
