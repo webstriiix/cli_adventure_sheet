@@ -72,6 +72,9 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
     if handle_roll_key(app, key) {
         return;
     }
+    if !only_reads(app, key) && app.refuse_while_sheet_refreshes() {
+        return;
+    }
 
     // CoreStats global keys — work regardless of sidebar focus
     if app.sheet_tab == SheetTab::CoreStats {
@@ -92,7 +95,9 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
     if app.sidebar_focused {
         match key.code {
             KeyCode::Esc => {
-                app.fetch_characters();
+                app.save_open_sheet();
+                app.status_msg.clear();
+                app.refresh_characters();
                 app.screen = Screen::CharacterList;
             }
             KeyCode::Char('q') => app.should_quit = true,
@@ -140,6 +145,24 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
             SheetTab::Skills => handle_skills_key(app, key),
             _ => handle_default_content_key(app, key),
         }
+    }
+}
+
+/// Keys that change nothing on the server, so they also work while the sheet
+/// is a saved copy. A new key counts as a change until it is listed here.
+fn only_reads(app: &App, key: KeyEvent) -> bool {
+    let in_popup = app.actions_detail_modal.is_some()
+        || app.spell_detail_modal.is_some()
+        || app.inventory_item_detail_modal.is_some();
+    match key.code {
+        _ if in_popup => true,
+        KeyCode::Enter => app.sidebar_focused,
+        // Conditions, or which currency is selected
+        KeyCode::Char('c') => true,
+        // Quit, move, details, concentration
+        KeyCode::Char(c) => "qjkKz".contains(c),
+        KeyCode::Backspace | KeyCode::Delete => false,
+        _ => true,
     }
 }
 

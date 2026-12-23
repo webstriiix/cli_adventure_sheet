@@ -29,6 +29,13 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
         return;
     }
 
+    // These save to the server or start from what the list says.
+    if matches!(key.code, KeyCode::Char(c) if "nNiIeEdD".contains(c))
+        && app.refuse_while_list_refreshes()
+    {
+        return;
+    }
+
     match key.code {
         KeyCode::Esc => app.should_quit = true,
         KeyCode::Char('n') | KeyCode::Char('N') => {
@@ -61,7 +68,7 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
                     app.status_msg =
                         "Legacy server draft: delete it (D) and start a new character.".to_string();
                 } else {
-                    app.load_character_sheet(character.id);
+                    app.open_character(character.id);
                 }
             }
         }
@@ -84,8 +91,8 @@ pub fn handle_char_list_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char('r') | KeyCode::Char('R') => {
-            app.fetch_characters();
-            app.status_msg = "Refreshed".to_string();
+            app.status_msg.clear();
+            app.refresh_everything();
         }
         KeyCode::Char('l') | KeyCode::Char('L') => {
             app.logout();

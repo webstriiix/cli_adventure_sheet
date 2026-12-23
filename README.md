@@ -97,6 +97,17 @@ never asks for database credentials.
   `CAD_API_URL=https://test.example.com cli_adventure_sheet`.
 - The address is stored in `~/.config/cli-adventure-sheet/config.json` on Linux.
 
+## Saved copies
+
+Characters you have opened before appear at once from a copy on your computer,
+while the app gets the latest data from the server. The title says
+`saved copy, updating` for that time. You can read and roll dice, but keys that
+change the character wait until the server has answered, so an old copy never
+overwrites newer data. A free server that was asleep can take a minute.
+
+The compendium is downloaded again when its copy is a day old. Press `R` on the
+character list to update it now, for example after importing new content.
+
 ## Keys
 
 The bottom line of each screen shows its keys. The most useful ones:

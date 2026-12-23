@@ -32,6 +32,12 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             ),
             Style::default().fg(Color::DarkGray),
         ),
+        Span::styled(
+            app.refresh_label()
+                .map(|label| format!("  [{label}]"))
+                .unwrap_or_default(),
+            Style::default().fg(Color::Yellow),
+        ),
     ]))
     .block(Block::default().borders(Borders::BOTTOM));
     frame.render_widget(title, chunks[0]);

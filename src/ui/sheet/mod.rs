@@ -171,13 +171,18 @@ fn render_top_bar(app: &App, frame: &mut Frame, area: Rect) {
         },
     ]);
 
-    let bar = Paragraph::new(line).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(" Character Sheet ")
-            .title_style(Style::default().fg(Color::Cyan))
-            .border_style(Style::default().fg(Color::Cyan)),
-    );
+    let mut block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Character Sheet ")
+        .title_style(Style::default().fg(Color::Cyan))
+        .border_style(Style::default().fg(Color::Cyan));
+    if let Some(label) = app.refresh_label() {
+        block = block.title(Span::styled(
+            format!("[{label}] "),
+            Style::default().fg(Color::Yellow),
+        ));
+    }
+    let bar = Paragraph::new(line).block(block);
     frame.render_widget(bar, area);
 }
 

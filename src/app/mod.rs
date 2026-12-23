@@ -13,7 +13,7 @@ use crate::models::{
     },
 };
 use crate::ui;
-use crate::utils::storage::{CharacterListCache, StorageManager};
+use crate::utils::storage::StorageManager;
 
 pub mod actions_view;
 pub mod ui_state;
@@ -35,6 +35,7 @@ pub mod import;
 pub mod inventory;
 pub mod levelup;
 pub mod multiclass;
+pub mod refresh;
 pub mod server;
 pub mod species_options;
 pub mod spells;
@@ -87,6 +88,7 @@ pub struct App {
     pub rt: tokio::runtime::Handle,
     pub storage: StorageManager,
     pub is_offline: bool,
+    refreshes: refresh::Refreshes,
     /// The server comes from the environment and cannot be changed here.
     pub server_fixed: bool,
 
@@ -237,6 +239,7 @@ impl App {
             rt,
             storage,
             is_offline,
+            refreshes: refresh::Refreshes::default(),
             server_fixed: false,
 
             ui: UiState::default(),
@@ -303,9 +306,12 @@ impl App {
         let session = self.storage.load_session();
         if let Some(token) = session.token {
             self.client.set_token(token);
-            // Try to fetch initial data
-            self.fetch_compendium_data();
-            self.fetch_characters();
+            self.load_compendium();
+            if self.show_saved_characters() {
+                self.refresh_characters();
+            } else {
+                self.fetch_characters();
+            }
             if !self.characters.is_empty() || !self.classes.is_empty() {
                 self.screen = Screen::CharacterList;
                 self.status_msg = "Session restored.".into();
@@ -314,224 +320,62 @@ impl App {
     }
 
     pub fn logout(&mut self) {
+        self.cancel_refreshes();
         self.storage.clear_session();
         self.client.clear_token();
         self.screen = Screen::Login;
         self.status_msg = "Logged out.".into();
     }
 
+    /// Download the compendium and wait for it.
     pub fn fetch_compendium_data(&mut self) {
         let rt = self.rt.clone();
-        let core = rt.block_on(async {
-            tokio::join!(
-                self.client.get_classes(None, None),
-                self.client.get_races(None, None),
-                self.client.get_backgrounds(None, None),
-                self.client.get_spells(None, None),
-                self.client.get_items(None, None),
-                self.client.get_compendium_feats(None),
-                self.client.get_subraces(),
-            )
-        });
-        // Not part of the core set: without them the builder only loses the
-        // invocation and metamagic slots.
-        let (invocations, metamagic) = rt.block_on(async {
-            tokio::join!(
-                self.client.get_optional_features("EI"),
-                self.client.get_optional_features("MM"),
-            )
-        });
-        let optional_features: Vec<_> = invocations
-            .into_iter()
-            .chain(metamagic)
-            .flatten()
-            .filter(|f| !f.source_slug.is_empty())
-            .collect();
-
-        match core {
-            (
-                Ok(classes),
-                Ok(races),
-                Ok(backgrounds),
-                Ok(spells),
-                Ok(items),
-                Ok(feats),
-                Ok(subraces),
-            ) => {
-                self.classes = classes.clone();
-                self.races = races.clone();
-                self.backgrounds = backgrounds.clone();
-                self.all_spells = spells.clone();
-                self.all_items = items.clone();
-                self.all_feats = feats.clone();
-                self.optional_features = optional_features.clone();
-                self.subraces = subraces.clone();
-
-                // Save to cache
-                let cache = crate::utils::storage::CompendiumCache {
-                    version: crate::utils::storage::COMPENDIUM_CACHE_VERSION,
-                    classes,
-                    races,
-                    backgrounds,
-                    spells,
-                    items,
-                    feats,
-                    subraces,
-                    optional_features,
-                };
-                self.storage.save_cache("compendium.json", &cache);
+        let known_options = self.optional_features.clone();
+        match rt.block_on(refresh::fetch_compendium(&self.client, known_options)) {
+            Ok(compendium) => {
+                self.storage
+                    .save_cache(refresh::COMPENDIUM_FILE, &compendium);
+                self.set_compendium(compendium);
                 self.is_offline = false;
+                self.cache_banner = None;
             }
-            _ => {
-                // Online load failed: name the failing endpoints, then fall
-                // back to a VERSIONED cache (old/corrupt caches are ignored).
-                let failed: Vec<&str> = [
-                    ("classes", core.0.is_err()),
-                    ("races", core.1.is_err()),
-                    ("backgrounds", core.2.is_err()),
-                    ("spells", core.3.is_err()),
-                    ("items", core.4.is_err()),
-                    ("feats", core.5.is_err()),
-                    ("subraces", core.6.is_err()),
-                ]
-                .into_iter()
-                .filter_map(|(name, bad)| if bad { Some(name) } else { None })
-                .collect();
-                self.status_msg = format!(
-                    "Compendium load failed ({}). Check the server.",
-                    failed.join(", ")
-                );
-                match self
-                    .storage
-                    .load_compendium_cache::<crate::utils::storage::CompendiumCache>(
-                        "compendium.json",
-                        crate::utils::storage::COMPENDIUM_CACHE_VERSION,
-                    ) {
-                    Some(cache) => {
-                        self.classes = cache.classes;
-                        self.races = cache.races;
-                        self.backgrounds = cache.backgrounds;
-                        self.all_spells = cache.spells;
-                        self.all_items = cache.items;
-                        self.all_feats = cache.feats;
-                        self.optional_features = cache.optional_features;
-                        self.subraces = cache.subraces;
-                        // Persistent, visible indicator (not just status_msg).
-                        self.cache_banner = Some(format!(
-                            "Offline: data from cache (v{}) — {}",
-                            cache.version,
-                            failed.join(", ")
-                        ));
-                        self.is_offline = true;
+            Err(failed) => {
+                // Name the failing endpoints, then fall back to a VERSIONED
+                // cache (old/corrupt caches are ignored).
+                let failed = failed.join(", ");
+                self.status_msg = format!("Compendium load failed ({failed}). Check the server.");
+                self.is_offline = true;
+                // Persistent, visible indicator (not just status_msg).
+                self.cache_banner = Some(match self.saved_compendium() {
+                    Some(saved) => {
+                        let version = saved.version;
+                        self.set_compendium(saved);
+                        format!("Offline: data from cache (v{version}) — {failed}")
                     }
-                    None => {
-                        self.cache_banner =
-                            Some("Offline: no usable cache (missing or old version).".to_string());
-                        self.is_offline = true;
-                    }
-                }
-            }
-        }
-    }
-
-    pub fn fetch_characters(&mut self) {
-        let rt = self.rt.clone();
-        match rt.block_on(self.client.get_characters()) {
-            Ok(chars) => {
-                self.characters = chars.clone();
-                // The character list carries no level, so read it from the
-                // class levels of each character (concurrently, bounded).
-                self.character_levels = self.fetch_character_levels(&chars);
-                self.storage.save_cache(
-                    "characters.json",
-                    &CharacterListCache {
-                        characters: chars,
-                        levels: self.character_levels.clone(),
-                    },
-                );
-                self.is_offline = false;
-                if self.selected_char >= self.characters.len() {
-                    self.selected_char = self.characters.len().saturating_sub(1);
-                }
-                let idx = self.selected_char;
-                self.char_list_state.select(Some(idx));
-            }
-            Err(_) => {
-                // Fallback to cache. The cache file used to be a bare list of
-                // characters; that shape still loads, but without levels.
-                if let Some(cache) = self
-                    .storage
-                    .load_cache::<CharacterListCache>("characters.json")
-                {
-                    self.characters = cache.characters;
-                    self.character_levels = cache.levels;
-                    self.is_offline = true;
-                    self.status_msg = "Loaded characters from cache (Offline).".into();
-                } else if let Some(chars) =
-                    self.storage.load_cache::<Vec<Character>>("characters.json")
-                {
-                    self.characters = chars;
-                    self.character_levels = HashMap::new();
-                    self.is_offline = true;
-                    self.status_msg = "Loaded characters from cache (Offline).".into();
-                }
-                if self.selected_char >= self.characters.len() {
-                    self.selected_char = self.characters.len().saturating_sub(1);
-                }
-                let idx = self.selected_char;
-                self.char_list_state.select(Some(idx));
-            }
-        }
-    }
-
-    /// How many class-level requests may run at once while filling the list.
-    const CHARACTER_LEVEL_CONCURRENCY: usize = 4;
-
-    /// Total level of each character, from `GET /characters/{id}/classes`.
-    ///
-    /// The requests run concurrently but bounded, so a long character list does
-    /// not open one connection per character. A character whose classes cannot
-    /// be read stays out of the map: its level is unknown, and the list says
-    /// "Lvl ?" instead of showing a wrong level.
-    fn fetch_character_levels(&self, characters: &[Character]) -> HashMap<Uuid, i32> {
-        let rt = self.rt.clone();
-        let client = self.client.clone();
-        let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(
-            Self::CHARACTER_LEVEL_CONCURRENCY,
-        ));
-
-        rt.block_on(async {
-            let mut set = tokio::task::JoinSet::new();
-            for ch in characters {
-                let client = client.clone();
-                let permits = permits.clone();
-                let id = ch.id;
-                set.spawn(async move {
-                    let _permit = permits.acquire_owned().await;
-                    let levels = client
-                        .get_character_classes(id)
-                        .await
-                        .ok()
-                        .map(|classes| classes.iter().map(|cc| cc.level).collect::<Vec<i32>>());
-                    (id, levels)
+                    None => "Offline: no usable cache (missing or old version).".to_string(),
                 });
             }
+        }
+    }
 
-            let mut levels: HashMap<Uuid, i32> = HashMap::new();
-            while let Some(joined) = set.join_next().await {
-                let Ok((id, class_levels)) = joined else {
-                    continue;
-                };
-                let Some(class_levels) = class_levels else {
-                    continue;
-                };
-                if let Some(total) = crate::models::total_level_from_class_responses(&class_levels)
-                {
-                    levels.insert(id, total);
+    /// Download the character list and wait for it.
+    pub fn fetch_characters(&mut self) {
+        // It may have read the list before the last change.
+        self.cancel_list_refresh();
+        let rt = self.rt.clone();
+        match rt.block_on(refresh::fetch_character_list(&self.client)) {
+            Ok(list) => {
+                self.storage.save_cache("characters.json", &list);
+                self.set_characters(list);
+                self.is_offline = false;
+            }
+            Err(_) => {
+                if self.show_saved_characters() {
+                    self.is_offline = true;
+                    self.status_msg = "Loaded characters from cache (Offline).".into();
                 }
             }
-            levels
-        })
+        }
     }
 
     // ── Render dispatch ──
@@ -1259,14 +1103,20 @@ impl App {
             if !self.char_spells.iter().any(|cs| cs.spell_id == *spell_id) {
                 let character_id = self.active_character.as_ref().map(|c| c.id);
                 if let Some(cid) = character_id {
-                    let rt = self.rt.clone();
-                    let req = crate::models::character::AddSpellRequest {
-                        spell_id: *spell_id,
-                        is_prepared: Some(true),
+                    // The server is asked once it has confirmed the sheet.
+                    let added = if self.sheet_refreshing() {
+                        None
+                    } else {
+                        let rt = self.rt.clone();
+                        let req = crate::models::character::AddSpellRequest {
+                            spell_id: *spell_id,
+                            is_prepared: Some(true),
+                        };
+                        rt.block_on(self.client.add_spell(cid, &req)).ok()
                     };
-                    match rt.block_on(self.client.add_spell(cid, &req)) {
-                        Ok(cs) => self.char_spells.push(cs),
-                        Err(_) => {
+                    match added {
+                        Some(cs) => self.char_spells.push(cs),
+                        None => {
                             self.char_spells
                                 .push(crate::models::character::CharacterSpell {
                                     character_id: cid,
