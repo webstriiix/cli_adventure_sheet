@@ -284,68 +284,51 @@ impl Core {
     /// `BuilderMode::Edit`. Returns whether it did; a fetch error changes
     /// nothing.
     pub fn open_builder_edit(&mut self, character_id: Uuid) -> bool {
-        let rt = self.rt.clone();
-        let client = self.client.clone();
-        let fetched = rt.block_on(async {
-            let character = client.get_character(character_id).await?;
-            let classes = client.get_character_classes(character_id).await?;
-            let mut unlock_levels = Vec::with_capacity(classes.len());
-            let mut primary_skill_slots = 0usize;
-            for (idx, c) in classes.iter().enumerate() {
-                let unlock = match client
-                    .get_class_detail(&c.class_name, &c.class_source)
-                    .await
-                {
-                    Ok(d) => {
-                        if idx == 0 {
-                            primary_skill_slots = super::class::parse_skill_choices(&d.class).0;
-                        }
-                        d.subclasses
-                            .first()
-                            .map(|s| s.subclass.unlock_level)
-                            .unwrap_or(3)
-                    }
-                    Err(_) => 3,
-                };
-                unlock_levels.push(unlock);
-            }
-            let proficiencies = client.get_proficiencies(character_id).await?;
-            let masteries = client.get_weapon_masteries(character_id).await?;
-            let spells = client.get_character_spells(character_id).await?;
-            let feats = client.get_feats(character_id).await?;
-            // An older backend has no such endpoint.
-            let optional_features = client
-                .get_character_optional_features(character_id)
-                .await
-                .unwrap_or_default();
-            let manifest = client.get_progression_manifest(character_id).await?;
-            Ok::<_, crate::client::ApiError>((
-                character,
-                classes,
-                unlock_levels,
-                proficiencies,
-                masteries,
-                spells,
-                feats,
+        self.prepare_builder();
+        let client = &self.client;
+        let fetched = self.rt.block_on(async {
+            // An older backend has no optional features.
+            let optional_features = async {
+                let features = client.get_character_optional_features(character_id);
+                Ok(features.await.unwrap_or_default())
+            };
+            tokio::try_join!(
+                client.get_character(character_id),
+                client.get_character_classes(character_id),
+                client.get_proficiencies(character_id),
+                client.get_weapon_masteries(character_id),
+                client.get_character_spells(character_id),
+                client.get_feats(character_id),
                 optional_features,
-                manifest,
-                primary_skill_slots,
-            ))
+                client.get_progression_manifest(character_id),
+            )
         });
 
         match fetched {
             Ok((
                 character,
                 classes,
-                unlock_levels,
                 proficiencies,
                 masteries,
                 spells,
                 feats,
                 optional_features,
                 manifest,
-                primary_skill_slots,
             )) => {
+                let mut unlock_levels = Vec::with_capacity(classes.len());
+                let mut primary_skill_slots = 0usize;
+                for (idx, c) in classes.iter().enumerate() {
+                    let detail = self.class_detail_of(c.class_id, &c.class_name, &c.class_source);
+                    if idx == 0
+                        && let Ok(detail) = &detail
+                    {
+                        primary_skill_slots = super::class::parse_skill_choices(&detail.class).0;
+                    }
+                    let unlock = detail
+                        .ok()
+                        .and_then(|d| d.subclasses.first().map(|s| s.subclass.unlock_level));
+                    unlock_levels.push(unlock.unwrap_or(3));
+                }
                 let fetch = EditFetch {
                     character: &character,
                     classes: &classes,
@@ -398,9 +381,7 @@ impl Core {
                     })
                     .collect(),
             };
-            let rt = self.rt.clone();
-            let client = self.client.clone();
-            match rt.block_on(client.preview_progression(&req)) {
+            match self.preview_progression(&req) {
                 Ok(preview) => {
                     let (class_name, class_source) = self
                         .builder
@@ -462,9 +443,7 @@ impl Core {
                     })
                     .collect(),
             };
-            let rt = self.rt.clone();
-            let client = self.client.clone();
-            match rt.block_on(client.preview_progression(&req)) {
+            match self.preview_progression(&req) {
                 Ok(preview) => {
                     self.builder.progression_manifest = Some(crate::models::ProgressionManifest {
                         character_id: uuid::Uuid::nil(),
@@ -498,9 +477,7 @@ impl Core {
                     subclass_short_name,
                 }],
             };
-            let rt = self.rt.clone();
-            let client = self.client.clone();
-            match rt.block_on(client.preview_progression(&req)) {
+            match self.preview_progression(&req) {
                 Ok(preview) => {
                     self.builder.progression_manifest = Some(crate::models::ProgressionManifest {
                         character_id: uuid::Uuid::nil(),

@@ -27,6 +27,8 @@ pub mod ui_state;
 #[cfg(test)]
 mod actions_view_tests;
 #[cfg(test)]
+mod builder_wait_tests;
+#[cfg(test)]
 mod multiclass_tests;
 #[cfg(test)]
 mod refresh_tests;

@@ -8,6 +8,7 @@ use super::App;
 use super::builder_ui::BuilderUi;
 use super::ui_state::{EditSection, MulticlassSection, PickerMode, Screen, SheetTab};
 use crate::models::character::Character;
+use adventure_sheet_core::builder::state::CharacterCreationStep;
 use adventure_sheet_core::{Refreshed, Showing};
 
 impl App {
@@ -68,6 +69,7 @@ impl App {
         let showing = self.showing();
         let refreshed = self.core.poll_refreshes(showing);
         self.follow_refresh(refreshed, selected);
+        self.show_arrived_class();
     }
 
     /// Wait for the running refreshes, for drivers that look at the screen
@@ -78,6 +80,15 @@ impl App {
         let showing = self.showing();
         let refreshed = self.core.wait_for_refreshes(showing);
         self.follow_refresh(refreshed, selected);
+        self.show_arrived_class();
+    }
+
+    fn show_arrived_class(&mut self) {
+        if self.screen == Screen::CharacterBuilder
+            && self.builder.step == CharacterCreationStep::Class
+        {
+            crate::ui::builder::step_class::show_arrived_class(self);
+        }
     }
 
     fn showing(&self) -> Showing {

@@ -1569,35 +1569,35 @@ fn load_class_detail_for_filtered(app: &mut App) {
 /// Public version of the above — called from other steps when navigating
 /// back to the Class step so the correct class detail is loaded immediately.
 pub fn load_class_detail_for_current(app: &mut App) {
-    // With confirmed multiclass entries the right pane shows the active entry,
-    // so its detail (not the browsing highlight) is what must stay loaded.
-    if !app.builder_ui.adding_multiclass
-        && let Some(id) = app.builder.active_class_entry().map(|e| e.class_id)
-    {
-        ensure_class_detail(app, id);
-        return;
-    }
-    // Collect target data first to avoid holding a shared borrow on app.classes
-    // while we mutably borrow the rest of app below.
-    let target: Option<(i32, String, String)> = {
-        let filtered = filtered_classes(app);
-        app.builder_ui
-            .list_state
-            .selected()
-            .and_then(|i| filtered.get(i))
-            .map(|c| (c.id, c.name.clone(), c.source_slug.clone()))
-    };
-
-    if let Some((id, name, source)) = target {
-        let current_id = app.class_detail.as_ref().map(|d| d.class.id);
-        if current_id != Some(id) {
-            let rt = app.rt.clone();
-            let client = app.client.clone();
-            if let Ok(detail) = rt.block_on(client.get_class_detail(&name, &source)) {
-                app.class_detail = Some(detail);
-            }
+    if let Some((id, confirmed)) = class_to_show(app) {
+        if confirmed {
+            ensure_class_detail(app, id);
+        } else {
+            // Moving through the list must not wait for the server.
+            app.view_class(id);
         }
     }
+}
+
+/// Show the class on screen once its details have arrived.
+pub fn show_arrived_class(app: &mut App) {
+    if let Some((id, _)) = class_to_show(app) {
+        app.show_known_class(id);
+    }
+}
+
+/// The class whose detail the right pane needs, and whether it is confirmed.
+/// With confirmed multiclass entries that is the active entry, and not the
+/// browsing highlight.
+fn class_to_show(app: &App) -> Option<(i32, bool)> {
+    if !app.builder_ui.adding_multiclass
+        && let Some(entry) = app.builder.active_class_entry()
+    {
+        return Some((entry.class_id, true));
+    }
+    let selected = app.builder_ui.list_state.selected()?;
+    let class = *filtered_classes(app).get(selected)?;
+    Some((class.id, false))
 }
 
 /// Truncate a string to `max_chars`, appending "…" if it was cut.
