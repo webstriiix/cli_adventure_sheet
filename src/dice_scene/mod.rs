@@ -5,13 +5,16 @@
 //! goes wrong ends the thread, and the app draws the dice itself again.
 
 mod arena;
+mod numerals;
 mod scene;
+pub mod shape;
 
 use std::sync::Once;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use glam::{Quat, Vec3};
+use shape::Kind;
 use tinhorn_core::view_math::{Camera, arena_camera};
 
 /// Name of the thread, which the panic hook looks for.
@@ -30,7 +33,7 @@ const QUIT: Duration = Duration::from_secs(3);
 pub struct DieView {
     pub position: Vec3,
     pub rotation: Quat,
-    pub sides: u32,
+    pub kind: Kind,
     /// sRGB, 0 to 1.
     pub color: Vec3,
 }
@@ -44,6 +47,8 @@ pub struct View {
     pub flash: f32,
     pub width: u32,
     pub height: u32,
+    /// Whether the faces have numbers.
+    pub numbers: bool,
 }
 
 impl PartialEq for View {
@@ -52,6 +57,7 @@ impl PartialEq for View {
             && self.camera.position == other.camera.position
             && self.camera.target == other.camera.target
             && self.flash == other.flash
+            && self.numbers == other.numbers
             && (self.width, self.height) == (other.width, other.height)
     }
 }
@@ -61,7 +67,7 @@ pub struct Picture {
     pub height: u32,
     /// Three bytes per pixel, row by row from the top.
     pub rgb: Vec<u8>,
-    /// The camera it was drawn with, to place the numbers.
+    /// The camera it was drawn with, to place what goes on top.
     pub camera: Camera,
     /// Counts up, so a picture that was already shown can be skipped.
     pub serial: u64,
@@ -224,13 +230,14 @@ fn warm_up() -> View {
         dice: vec![DieView {
             position: Vec3::ZERO,
             rotation: Quat::IDENTITY,
-            sides: 20,
+            kind: Kind::new(20, 20),
             color: Vec3::ONE,
         }],
         camera: arena_camera(Vec3::ZERO, 1.0, 0.0),
         flash: 0.0,
         width: 64,
         height: 64,
+        numbers: true,
     }
 }
 

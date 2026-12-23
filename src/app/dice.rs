@@ -4,11 +4,13 @@
 //! The physics and the random numbers come from `tinhorn-core`. The values are
 //! drawn before the dice move, so the animation never changes a result.
 
-use tinhorn_core::app::App as Tray;
+use glam::Quat;
+use tinhorn_core::app::{App as Tray, Die};
 use tinhorn_core::parse;
 
 use crate::app::App;
 use crate::app::actions_view::{ActionRow, AttackRow, FeatureRow};
+use crate::dice_scene::shape::{Kind, Shape};
 use crate::models::UpdateCharacterRequest;
 use crate::models::rules::{ABILITY_NAMES, format_modifier};
 use crate::ui::sheet::skills::SKILLS;
@@ -217,10 +219,23 @@ impl RollRequest {
 
 // ── The roll on the table ────────────────────────────────────────────────────
 
+/// Roll until all dice lie still.
+fn settle(tray: &mut Tray) {
+    for _ in 0..MAX_STEPS {
+        if tray.all_settled() {
+            break;
+        }
+        tray.update(tinhorn_core::physics::STEP);
+    }
+}
+
 /// A roll in progress or finished, shown in a popup.
 pub struct DiceTray {
     pub request: RollRequest,
     pub tray: Tray,
+    /// For each die, how its faces are turned inside its body so that the rolled
+    /// value is on top in the end. Has exploding dice too.
+    pub turns: Vec<Quat>,
     /// 0 while the dice roll, 1 once the camera is close to them.
     pub zoom: f32,
     /// The roll is over and its effect applied.
@@ -231,8 +246,18 @@ pub struct DiceTray {
 
 impl DiceTray {
     pub fn new(request: RollRequest) -> Self {
+        let seed = uuid::Uuid::new_v4().as_u64_pair().0;
+        // The same seed rolls the same way, so a second tray tells how the dice
+        // will lie.
+        let mut ahead = Tray::with_seed(request.expr(), seed);
+        settle(&mut ahead);
+        let turn = |die: &Die| {
+            let shape = Shape::get(Kind::new(die.sides, die.final_value));
+            shape.turn(die.final_value, die.rot)
+        };
         Self {
-            tray: Tray::new(request.expr()),
+            tray: Tray::with_seed(request.expr(), seed),
+            turns: ahead.dice.iter().map(turn).collect(),
             request,
             zoom: 0.0,
             finished: false,
@@ -478,12 +503,7 @@ impl App {
     /// Skip the rest of the animation.
     pub fn skip_dice(&mut self) {
         let Some(dice) = &mut self.dice else { return };
-        for _ in 0..MAX_STEPS {
-            if dice.tray.all_settled() {
-                break;
-            }
-            dice.tray.update(tinhorn_core::physics::STEP);
-        }
+        settle(&mut dice.tray);
         dice.tray.particles.clear();
         dice.zoom = 1.0;
         if !dice.finished {

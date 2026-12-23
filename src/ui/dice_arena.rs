@@ -178,16 +178,25 @@ pub fn camera(tray: &Tray, aspect: f32, zoom: f32) -> Camera {
             high = high.max(die.pos);
         }
         let center = (low + high) / 2.0;
-        let half = (high - low) / 2.0;
         let Projection::Perspective { fov_y, .. } = camera.projection;
         let tan = (fov_y / 2.0).tan();
-        let margin = DIE_R * 1.7;
-        let wanted = ((half.x + margin) / (tan * aspect)).max((half.z + margin) / tan);
         let offset = camera.position - camera.target;
         let distance = offset.length();
+        let back = offset / distance;
+        let right = camera.up.cross(back).normalize();
+        let up = back.cross(right);
+        // As close as possible with every die in the picture. Dice near the
+        // camera need more room than those at the back.
+        let margin = DIE_R * 1.6;
+        let wanted = tray.dice.iter().map(|die| {
+            let from = die.pos - center;
+            let across = (from.dot(right).abs() + margin) / (tan * aspect);
+            let along = (from.dot(up).abs() + margin) / tan;
+            from.dot(back) + across.max(along)
+        });
+        let wanted = wanted.fold(0.0, f32::max);
         camera.target = camera.target.lerp(center, zoom);
-        camera.position = camera.target
-            + offset / distance * (distance + (wanted.min(distance) - distance) * zoom);
+        camera.position = camera.target + back * (distance + (wanted - distance) * zoom);
     }
     camera
 }
@@ -399,7 +408,7 @@ pub fn sparks(tray: &Tray, camera: &Camera, area: Rect, buf: &mut Buffer) {
 }
 
 /// Color of the number on a die. The best and worst face of a d20 stand out.
-pub fn ink(die: &Die) -> Vec3 {
+fn ink(die: &Die) -> Vec3 {
     match (die.kept, die.sides, die.final_value) {
         (false, ..) => Vec3::splat(0.55),
         (_, 20, 20) => GOLD,

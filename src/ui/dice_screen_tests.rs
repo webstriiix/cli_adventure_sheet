@@ -1,6 +1,9 @@
 use super::*;
 use crate::app::dice::{D20Mode, RollKind, RollRequest};
+use crate::dice_scene::Picture;
+use glam::Vec3;
 use ratatui::style::Color;
+use tinhorn_core::view_math::project_to_cell;
 
 const AREA: Rect = Rect::new(1, 2, 84, 24);
 
@@ -105,9 +108,24 @@ fn a_picture_turns_into_block_characters() {
 }
 
 #[test]
+fn every_die_is_in_the_picture() {
+    for _ in 0..40 {
+        let dice = settled("3d10+d20");
+        let camera = view(&dice, AREA, Output::Image).camera;
+        for die in &dice.tray.dice {
+            for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+                let point = die.pos + side * 0.5;
+                let (x, y) = project_to_cell(&camera, point, 84.0, 24.0).unwrap();
+                assert!((0.0..84.0).contains(&x) && (0.0..24.0).contains(&y));
+            }
+        }
+    }
+}
+
+#[test]
 fn the_image_is_removed_with_the_popup() {
     let mut screen = DiceScreen {
-        shown: Some((AREA, 1, true)),
+        shown: Some((AREA, 1)),
         ..DiceScreen::default()
     };
     let mut out = Vec::new();
@@ -131,7 +149,12 @@ fn bevy_draws_the_dice() {
     };
     screen.start();
     let mut buf = Buffer::empty(Rect::new(0, 0, 90, 30));
-    for (name, expr) in [("d20", "1d20"), ("mixed", "2d20+d12+d10+d8+d6+d4")] {
+    for (name, expr) in [
+        ("d20", "1d20"),
+        ("mixed", "2d20kh1+d12+d10+d8+d6+d4+d100"),
+        ("d4", "3d4"),
+        ("d10", "3d10"),
+    ] {
         let dice = settled(expr);
         let start = std::time::Instant::now();
         let mut out = Vec::new();
@@ -146,7 +169,13 @@ fn bevy_draws_the_dice() {
         }
         let scene = screen.scene.as_ref().unwrap();
         let picture = scene.latest().expect("Bevy did not start");
-        println!("{name}: {:?}", start.elapsed());
+        let values: Vec<_> = dice
+            .tray
+            .dice
+            .iter()
+            .map(|d| (d.sides, d.final_value))
+            .collect();
+        println!("{name}: {:?} {values:?}", start.elapsed());
         // The die in the middle is brighter than the corner.
         let brightness = |x: u32, y: u32| -> u32 {
             let i = ((y * picture.width + x) * 3) as usize;
@@ -155,7 +184,7 @@ fn bevy_draws_the_dice() {
         assert!(brightness(picture.width / 2, picture.height / 2) > 30);
         assert!(!out.is_empty(), "nothing was sent to the terminal");
         if let Ok(dir) = std::env::var("DICE_PICTURES") {
-            let rgb = with_values(&dice, picture);
+            let rgb = picture.rgb.clone();
             let (width, height) = (picture.width, picture.height);
             let image = image::RgbImage::from_raw(width, height, rgb).unwrap();
             image.save(format!("{dir}/{name}.png")).unwrap();

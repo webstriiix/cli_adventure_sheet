@@ -9,7 +9,7 @@ use bevy::app::{PanicHandlerPlugin, PluginsState, TerminalCtrlCHandlerPlugin};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::{Hdr, RenderTarget, ShadowLodOrigin};
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::mesh::Indices;
+use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
@@ -20,9 +20,9 @@ use bevy::render::render_resource::{
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::{Backends, PowerPreference, WgpuSettings};
 use bevy::window::{ExitCondition, WindowPlugin};
-use tinhorn_core::dice_geom;
 use tinhorn_core::physics::{DIE_R, HY};
 
+use super::shape::{Kind, Shape};
 use super::{DieView, Picture, View, arena};
 
 const KEY_LIGHT: f32 = 2_300_000.0;
@@ -57,7 +57,7 @@ pub struct Scene {
     key_light: Entity,
     target: Handle<Image>,
     dice: Vec<(DieView, Entity)>,
-    meshes: HashMap<u32, Handle<Mesh>>,
+    looks: HashMap<(Kind, [u32; 3], bool), Look>,
 }
 
 impl Scene {
@@ -161,7 +161,7 @@ impl Scene {
             key_light,
             target,
             dice: Vec::new(),
-            meshes: HashMap::new(),
+            looks: HashMap::new(),
         })
     }
 
@@ -206,24 +206,22 @@ impl Scene {
                 .with_rotation(die.rotation)
                 .with_scale(Vec3::splat(DIE_R));
             match self.dice.get_mut(i) {
-                Some((old, entity)) if (old.sides, old.color) == (die.sides, die.color) => {
+                Some((old, entity)) if (old.kind, old.color) == (die.kind, die.color) => {
                     if old != die {
                         world.entity_mut(*entity).insert(place);
                         *old = die.clone();
                     }
                 }
                 old => {
-                    let mesh = self
-                        .meshes
-                        .entry(die.sides)
-                        .or_insert_with(|| {
-                            let mesh = dice_mesh(&dice_geom::mesh_for(die.sides));
-                            world.resource_mut::<Assets<Mesh>>().add(mesh)
-                        })
+                    let key = (
+                        die.kind,
+                        die.color.to_array().map(f32::to_bits),
+                        view.numbers,
+                    );
+                    let look = self.looks.entry(key);
+                    let (mesh, material) = look
+                        .or_insert_with(|| add_look(world, die.kind, die.color, view.numbers))
                         .clone();
-                    let material = world
-                        .resource_mut::<Assets<StandardMaterial>>()
-                        .add(resin(die.color));
                     let entity = world
                         .spawn((Mesh3d(mesh), MeshMaterial3d(material), place))
                         .id();
@@ -319,28 +317,92 @@ fn canvas(width: u32, height: u32) -> Image {
     image
 }
 
-/// Glossy plastic that glows a little, so that it stays colorful in the shade.
-fn resin(color: Vec3) -> StandardMaterial {
-    let color = Color::srgb(color.x, color.y, color.z);
-    StandardMaterial {
-        base_color: color,
-        emissive: color.to_linear() * 0.10,
-        perceptual_roughness: 0.22,
-        reflectance: 0.6,
-        ..default()
-    }
-}
+type Look = (Handle<Mesh>, Handle<StandardMaterial>);
 
-/// The shape that the physics rolls, with flat faces.
-fn dice_mesh(shape: &dice_geom::Mesh) -> Mesh {
-    let vertices = &shape.vertices;
-    let positions: Vec<[f32; 3]> = vertices.iter().map(|v| v.position.to_array()).collect();
-    let normals: Vec<[f32; 3]> = vertices.iter().map(|v| v.normal.to_array()).collect();
-    Mesh::new(
+/// A die of plastic, not so glossy that a reflection hides a number. It glows a
+/// little, so that it stays colorful and readable in the shade.
+fn add_look(world: &mut World, kind: Kind, body: Vec3, numbers: bool) -> Look {
+    let shape = Shape::get(kind);
+    let triangles = shape.triangles();
+    let mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
     )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-    .with_inserted_indices(Indices::U32(shape.indices.clone()))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, triangles.positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, triangles.normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, triangles.uvs);
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
+
+    let color = Color::srgb(body.x, body.y, body.z);
+    let mut material = StandardMaterial {
+        base_color: color,
+        emissive: color.to_linear() * 0.10,
+        perceptual_roughness: 0.5,
+        reflectance: 0.3,
+        ..default()
+    };
+    if numbers {
+        // White would be hard to read on a bright die such as the orange one.
+        let ink = if color.luminance() > 0.28 {
+            Vec3::splat(0.04)
+        } else {
+            Vec3::ONE
+        };
+        let texture = world
+            .resource_mut::<Assets<Image>>()
+            .add(paint(&shape, body, ink));
+        material.base_color = Color::WHITE;
+        material.base_color_texture = Some(texture.clone());
+        material.emissive = LinearRgba::rgb(0.12, 0.12, 0.12);
+        material.emissive_texture = Some(texture);
+    }
+    let material = world
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(material);
+    (mesh, material)
+}
+
+/// The texture of a die, with smaller copies for dice that are far away.
+fn paint(shape: &Shape, body: Vec3, ink: Vec3) -> Image {
+    let (width, height) = shape.texture_size();
+    let mut mask = shape.numbers_mask();
+    let mut data = Vec::new();
+    let (mut w, mut h) = (width as usize, height as usize);
+    let mut levels = 0;
+    loop {
+        for cover in &mask {
+            let color = body.lerp(ink, *cover) * 255.0;
+            data.extend(color.to_array().map(|c| c.round() as u8));
+            data.push(255);
+        }
+        levels += 1;
+        // Smaller copies would mix neighboring faces.
+        if levels == 4 {
+            break;
+        }
+        let at = |x: usize, y: usize| mask[y * w + x];
+        mask = (0..(w / 2) * (h / 2))
+            .map(|i| {
+                let (x, y) = (i % (w / 2) * 2, i / (w / 2) * 2);
+                (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0
+            })
+            .collect();
+        (w, h) = (w / 2, h / 2);
+    }
+    let size = Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    // Not `new`, which knows nothing about the smaller copies.
+    let mut image = Image::new_uninit(
+        size,
+        TextureDimension::D2,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = levels;
+    image.sampler = ImageSampler::linear();
+    image
 }

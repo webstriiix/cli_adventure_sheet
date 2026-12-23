@@ -4,13 +4,12 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use glam::Vec2;
 use ratatui::{buffer::Buffer, layout::Rect};
-use tinhorn_core::physics::DIE_R;
-use tinhorn_core::view_math::{Projection, arena_aspect, project_to_cell};
+use tinhorn_core::view_math::arena_aspect;
 
 use crate::app::dice::DiceTray;
-use crate::dice_scene::{DiceScene, DieView, Picture, View};
+use crate::dice_scene::shape::Kind;
+use crate::dice_scene::{DiceScene, DieView, View};
 use crate::ui::{dice_arena, dice_image};
 
 /// Pixels per cell width for block characters, twice what they can show, so
@@ -30,7 +29,6 @@ enum Output {
 struct Wanted {
     area: Rect,
     serial: u64,
-    finished: bool,
     /// Empty when this image is on the screen already.
     rgb: Vec<u8>,
     size: (u32, u32),
@@ -47,8 +45,8 @@ pub struct DiceScreen {
     /// The tray was part of the last finished frame.
     visible: bool,
     wanted: Option<Wanted>,
-    /// Area, serial and finished flag of the image on the screen.
-    shown: Option<(Rect, u64, bool)>,
+    /// Area and serial of the image on the screen.
+    shown: Option<(Rect, u64)>,
     /// Where images are handed to the terminal, `None` to send them as text.
     file: Option<PathBuf>,
 }
@@ -101,16 +99,15 @@ impl DiceScreen {
             None if self.scene.as_ref().is_some_and(DiceScene::ready) => {}
             None => dice_arena::render(&dice.tray, dice.finished, dice.zoom, area, buf),
             Some(picture) if self.output == Output::Image => {
-                let key = (area, picture.serial, dice.finished);
+                let key = (area, picture.serial);
                 let rgb = if self.shown == Some(key) {
                     Vec::new()
                 } else {
-                    with_values(dice, picture)
+                    picture.rgb.clone()
                 };
                 self.wanted = Some(Wanted {
                     area,
                     serial: picture.serial,
-                    finished: dice.finished,
                     rgb,
                     size: (picture.width, picture.height),
                 });
@@ -137,7 +134,7 @@ impl DiceScreen {
                 if !image.rgb.is_empty() {
                     let file = self.file.as_deref();
                     dice_image::show(out, &image.rgb, image.size, image.area, file)?;
-                    self.shown = Some((image.area, image.serial, image.finished));
+                    self.shown = Some((image.area, image.serial));
                 }
             }
             None if self.shown.take().is_some() => dice_image::remove(out)?,
@@ -172,10 +169,11 @@ fn view(dice: &DiceTray, area: Rect, output: Output) -> View {
         dice: tray
             .dice
             .iter()
-            .map(|die| DieView {
+            .zip(&dice.turns)
+            .map(|(die, turn)| DieView {
                 position: die.pos,
-                rotation: die.rot,
-                sides: die.sides,
+                rotation: die.rot * *turn,
+                kind: Kind::new(die.sides, die.final_value),
                 color: dice_arena::die_color(die, dice.finished),
             })
             .collect(),
@@ -183,34 +181,9 @@ fn view(dice: &DiceTray, area: Rect, output: Output) -> View {
         flash: tray.flash(),
         width: cols * scale,
         height: rows * scale * 2,
+        // Block characters are too coarse for them.
+        numbers: output == Output::Image,
     }
-}
-
-/// The picture with the value of each die written on it.
-fn with_values(dice: &DiceTray, picture: &Picture) -> Vec<u8> {
-    let mut rgb = picture.rgb.clone();
-    if !dice.finished {
-        return rgb;
-    }
-    let (width, height) = (picture.width as f32, picture.height as f32);
-    let Projection::Perspective { fov_y, .. } = picture.camera.projection;
-    for die in &dice.tray.dice {
-        // Half as many rows as pixels, because a cell is twice as high as wide.
-        let Some((x, y)) = project_to_cell(&picture.camera, die.pos, width, height / 2.0) else {
-            continue;
-        };
-        let away = (die.pos - picture.camera.position).length();
-        let radius = DIE_R / (away * (fov_y / 2.0).tan()) * height / 2.0;
-        dice_image::write_number(
-            &mut rgb,
-            picture.width as usize,
-            Vec2::new(x, y * 2.0),
-            radius,
-            die.final_value,
-            dice_arena::ink(die),
-        );
-    }
-    rgb
 }
 
 #[cfg(test)]

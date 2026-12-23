@@ -1,17 +1,14 @@
-//! Images in the terminal with the kitty graphics protocol, and the numbers
-//! written on them.
+//! Images in the terminal with the kitty graphics protocol.
 //!
 //! https://sw.kovidgoyal.net/kitty/graphics-protocol/ The control codes follow
 //! tinhorn (https://github.com/puradox/tinhorn), MIT or Apache-2.0.
 
-use std::f32::consts::{PI, TAU};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use crossterm::{QueueableCommand, cursor};
 use flate2::{Compression, write::ZlibEncoder};
-use glam::{Vec2, Vec3};
 use ratatui::layout::Rect;
 
 /// Wider images take too long to send for every frame.
@@ -113,132 +110,4 @@ fn write_whole(file: &Path, data: &[u8]) -> io::Result<()> {
 pub fn remove(out: &mut impl Write) -> io::Result<()> {
     write!(out, "\x1b_Ga=d,d=I,i={ID},q=2;\x1b\\")?;
     out.flush()
-}
-
-// ── Numbers ──────────────────────────────────────────────────────────────────
-
-/// Width of a digit when it is 1 high.
-const WIDTH: f32 = 0.56;
-/// Space between two digits.
-const GAP: f32 = 0.24;
-/// Half the width of a stroke, and of its dark outline.
-const STROKE: f32 = 0.085;
-const OUTLINE: f32 = 0.16;
-
-/// Part of an ellipse as points. Angles go clockwise from the right.
-fn arc(center: (f32, f32), radius: (f32, f32), from: f32, to: f32) -> Vec<Vec2> {
-    (0..=20)
-        .map(|i| {
-            let angle = from + (to - from) * i as f32 / 20.0;
-            let (sin, cos) = angle.sin_cos();
-            Vec2::new(center.0 + radius.0 * cos, center.1 + radius.1 * sin)
-        })
-        .collect()
-}
-
-fn line(points: &[(f32, f32)]) -> Vec<Vec2> {
-    points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()
-}
-
-/// The strokes of a digit, in a box `WIDTH` wide and 1 high.
-fn strokes(digit: u32) -> Vec<Vec<Vec2>> {
-    let turned = |strokes: Vec<Vec<Vec2>>| {
-        let flip = |p: Vec2| Vec2::new(WIDTH, 1.0) - p;
-        strokes
-            .into_iter()
-            .map(|s| s.into_iter().map(flip).collect())
-            .collect()
-    };
-    match digit {
-        0 => vec![arc((0.28, 0.5), (0.28, 0.5), 0.0, TAU)],
-        1 => vec![line(&[(0.08, 0.2), (0.34, 0.0), (0.34, 1.0)])],
-        2 => {
-            let mut top = arc((0.28, 0.28), (0.28, 0.28), PI, TAU + 0.6);
-            top.extend(line(&[(0.0, 1.0), (0.56, 1.0)]));
-            vec![top]
-        }
-        3 => vec![
-            arc((0.26, 0.25), (0.26, 0.25), 1.1 * PI, TAU + PI / 2.0),
-            arc((0.26, 0.74), (0.30, 0.26), -PI / 2.0, 0.9 * PI),
-        ],
-        4 => vec![line(&[(0.42, 1.0), (0.42, 0.0), (0.0, 0.7), (0.56, 0.7)])],
-        5 => {
-            let mut bowl = line(&[(0.5, 0.0), (0.08, 0.0), (0.04, 0.44)]);
-            bowl.extend(arc((0.25, 0.68), (0.31, 0.32), -0.72 * PI, 0.8 * PI));
-            vec![bowl]
-        }
-        6 => vec![
-            arc((0.28, 0.69), (0.28, 0.31), 0.0, TAU),
-            arc((0.50, 0.69), (0.50, 0.69), PI, 1.48 * PI),
-        ],
-        7 => vec![line(&[(0.0, 0.0), (0.56, 0.0), (0.18, 1.0)])],
-        8 => vec![
-            arc((0.28, 0.24), (0.24, 0.24), 0.0, TAU),
-            arc((0.28, 0.74), (0.28, 0.26), 0.0, TAU),
-        ],
-        _ => turned(strokes(6)),
-    }
-}
-
-fn distance_to(point: Vec2, strokes: &[Vec<Vec2>]) -> f32 {
-    strokes
-        .iter()
-        .flat_map(|s| s.windows(2))
-        .map(|ends| {
-            let along = ends[1] - ends[0];
-            let t = (point - ends[0]).dot(along) / along.length_squared().max(1e-9);
-            point.distance(ends[0] + along * t.clamp(0.0, 1.0))
-        })
-        .fold(f32::MAX, f32::min)
-}
-
-/// Write a number on a die at `center` that is `radius` pixels large.
-pub fn write_number(
-    rgb: &mut [u8],
-    width: usize,
-    center: Vec2,
-    radius: f32,
-    number: u32,
-    ink: Vec3,
-) {
-    let digits: Vec<u32> = number
-        .to_string()
-        .chars()
-        .filter_map(|c| c.to_digit(10))
-        .collect();
-    let units = digits.len() as f32 * (WIDTH + GAP) - GAP;
-    let size = (radius * 0.75).min(radius * 1.15 / units);
-    let height = rgb.len() / 3 / width;
-    let mut corner = center - Vec2::new(units, 1.0) * size / 2.0;
-    // Dark on a light number, light on a dark one.
-    let outline = if ink.element_sum() < 0.6 {
-        Vec3::splat(0.95)
-    } else {
-        Vec3::splat(0.04)
-    };
-    for digit in digits {
-        let strokes = strokes(digit);
-        let low = (corner - Vec2::splat(OUTLINE * size + 1.0)).max(Vec2::ZERO);
-        let high = corner + Vec2::new(WIDTH + OUTLINE, 1.0 + OUTLINE) * size + 1.0;
-        for y in low.y as usize..(high.y.max(0.0) as usize).min(height) {
-            for x in low.x as usize..(high.x.max(0.0) as usize).min(width) {
-                let point = (Vec2::new(x as f32, y as f32) + 0.5 - corner) / size;
-                let distance = distance_to(point, &strokes);
-                // How much of the pixel is inside, for smooth edges.
-                let cover = |edge: f32| ((edge - distance) * size + 0.5).clamp(0.0, 1.0);
-                if cover(OUTLINE) == 0.0 {
-                    continue;
-                }
-                let pixel = &mut rgb[(y * width + x) * 3..][..3];
-                let old = Vec3::from_array([0, 1, 2].map(|c| f32::from(pixel[c]) / 255.0));
-                let color = old
-                    .lerp(outline, cover(OUTLINE) * 0.85)
-                    .lerp(ink, cover(STROKE));
-                for (c, value) in color.to_array().into_iter().enumerate() {
-                    pixel[c] = (value.clamp(0.0, 1.0) * 255.0) as u8;
-                }
-            }
-        }
-        corner.x += (WIDTH + GAP) * size;
-    }
 }
