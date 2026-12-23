@@ -59,7 +59,7 @@ impl Folders {
             any(test, feature = "test-support", feature = "headless"),
             not(target_os = "linux")
         ))]
-        if let Some(folders) = Self::of_xdg_variables() {
+        if let Some(folders) = Self::of_variables() {
             return Some(folders);
         }
         let dirs = ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")?;
@@ -79,16 +79,20 @@ impl Folders {
         any(test, feature = "test-support", feature = "headless"),
         not(target_os = "linux")
     ))]
-    fn of_xdg_variables() -> Option<Self> {
-        let folder = |name| {
-            let dir = PathBuf::from(std::env::var_os(name)?);
-            dir.is_absolute().then(|| dir.join("cli-adventure-sheet"))
+    fn of_variables() -> Option<Self> {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        let folder = |name, usual| {
+            std::env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .unwrap_or_else(|| home.join(usual))
+                .join("cli-adventure-sheet")
         };
         Some(Self {
-            config: folder("XDG_CONFIG_HOME")?,
-            cache: folder("XDG_CACHE_HOME")?,
-            data: folder("XDG_DATA_HOME")?,
-            logs: folder("XDG_STATE_HOME")?,
+            config: folder("XDG_CONFIG_HOME", ".config"),
+            cache: folder("XDG_CACHE_HOME", ".cache"),
+            data: folder("XDG_DATA_HOME", ".local/share"),
+            logs: folder("XDG_STATE_HOME", ".local/state"),
         })
     }
 }

@@ -68,7 +68,16 @@ cli_adventure_sheet
 
 ## Installing on Windows
 
-For 64-bit Windows 10 or later. Paste this in PowerShell; it puts the app in
+For 64-bit Windows 10 or later. With [Chocolatey](https://chocolatey.org), in
+PowerShell as administrator:
+
+```powershell
+choco install cli-adventure-sheet
+```
+
+Chocolatey checks every version first, so a new one can take some days to appear.
+
+Without Chocolatey, paste this in PowerShell; it puts the app in
 `%LOCALAPPDATA%\Programs\cli_adventure_sheet` and adds that folder to your `PATH`:
 
 ```powershell
@@ -85,7 +94,13 @@ Open a new [Windows Terminal](https://aka.ms/terminal) window and run
 
 ## Installing on macOS
 
-For Macs with an Apple or Intel processor. Paste this in a terminal:
+For Macs with an Apple or Intel processor. With [Homebrew](https://brew.sh):
+
+```bash
+brew install webstriiix/tap/cli-adventure-sheet
+```
+
+Without Homebrew, paste this in a terminal:
 
 ```bash
 curl -fL https://github.com/webstriiix/cli_adventure_sheet/releases/latest/download/cli_adventure_sheet-macos-universal.tar.gz | tar -xz
@@ -93,7 +108,7 @@ sudo mkdir -p /usr/local/bin
 sudo mv cli_adventure_sheet/cli_adventure_sheet /usr/local/bin/
 ```
 
-Then run `cli_adventure_sheet`. Do the same again to update.
+Then run `cli_adventure_sheet`. Paste the same lines again to update.
 
 The Terminal app of macOS 15 and older has no 24-bit color, which the dice need.
 kitty, Ghostty, WezTerm and iTerm2 do.
