@@ -1,5 +1,6 @@
 //! The dice popup and the searchable list of rolls.
 
+use adventure_sheet_dice::Part;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -12,8 +13,6 @@ use crate::app::App;
 use crate::app::dice::{DiceTray, RollKind};
 use crate::ui::dice_screen::panel;
 
-/// Dice listed one by one in the result; more than this only shows the sum.
-const MAX_LISTED: usize = 12;
 /// Lines below the tray: result, formula, effect or note, and two for the keys.
 const RESULT_LINES: u16 = 5;
 
@@ -142,37 +141,14 @@ fn result_lines(dice: &DiceTray, width: u16) -> Vec<Line<'static>> {
 /// The whole sum, "17 + 3 = 20". The die that Advantage leaves out is dimmed in
 /// brackets.
 fn sum(dice: &DiceTray) -> Vec<Span<'static>> {
-    let modifier = dice.tray.modifier;
-    let mut spans = Vec::new();
-    if dice.tray.dice.len() > MAX_LISTED {
-        let rolled = dice.total() - modifier;
-        spans.push(Span::raw(rolled.to_string()));
-    } else {
-        let (kept, dropped): (Vec<_>, Vec<_>) = dice.tray.dice.iter().partition(|d| d.kept);
-        let values: Vec<String> = kept
-            .iter()
-            .map(|d| match d.mult {
-                1 => d.final_value.to_string(),
-                times => format!("{}×{times}", d.final_value),
-            })
-            .collect();
-        spans.push(Span::raw(values.join(" + ")));
-        for die in dropped {
-            spans.push(Span::styled(format!(" ({})", die.final_value), dim()));
-        }
-    }
-    match modifier {
-        0 => {}
-        1.. => spans.push(Span::raw(format!(" + {modifier}"))),
-        _ => spans.push(Span::raw(format!(" - {}", -modifier))),
-    }
-    // A single die without a modifier is its own total.
-    if dice.tray.dice.len() == 1 && modifier == 0 {
-        spans.clear();
-    } else {
-        spans.push(Span::raw(" = "));
-    }
-    spans.push(Span::styled(dice.total().to_string(), bold(Color::Yellow)));
+    let mut spans: Vec<Span> = adventure_sheet_dice::sum(&dice.tray)
+        .into_iter()
+        .map(|part| match part {
+            Part::Plain(text) => Span::raw(text),
+            Part::Dropped(text) => Span::styled(text, dim()),
+            Part::Total(text) => Span::styled(text, bold(Color::Yellow)),
+        })
+        .collect();
     if let RollKind::Damage(damage) = &dice.request.kind {
         spans.push(Span::raw(format!(" {}", damage.kind)));
     }

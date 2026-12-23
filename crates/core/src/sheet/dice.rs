@@ -5,7 +5,7 @@
 
 use crate::Core;
 use crate::models::UpdateCharacterRequest;
-use crate::models::character::CharacterSpell;
+use crate::models::character::{Character, CharacterSpell};
 use crate::models::rules::{ABILITY_NAMES, SKILLS, format_modifier};
 use crate::sheet::actions_view::{AttackRow, FeatureRow};
 use crate::utils::spell_info::{SpellCheck, adds_spell_modifier, spell_check, spell_effect};
@@ -192,6 +192,19 @@ impl RollRequest {
         }
     }
 
+    /// The damage of an attack that hit.
+    pub fn damage_roll(&self, critical: bool) -> Option<Self> {
+        let mut damage = self.damage.clone()?;
+        let name = self.title.trim_end_matches(" attack");
+        let title = if critical {
+            damage.double_dice();
+            format!("{name} critical damage")
+        } else {
+            format!("{name} damage")
+        };
+        Some(Self::new(title, RollKind::Damage(damage)))
+    }
+
     /// The roll as shown to the player.
     pub fn label(&self) -> String {
         match (&self.kind, self.mode) {
@@ -207,6 +220,18 @@ impl RollRequest {
     }
 }
 
+/// The check of an ability such as "DEX".
+pub fn ability_roll(character: &Character, ability: &str) -> RollRequest {
+    let modifier = character.ability_modifier(&ability.to_lowercase());
+    RollRequest::new(format!("{ability} check"), RollKind::D20(modifier))
+}
+
+/// Spends a hit die of this size.
+pub fn hit_die_roll(character: &Character, size: i32) -> RollRequest {
+    let con = character.ability_modifier("con");
+    RollRequest::new(format!("Hit die d{size}"), RollKind::HitDie { size, con })
+}
+
 impl Core {
     pub fn skill_roll(&self, index: usize) -> Option<RollRequest> {
         let character = self.active_character.as_ref()?;
@@ -216,6 +241,12 @@ impl Core {
             format!("{skill} check"),
             RollKind::D20(modifier),
         ))
+    }
+
+    /// The saving throw of an ability such as "DEX".
+    pub fn save_roll(&self, character: &Character, ability: &str) -> RollRequest {
+        let (_, _, modifier) = self.saving_throw(character, ability);
+        RollRequest::new(format!("{ability} save"), RollKind::D20(modifier))
     }
 
     pub fn initiative_roll(&self) -> RollRequest {
@@ -275,21 +306,15 @@ impl Core {
         all.push(RollRequest::new("Death save", RollKind::DeathSave));
         for (size, total, used) in self.hit_dice() {
             if used < total {
-                let title = format!("Hit die d{size}");
-                let con = character.ability_modifier("con");
-                all.push(RollRequest::new(title, RollKind::HitDie { size, con }));
+                all.push(hit_die_roll(character, size));
             }
         }
         all.extend((0..SKILLS.len()).filter_map(|i| self.skill_roll(i)));
         for ability in ABILITY_NAMES {
-            let modifier = character.ability_modifier(&ability.to_lowercase());
-            let title = format!("{ability} check");
-            all.push(RollRequest::new(title, RollKind::D20(modifier)));
+            all.push(ability_roll(character, ability));
         }
         for ability in ABILITY_NAMES {
-            let (_, _, modifier) = self.saving_throw(character, ability);
-            let title = format!("{ability} save");
-            all.push(RollRequest::new(title, RollKind::D20(modifier)));
+            all.push(self.save_roll(character, ability));
         }
         let attacks = self.attack_rows();
         all.extend(attacks.iter().filter_map(|a| self.attack_roll(a).ok()));

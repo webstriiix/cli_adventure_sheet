@@ -8,6 +8,7 @@ use adventure_sheet_core::sheet::actions_view::{
 };
 use adventure_sheet_core::sheet::creature_size::pounds;
 use adventure_sheet_core::sheet::details::{item_description, spell_description};
+use adventure_sheet_core::sheet::dice::RollRequest;
 use adventure_sheet_core::sheet::training::SourcedRows;
 use adventure_sheet_core::utils::clean_entry_to_lines;
 use adventure_sheet_core::utils::spell_info::{
@@ -21,22 +22,36 @@ use adventure_sheet_core::{ClassFeatureSection, Core};
 pub struct Actions {
     pub groups: Vec<ActionGroup>,
     /// Everything with a counter, also what the groups leave out.
-    pub limited: Vec<FeatureRow>,
+    pub limited: Vec<Rollable<FeatureRow>>,
 }
+
+/// A row with the roll it stands for, if it has dice.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rollable<T> {
+    pub row: T,
+    pub roll: Option<RollRequest>,
+}
+
+/// A spell among the actions, with its entry on the spell page if it has one.
+pub type ListedSpell = (SpellRef, Option<SpellKey>);
 
 /// What can be done with one kind of action.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionGroup {
     pub kind: ActionsSubTab,
     pub title: String,
-    pub attacks: Vec<AttackRow>,
+    pub attacks: Vec<Rollable<AttackRow>>,
     /// The standard actions with their rules.
     pub basic: Vec<(&'static str, String)>,
-    pub spells: Vec<(&'static str, Vec<SpellRef>)>,
-    pub features: Vec<FeatureRow>,
+    pub spells: Vec<(&'static str, Vec<ListedSpell>)>,
+    pub features: Vec<Rollable<FeatureRow>>,
 }
 
 pub(super) fn actions(core: &Core) -> Actions {
+    let feature = |row: FeatureRow| Rollable {
+        roll: core.feature_roll(&row),
+        row,
+    };
     let kinds = [
         ActionsSubTab::Action,
         ActionsSubTab::BonusAction,
@@ -58,14 +73,23 @@ pub(super) fn actions(core: &Core) -> Actions {
                 match row {
                     ActionRow::Group(title) => group.title = title.to_lowercase(),
                     ActionRow::AttackHeader => {}
-                    ActionRow::Attack(attack) => group.attacks.push(attack),
+                    ActionRow::Attack(row) => group.attacks.push(Rollable {
+                        roll: core.attack_roll(&row).ok(),
+                        row,
+                    }),
                     ActionRow::Basic(names) => group.basic.extend(
                         names
                             .iter()
                             .map(|&name| (name, core.basic_action_text(name))),
                     ),
-                    ActionRow::Spells { title, spells } => group.spells.push((title, spells)),
-                    ActionRow::Feature(feature) => group.features.push(feature),
+                    ActionRow::Spells { title, spells } => {
+                        let known = spells.into_iter().map(|spell| {
+                            let key = spell_key(core, &spell.name);
+                            (spell, key)
+                        });
+                        group.spells.push((title, known.collect()));
+                    }
+                    ActionRow::Feature(row) => group.features.push(feature(row)),
                 }
             }
             group
@@ -75,11 +99,21 @@ pub(super) fn actions(core: &Core) -> Actions {
         .action_rows(ActionsSubTab::LimitedUse)
         .into_iter()
         .filter_map(|row| match row {
-            ActionRow::Feature(feature) => Some(feature),
+            ActionRow::Feature(row) => Some(feature(row)),
             _ => None,
         })
         .collect();
     Actions { groups, limited }
+}
+
+/// The entry of a spell the character knows.
+fn spell_key(core: &Core, name: &str) -> Option<SpellKey> {
+    let spell = core.all_spells.iter().find(|s| s.name == name)?;
+    let entry = core.char_spells.iter().find(|e| e.spell_id == spell.id)?;
+    Some(SpellKey {
+        spell: spell.id,
+        entry: entry.id,
+    })
 }
 
 // ── Spells ──────────────────────────────────────────────────────────────────
@@ -134,6 +168,7 @@ pub struct KnownSpell {
     /// "+8" or "DEX 16".
     pub hit_dc: Option<String>,
     pub effect: Option<String>,
+    pub roll: Option<RollRequest>,
     pub text: String,
 }
 
@@ -215,6 +250,7 @@ fn known_spell(core: &Core, entry: &CharacterSpell, spell: &Spell, level: i32) -
             _ => None,
         },
         effect: spell_effect(spell, level).map(|effect| core.cantrip_bonus(spell, effect)),
+        roll: core.spell_roll(entry).ok(),
         text: spell_description(spell),
     }
 }
@@ -562,17 +598,17 @@ mod tests {
         let actions = actions(&test_sheets::biru());
         let names = |kind| -> Vec<String> {
             let group = actions.groups.iter().find(|g| g.kind == kind).unwrap();
-            let attacks = group.attacks.iter().map(|a| a.name.clone());
+            let attacks = group.attacks.iter().map(|a| a.row.name.clone());
             let spells = group.spells.iter().flat_map(|(_, spells)| spells);
             attacks
-                .chain(spells.map(|s| s.name.clone()))
-                .chain(group.features.iter().map(|f| f.name.clone()))
+                .chain(spells.map(|(s, _)| s.name.clone()))
+                .chain(group.features.iter().map(|f| f.row.name.clone()))
                 .collect()
         };
         assert!(names(ActionsSubTab::Action).contains(&"Fireball".to_string()));
         assert!(names(ActionsSubTab::BonusAction).contains(&"Misty Step".to_string()));
         assert!(names(ActionsSubTab::Reaction).contains(&"Perfect Plan".to_string()));
-        assert!(actions.limited.iter().all(|f| f.uses.is_some()));
+        assert!(actions.limited.iter().all(|f| f.row.uses.is_some()));
         let dash = &actions.groups[0].basic[1];
         assert_eq!((dash.0, &*dash.1), ("Dash", "Dash rules from XPHB"));
     }
@@ -588,6 +624,21 @@ mod tests {
         assert_eq!(spell("Detect Magic").prepared, Prepared::No);
         assert_eq!(spell("Detect Magic").concentrating, Some(false));
         assert_eq!(spells.known[0].level, 0);
+        let roll = |name| {
+            spell(name)
+                .roll
+                .as_ref()
+                .map(|r| (r.title.as_str(), r.label()))
+        };
+        assert_eq!(
+            roll("Fireball"),
+            Some(("Fireball damage", "8d6 fire".into()))
+        );
+        assert_eq!(
+            roll("Fire Bolt"),
+            Some(("Fire Bolt attack", "1d20+8".into()))
+        );
+        assert_eq!(roll("Detect Magic"), None);
     }
 
     #[test]

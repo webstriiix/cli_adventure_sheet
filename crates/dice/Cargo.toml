@@ -1,0 +1,14 @@
+[package]
+name = "adventure_sheet_dice"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+description = "The 3D dice of Adventure Sheets: their looks and how they roll, without a renderer"
+publish = false
+
+[dependencies]
+# Physics and geometry of the dice.
+tinhorn-core = "0.2"
+glam = "0.33"
+# The version of tinhorn-core, for dice that roll over the whole app.
+rapier3d = "0.34"

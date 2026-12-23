@@ -29,18 +29,6 @@ const FOLLOW: f32 = 0.45;
 
 const GOLD: Vec3 = Vec3::new(1.0, 0.80, 0.30);
 
-/// The die that Advantage or Disadvantage leaves out.
-const DROPPED: Vec3 = Vec3::splat(0.22);
-
-const DICE_COLORS: [Vec3; 6] = [
-    Vec3::new(0.80, 0.16, 0.20),
-    Vec3::new(0.20, 0.42, 0.88),
-    Vec3::new(0.55, 0.27, 0.80),
-    Vec3::new(0.88, 0.50, 0.12),
-    Vec3::new(0.10, 0.58, 0.62),
-    Vec3::new(0.78, 0.25, 0.55),
-];
-
 /// 3x5 digits, one row per entry, highest bit on the left.
 const DIGITS: [[u8; 5]; 10] = [
     [7, 5, 5, 5, 7],
@@ -83,7 +71,7 @@ impl Body {
             center: die.pos,
             inverse: die.rot.inverse(),
             planes,
-            color: die_color(die, finished),
+            color: adventure_sheet_dice::color(die, finished),
         }
     }
 
@@ -138,14 +126,6 @@ impl Body {
             color = color.lerp(self.color + Vec3::splat(0.30), 0.55);
         }
         Some((enter, color))
-    }
-}
-
-pub fn die_color(die: &Die, finished: bool) -> Vec3 {
-    if finished && !die.kept {
-        DROPPED
-    } else {
-        DICE_COLORS[die.color_idx % DICE_COLORS.len()]
     }
 }
 

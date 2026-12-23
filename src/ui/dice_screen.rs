@@ -4,6 +4,8 @@
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
+use adventure_sheet_dice::shape::Kind;
+use adventure_sheet_dice::table::{Surface, Throw};
 use glam::{Vec2, Vec3};
 use ratatui::{
     buffer::Buffer,
@@ -13,8 +15,6 @@ use tinhorn_core::physics::DIE_R;
 use tinhorn_core::view_math::{Camera, Projection, arena_aspect};
 
 use crate::app::dice::DiceTray;
-use crate::app::dice_table::{Surface, Throw};
-use crate::dice_scene::shape::Kind;
 use crate::dice_scene::{DiceScene, DieView, Piece, View};
 use crate::ui::dice_arena;
 use crate::ui::dice_image::{self, SharedFiles};
@@ -302,7 +302,7 @@ fn view_over(dice: &DiceTray, throw: &Throw, (cells, cell): (Size, (u32, u32))) 
             rotation: spot.rotation,
             radius: spot.radius / UNIT,
             kind: Kind::new(die.sides, die.final_value),
-            color: dice_arena::die_color(die, dice.finished),
+            color: adventure_sheet_dice::color(die, dice.finished),
         });
         pieces.push(Piece {
             from,
@@ -350,7 +350,7 @@ fn view(dice: &DiceTray, area: Rect, output: Output) -> View {
                 rotation: die.rot * *turn,
                 radius: DIE_R,
                 kind: Kind::new(die.sides, die.final_value),
-                color: dice_arena::die_color(die, dice.finished),
+                color: adventure_sheet_dice::color(die, dice.finished),
             })
             .collect(),
         camera: dice_arena::camera(tray, aspect, dice.zoom),

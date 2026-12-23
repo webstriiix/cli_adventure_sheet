@@ -11,6 +11,13 @@ spell slots, prepared spells, concentration, limited uses, equipped items, coins
 and notes. Creating a character, levelling up, and adding spells or items is
 done in the terminal app.
 
+A number in a red frame rolls dice when tapped: skills, saves, abilities,
+initiative, attacks, and spells. The button in the top bar rolls any dice. The
+dice roll in 3D over the screen and end on the value that was rolled. A death save
+and a hit die change the sheet; spell slots and limited uses are spent by hand.
+[`crates/dice`](../crates/dice) works out the way of the dice, and
+`assets/dice.js` draws it with WebGL.
+
 ## Trying the screens on a computer
 
 This opens the same screens in a window. On Linux it needs WebKitGTK 4.1.

@@ -7,7 +7,7 @@ on:
     branches: [main, feature-android]
     paths: &paths
       - "mobile/**"
-      - "crates/core/**"
+      - "crates/**"
       - ".github/workflows/android.yml"
   pull_request:
     paths: *paths

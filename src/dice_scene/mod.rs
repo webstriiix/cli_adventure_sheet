@@ -4,16 +4,14 @@
 //! and the camera are, and gets pictures back a frame or two later. Anything that
 //! goes wrong ends the thread, and the app draws the dice itself again.
 
-mod numerals;
 mod scene;
-pub mod shape;
 
 use std::sync::Once;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
+use adventure_sheet_dice::shape::Kind;
 use glam::{Quat, Vec3};
-use shape::Kind;
 use tinhorn_core::physics::DIE_R;
 use tinhorn_core::view_math::{Camera, arena_camera};
 

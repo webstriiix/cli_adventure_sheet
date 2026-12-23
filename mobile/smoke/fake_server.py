@@ -30,7 +30,7 @@ FT={"Wizard":[feat(1,"Wizard","Page Turner",1,"As a Bonus Action, you turn a pag
     "Fighter":[feat(3,"Fighter","Firm Grip",1,"You hold on to things.")]}
 INV=[dict(id=i,character_id=cid(1),item_id=i,quantity=q,is_equipped=e,is_attuned=False,notes=None) for i,q,e in((1,1,True),(2,1,False),(3,5,False))]
 KN=[dict(id=i,character_id=cid(1),spell_id=i,is_prepared=i!=6,source_type="class",source_class_id=1) for i in range(1,7)]
-MIRA=cid(1); SLOTS={}
+MIRA=cid(1); SLOTS={}; HD={}
 class H(BaseHTTPRequestHandler):
     protocol_version="HTTP/1.1"
     def out(s,code,body,raw=False):
@@ -71,7 +71,11 @@ class H(BaseHTTPRequestHandler):
                 if t in("/long-rest","/short-rest"):
                     if t=="/long-rest": c["current_hp"]=c["max_hp"]
                     return s.out(200,c)
-            if t in("/feats","/spells","/inventory","/spell-slots","/hit-dice","/proficiencies","/weapon-masteries","/optional-features"): return s.out(200,[])
+            if t.startswith("/hit-dice"):
+                used=HD.setdefault(c["id"],{})
+                if s.command=="GET": return s.out(200,{"dice":[dict(die_size=d,expended=used.get(d,0)) for d in (6,8,10,12)]})
+                d=int(t.split("/")[-1]); used[d]=body["expended"]; return s.out(200,dict(character_id=c["id"],die_size=d,expended=used[d]))
+            if t in("/feats","/spells","/inventory","/spell-slots","/proficiencies","/weapon-masteries","/optional-features"): return s.out(200,[])
         s.out(404,{"error":"not here"})
     do_GET=do_POST=do_PUT=do_PATCH=do_DELETE=go
     def log_message(s,*a): pass

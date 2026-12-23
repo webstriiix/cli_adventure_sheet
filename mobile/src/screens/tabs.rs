@@ -1,14 +1,16 @@
 //! The tabs of the sheet next to the first one.
 
 use adventure_sheet_core::sheet::actions_view::{
-    ActionsSubTab, Activation, AttackRow, FeatureRow, SpellRef, Uses, ordinal,
+    ActionsSubTab, Activation, AttackRow, FeatureRow, Uses, ordinal,
 };
+use adventure_sheet_core::sheet::dice::RollRequest;
 use dioxus::prelude::*;
 
 use super::popup::{Paragraphs, Popup};
-use super::{Draft, Open, use_send};
+use super::{Draft, Open, use_roll, use_send};
 use crate::view::{
-    ActionGroup, Actions, FeatureGroup, Inventory, KnownSpell, Prepared, Section, Slots, Spells,
+    ActionGroup, Actions, FeatureGroup, Inventory, KnownSpell, ListedSpell, Prepared, Rollable,
+    Section, Slots, Spells,
 };
 use crate::worker::Command;
 
@@ -68,22 +70,22 @@ pub fn ActionsTab(actions: Actions, locked: bool) -> Element {
             if actions.limited.is_empty() {
                 p { class: "empty", "No limited-use actions." }
             }
-            for feature in actions.limited {
-                FeatureCard { key: "{feature.name}", feature, locked }
+            for Rollable { row, roll } in actions.limited {
+                FeatureCard { key: "{row.name}", feature: row, roll, locked }
             }
         }
         for group in groups {
             section { key: "{group.title}",
                 h2 { class: "group", "{group.title}" }
-                for (i, attack) in group.attacks.into_iter().enumerate() {
-                    AttackCard { key: "{i}", attack }
+                for (i, Rollable { row, roll }) in group.attacks.into_iter().enumerate() {
+                    AttackCard { key: "{i}", attack: row, roll }
                 }
                 BasicActions { actions: group.basic }
                 for (title, spells) in group.spells {
                     SpellRefs { key: "{title}", title, spells }
                 }
-                for feature in group.features {
-                    FeatureCard { key: "{feature.name}", feature, locked }
+                for Rollable { row, roll } in group.features {
+                    FeatureCard { key: "{row.name}", feature: row, roll, locked }
                 }
             }
         }
@@ -91,7 +93,7 @@ pub fn ActionsTab(actions: Actions, locked: bool) -> Element {
 }
 
 #[component]
-fn AttackCard(attack: AttackRow) -> Element {
+fn AttackCard(attack: AttackRow, roll: Option<RollRequest>) -> Element {
     let open = use_context::<Open>();
     let facts = [&attack.kind, &attack.range, &attack.notes]
         .into_iter()
@@ -105,14 +107,43 @@ fn AttackCard(attack: AttackRow) -> Element {
         text: attack.description.clone(),
     };
     rsx! {
-        button { class: "card row", onclick: move |_| open.show(popup.clone()),
-            span { class: "row-name", "{attack.name}" }
-            span { class: "row-facts", "{facts}" }
-            span { class: "row-numbers",
-                strong { "{attack.hit_dc}" }
-                span { "{attack.damage}" }
+        div { class: "card with-roll",
+            button { class: "row", onclick: move |_| open.show(popup.clone()),
+                span { class: "row-name", "{attack.name}" }
+                span { class: "row-facts", "{facts}" }
             }
+            Numbers { hit_dc: attack.hit_dc, effect: attack.damage, roll }
         }
+    }
+}
+
+/// The bonus or save DC of an attack and what it does. A tap rolls it.
+#[component]
+fn Numbers(hit_dc: String, effect: String, roll: Option<RollRequest>) -> Element {
+    let send_roll = use_roll();
+    if hit_dc.is_empty() && effect.is_empty() {
+        return rsx! {};
+    }
+    let numbers = rsx! {
+        if !hit_dc.is_empty() {
+            strong { "{hit_dc}" }
+        }
+        if !effect.is_empty() {
+            span { "{effect}" }
+        }
+    };
+    match roll {
+        Some(request) => rsx! {
+            button {
+                class: "row-numbers",
+                aria_label: "Roll {request.title}: {request.label()}",
+                onclick: move |_| send_roll(request.clone()),
+                {numbers}
+            }
+        },
+        None => rsx! {
+            span { class: "row-numbers", {numbers} }
+        },
     }
 }
 
@@ -160,20 +191,21 @@ fn BasicChips(actions: Vec<(&'static str, String)>) -> Element {
 }
 
 #[component]
-fn SpellRefs(title: &'static str, spells: Vec<SpellRef>) -> Element {
+fn SpellRefs(title: &'static str, spells: Vec<ListedSpell>) -> Element {
     let open = use_context::<Open>();
     rsx! {
         h3 { "{title}" }
         div { class: "chips wrap",
-            for (i, spell) in spells.into_iter().enumerate() {
+            for (i, (spell, key)) in spells.into_iter().enumerate() {
                 button {
                     key: "{i}",
                     onclick: {
-                        let popup = Popup::Text {
+                        let text = Popup::Text {
                             title: spell.name.clone(),
                             facts: level_name(spell.level),
                             text: spell.description.clone(),
                         };
+                        let popup = key.map_or(text, Popup::Spell);
                         move |_| open.show(popup.clone())
                     },
                     "{spell.name} "
@@ -187,8 +219,9 @@ fn SpellRefs(title: &'static str, spells: Vec<SpellRef>) -> Element {
 }
 
 #[component]
-fn FeatureCard(feature: FeatureRow, locked: bool) -> Element {
+fn FeatureCard(feature: FeatureRow, roll: Option<RollRequest>, locked: bool) -> Element {
     let open = use_context::<Open>();
+    let send_roll = use_roll();
     let facts = [
         (feature.activation == Activation::Special).then(|| "Special".to_string()),
         feature.temp_hp.clone(),
@@ -210,6 +243,14 @@ fn FeatureCard(feature: FeatureRow, locked: bool) -> Element {
                     span { class: "row-facts good", "{facts}" }
                 }
                 span { class: "summary", {feature.description.lines().next().unwrap_or_default()} }
+            }
+            if let Some(request) = roll {
+                button {
+                    class: "roll-wide",
+                    aria_label: "Roll {request.title}",
+                    onclick: move |_| send_roll(request.clone()),
+                    "Roll {request.label()}"
+                }
             }
             if let Some(uses) = &feature.uses {
                 Counter { feature: feature.clone(), uses: uses.clone(), locked }
@@ -392,7 +433,8 @@ fn SpellCard(spell: KnownSpell) -> Element {
         Prepared::No => ("○ ", "quiet", "Not prepared"),
     };
     rsx! {
-        button { class: "card row", onclick: move |_| open.show(Popup::Spell(key)),
+        div { class: "card with-roll",
+        button { class: "row", onclick: move |_| open.show(Popup::Spell(key)),
             span { class: "row-name",
                 if !mark.is_empty() {
                     span { class, role: "img", aria_label: meaning, "{mark}" }
@@ -405,14 +447,12 @@ fn SpellCard(spell: KnownSpell) -> Element {
                 }
                 "{spell.summary}"
             }
-            span { class: "row-numbers",
-                if let Some(hit_dc) = &spell.hit_dc {
-                    strong { "{hit_dc}" }
-                }
-                if let Some(effect) = &spell.effect {
-                    span { "{effect}" }
-                }
-            }
+        }
+        Numbers {
+            hit_dc: spell.hit_dc.unwrap_or_default(),
+            effect: spell.effect.unwrap_or_default(),
+            roll: spell.roll,
+        }
         }
     }
 }
