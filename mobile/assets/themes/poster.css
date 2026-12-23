@@ -1,0 +1,523 @@
+/* Cut paper on a poster: slanted black and white pieces on the color of the
+   character's class. Everything that moves here only uses `transform`, `clip-path`
+   and `opacity`, and stops by itself, so an open sheet does not use the battery. */
+:root {
+  color-scheme: dark;
+  --font: 600 18px/1.3 "Barlow Condensed", "Roboto Condensed", system-ui, sans-serif;
+  --loud: 400 1em/1.1 Anton, "Roboto Condensed", system-ui, sans-serif;
+
+  --card: #000;
+  --bar: #000;
+  --notice: #000;
+  --line: transparent;
+
+  --text: #fff;
+  --quiet: #e6e6e6;
+  --hint: #767676;
+  --off: #8a8a8a;
+
+  --good: #fff;
+  --half: #ffe14a;
+  --low: #ffe14a;
+  --expert: #ffe14a;
+
+  --corner: 0;
+  --sheet-corner: 0;
+  --chip-corner: 0;
+
+  --slab: polygon(0 5%, 100% 0, 98% 100%, 1% 95%);
+  --slab-two: polygon(1% 0, 98.5% 5%, 100% 95%, 0 100%);
+  --hop: cubic-bezier(.15, 1.35, .4, 1);
+}
+
+/* White text stays readable on every one of these. */
+.app {
+  --accent: #e0001b;
+  --page: var(--accent);
+  --primary: var(--accent);
+  --roll: var(--accent);
+  --deep: color-mix(in srgb, var(--accent) 62%, #000);
+  isolation: isolate;
+  background: var(--accent);
+}
+.app[data-class="artificer"] { --accent: #a34700; }
+.app[data-class="barbarian"] { --accent: #1440d8; }
+.app[data-class="bard"] { --accent: #b5007c; }
+.app[data-class="cleric"] { --accent: #856000; }
+.app[data-class="druid"] { --accent: #00752f; }
+.app[data-class="fighter"] { --accent: #b33a00; }
+.app[data-class="monk"] { --accent: #00737a; }
+.app[data-class="paladin"] { --accent: #5b3fd0; }
+.app[data-class="ranger"] { --accent: #3d6b00; }
+.app[data-class="rogue"] { --accent: #7a1fa2; }
+.app[data-class="warlock"] { --accent: #6a00c9; }
+.app[data-class="wizard"] { --accent: #0059c9; }
+
+body {
+  background: #000;
+  overflow-x: clip;
+}
+
+/* A star and printed dots behind everything. */
+.app::before, .app::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+}
+.app::before {
+  top: -40px;
+  left: 50%;
+  width: 620px;
+  height: 620px;
+  margin-left: -330px;
+  background: var(--deep);
+  clip-path: polygon(50% 0, 58% 31%, 82% 9%, 70% 39%, 100% 38%, 73% 53%, 95% 78%, 64% 66%, 62% 100%, 48% 69%, 24% 94%, 33% 62%, 0 66%, 27% 48%, 4% 22%, 36% 34%);
+}
+.app::after {
+  inset: 0;
+  opacity: .45;
+  background: radial-gradient(circle, #000 32%, transparent 35%) 0 0 / 10px 10px;
+  -webkit-mask: linear-gradient(200deg, transparent 25%, #000);
+  mask: linear-gradient(200deg, transparent 25%, #000);
+}
+.app[data-health="low"] { background: var(--deep); }
+
+/* ── Letters ──────────────────────────────────────────────────────────── */
+
+.cut { font: var(--loud); }
+.cut > span { display: inline-block; margin-right: .32em; white-space: nowrap; }
+.cut > span:last-child { margin-right: 0; }
+.cut i {
+  display: inline-block;
+  padding: .06em .13em;
+  background: #000;
+  color: #fff;
+  font-style: normal;
+  line-height: 1;
+  text-transform: uppercase;
+  clip-path: polygon(4% 0, 100% 6%, 95% 100%, 0 94%);
+  rotate: -2deg;
+}
+.cut i:nth-child(2n) { background: #fff; color: #000; rotate: 3deg; clip-path: polygon(0 8%, 96% 0, 100% 92%, 6% 100%); }
+.cut i:nth-child(3n) { font-family: "Alfa Slab One", Georgia, serif; font-size: .92em; }
+.cut i:nth-child(5n + 2) { background: var(--accent); color: #fff; rotate: -4deg; }
+.cut i:nth-child(5n) { font-family: "Abril Fatface", Georgia, serif; font-size: 1.1em; rotate: 2deg; }
+.cut i:nth-child(7n + 1) { background: #fff; color: #000; }
+.cut i:nth-child(7n + 5) { background: #000; color: #fff; }
+
+/* ── Bars ─────────────────────────────────────────────────────────────── */
+
+.bar {
+  min-height: 76px;
+  padding-bottom: 18px;
+  border: 0;
+  background: #000;
+  clip-path: polygon(0 0, 100% 0, 100% 84%, 62% 95%, 58% 88%, 0 100%);
+}
+.bar h1 { font-size: 19px; line-height: 1.45; }
+.bar p { font-size: 15px; }
+.back { font: 400 40px/1 Anton, sans-serif; }
+.bar-hp { font: italic 900 24px/1 "Barlow Condensed", sans-serif; }
+.bar-hp small { font: 600 13px/1.2 "Barlow Condensed", sans-serif; }
+
+.tabs {
+  padding-top: 14px;
+  border: 0;
+  background: #000;
+  clip-path: polygon(0 16%, 40% 6%, 44% 12%, 100% 0, 100% 100%, 0 100%);
+}
+.tabs button {
+  position: relative;
+  z-index: 0;
+  color: #fff;
+  font-size: 14px;
+  transition: transform .16s var(--hop);
+}
+.tabs svg { stroke-width: 2.2; }
+.tabs button::before {
+  content: "";
+  position: absolute;
+  inset: 0 1px;
+  z-index: -1;
+  background: #fff;
+  clip-path: polygon(8% 10%, 100% 0, 90% 92%, 0 100%);
+  transform: scale(0) rotate(40deg);
+  transition: transform .2s var(--hop);
+}
+.tabs button[aria-current="page"] { color: var(--accent); transform: translateY(-4px) rotate(-5deg); }
+.tabs button[aria-current="page"]::before { transform: none; }
+
+/* ── Pieces of paper ──────────────────────────────────────────────────── */
+
+main { padding-top: 6px; }
+button { border: 0; transition: transform .12s, background-color .1s; }
+button:active:not(:disabled) { transform: scale(1.03) rotate(-1.2deg); }
+/* The edge of a cut piece hides what is outside of it. */
+button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 3px solid #ffe14a;
+  outline-offset: -5px;
+}
+
+.tab-title {
+  display: block;
+  margin: 10px 0 12px;
+  font-size: 44px;
+  line-height: 1;
+  rotate: -4deg;
+  transform-origin: 0 50%;
+}
+
+section h2, .sheet .group {
+  width: fit-content;
+  padding: 2px 20px 2px 12px;
+  background: #fff;
+  color: #000;
+  font: 400 21px/1.35 Anton, sans-serif;
+  clip-path: polygon(0 0, 100% 12%, 95% 100%, 3% 92%);
+  rotate: -2deg;
+}
+section h3 { color: #fff; font-size: 17px; font-weight: 600; }
+
+.card, .row, .hp, .conditions, .pair > button, .inspiration, .hit-dice, .coins button, .marks,
+.slots > li, .bonuses li, .senses > div, .facts > div, .chips button, .abilities li, .notice {
+  border: 0;
+  clip-path: var(--slab);
+}
+.card:nth-of-type(even), .bonuses li:nth-child(even), .senses > div:nth-child(even),
+.slots > li:nth-child(even), .facts > div:nth-child(even), .pair > :last-child,
+.chips button:nth-child(even), .coins button:nth-child(even) {
+  clip-path: var(--slab-two);
+}
+.card, .conditions, .hp { padding-inline: 18px; }
+.row-name { font-size: 20px; line-height: 1.15; }
+.row-facts, .summary, .shares { font-size: 16px; }
+.with-roll .row { clip-path: none; }
+details.card { padding: 0; }
+summary { padding-left: 18px; }
+details > .rules, details > p, details > .chips.wrap { padding-inline: 18px; }
+
+/* A number that can be rolled is white, and turns to the class color. */
+.bonus-roll, button.row-numbers, .roll-wide {
+  background: #fff;
+  color: #000;
+  font: italic 900 23px/1 "Barlow Condensed", sans-serif;
+  clip-path: polygon(8% 0, 100% 6%, 92% 100%, 0 94%);
+}
+.bonus-roll:active, button.row-numbers:active, .roll-wide:active { background: var(--accent); color: #fff; }
+.row-numbers strong { color: inherit; font-size: 25px; }
+.row-numbers span { font-size: 17px; }
+.bar-dice svg { color: #fff; }
+
+.bonuses li, .senses > div { margin-bottom: 4px; padding: 4px 16px 4px 12px; background: #000; }
+.bonus-name, .senses dt { font-size: 19px; }
+.bonuses .quiet { font-size: 15px; }
+.saves { column-gap: 6px; }
+.saves li { padding: 4px 10px; gap: 6px; }
+.saves .bonus-name { font-size: 16px; }
+.bonuses strong, .senses dd { font: italic 900 24px/1 "Barlow Condensed", sans-serif; }
+.training { color: #fff; }
+
+.facts > div { margin-bottom: 4px; padding: 8px 18px; background: #000; }
+.facts dt { font-size: 16px; }
+section > .rules { padding: 14px 18px; background: #000; clip-path: var(--slab); }
+.source, .about, .empty, .check, .account button, .quiet { color: #fff; }
+.account button, main > .label { font-size: 18px; }
+textarea { border: 0; }
+
+.label, dt { font-size: 15px; }
+
+.primary, .dice-buttons button, .dice-result .wide {
+  font: 400 21px/1 Anton, sans-serif;
+  clip-path: polygon(2% 0, 100% 8%, 98% 100%, 0 92%);
+}
+/* On the page itself the class color would not stand out. */
+main .primary { background: #fff; color: #000; }
+main .primary:disabled { background: #000; color: var(--off); }
+input { border: 0; background: #fff; color: #000; caret-color: #000; }
+input[type="checkbox"] { flex: none; accent-color: #000; }
+
+.chips button { background: #000; font-size: 17px; }
+.chips button[aria-pressed="true"], .choices button[aria-pressed="true"],
+.inspiration[aria-pressed="true"], .themes button[aria-pressed="true"] {
+  background: #fff;
+  color: #000;
+}
+.inspiration[aria-pressed="true"] .label, .themes button[aria-pressed="true"] small { color: #333; }
+
+.counter button { background: #fff; color: #000; }
+.counter button:disabled { background: #333; color: #aaa; }
+.slots > li { margin-bottom: 4px; padding: 5px 16px; background: #000; }
+
+/* Hit points */
+.hp-numbers { font: italic 900 22px/1 "Barlow Condensed", sans-serif; }
+.hp-numbers strong { font-size: 44px; }
+.hp-bar { position: relative; height: 18px; border-radius: 0; background: #3a3a3a; clip-path: polygon(2% 0, 100% 0, 98% 100%, 0 100%); }
+.hp-bar span { border-radius: 0; transition: width .3s var(--hop); }
+.app[data-health="low"] .hp { animation: poster-beat 1s ease-in-out 6; }
+@keyframes poster-beat { 20% { transform: scale(1.025); } 50% { transform: none; } }
+
+/* A spent use flies off as a splinter. A transition, so that only a change shows it. */
+.pip { width: 15px; height: 15px; margin: 0 2px; border: 2px solid #777; border-radius: 0; background: none; rotate: 45deg; }
+.pip.on { border-color: #fff; background: var(--accent); }
+.pip::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  background: #fff;
+  opacity: 0;
+  clip-path: polygon(50% 0, 60% 35%, 100% 20%, 68% 55%, 90% 100%, 48% 70%, 10% 95%, 30% 52%, 0 25%, 38% 34%);
+  transform: scale(4) rotate(90deg);
+  transition: transform .4s ease-out, opacity .4s ease-in;
+}
+.pip.on::after { opacity: 1; transform: scale(0); transition: none; }
+
+/* The figure of the class, with the numbers beside it. */
+.hero { position: relative; min-height: 236px; margin-top: 8px; }
+.figure { position: absolute; top: -4px; right: -30px; display: block; width: 280px; max-width: 72%; }
+.figure-edge { stroke: #fff; stroke-width: 13; stroke-linejoin: round; }
+.hero .stats {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content;
+  gap: 5px;
+  margin: 0;
+  border: 0;
+  background: none;
+}
+.hero .stats > div {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: start;
+  gap: 0 9px;
+  min-height: 54px;
+  padding: 3px 24px 3px 12px;
+  border: 0;
+  background: #fff;
+  color: #000;
+  text-align: left;
+  clip-path: polygon(0 0, 100% 8%, 90% 100%, 4% 92%);
+  rotate: -3deg;
+}
+.hero .stats > div:nth-child(even) { margin-left: 8px; background: #000; color: #fff; rotate: 2deg; }
+.hero .stats dt { order: 2; color: inherit; font-size: 16px; }
+.hero .stats dd { display: contents; font: 400 33px/1.1 Anton, sans-serif; }
+.hero .stats small { order: 3; grid-area: 2 / 2; margin-top: -9px; color: inherit; font: 600 14px/1 "Barlow Condensed", sans-serif; }
+.hero .stats .bonus-roll { min-height: 0; padding: 0; background: none; color: inherit; font: 400 33px/1.1 Anton, sans-serif; clip-path: none; }
+
+/* The numbers above the spells. */
+main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bottom: 8px; }
+.stats > div + div { border: 0; }
+.stats dd { font: 400 26px/1.2 Anton, sans-serif; }
+
+.abilities { gap: 8px; }
+.abilities li { padding: 8px 4px; background: #000; clip-path: polygon(0 5%, 94% 0, 100% 94%, 7% 100%); }
+.abilities li:nth-child(even) { clip-path: polygon(7% 0, 100% 6%, 93% 100%, 0 93%); }
+.abilities .bonus-roll { background: none; color: #fff; font: 400 36px/1.1 Anton, sans-serif; clip-path: none; }
+.abilities li:active { background: #fff; }
+.abilities li:active * { color: #000; }
+
+/* The list of characters */
+.characters button { min-height: 92px; padding: 18px 26px 18px 18px; background: #000; clip-path: polygon(0 6%, 100% 0, 97% 92%, 1% 100%); }
+.characters li:nth-child(even) button { clip-path: polygon(1.5% 0, 97% 7%, 100% 100%, 0 94%); }
+.character-name { font-size: 23px; line-height: 1.35; }
+.character-hp { font: italic 900 25px/1 "Barlow Condensed", sans-serif; }
+.centered h1 { font-size: 34px; rotate: -4deg; }
+
+/* ── White paper from below: popups and results ───────────────────────── */
+
+.dialog, .dice-result {
+  --text: #000;
+  --quiet: #333;
+  --good: #000;
+  --half: #000;
+  --low: #c00018;
+  --expert: #000;
+  --off: #6b6b6b;
+  --hint: #6b6b6b;
+  background: #fff;
+  color: #000;
+}
+.dialog .quiet, .dice-result .quiet, .dialog .check { color: var(--quiet); }
+.dialog { padding-top: 46px; clip-path: polygon(0 26px, 34% 8px, 38% 20px, 100% 0, 100% 100%, 0 100%); animation: poster-up .26s var(--hop); }
+@keyframes poster-up { from { transform: translateY(60%) rotate(5deg); } }
+.dialog h2 { font: 400 29px/1.15 Anton, sans-serif; rotate: -1.5deg; }
+.dialog .numbers { color: var(--accent); font: italic 900 25px/1.2 "Barlow Condensed", sans-serif; }
+.dialog button { background: #000; color: #fff; clip-path: var(--slab-two); }
+.dialog button:disabled { background: #ddd; color: var(--off); }
+.dialog .primary:not(:disabled), .dialog .heal:not(:disabled) { background: var(--accent); color: #fff; }
+.dialog .damage:not(:disabled) { color: #fff; }
+.dialog .damage, .dialog .heal { font: 400 21px/1 Anton, sans-serif; }
+.dialog input:not([type="checkbox"]) { background: #fff; border-bottom: 4px solid #000; font: 400 40px/1.2 Anton, sans-serif; }
+.dialog > .close { background: #fff; color: #000; font-size: 20px; }
+.dialog .chips button[aria-pressed="true"], .dialog .choices button[aria-pressed="true"],
+.dialog .themes button[aria-pressed="true"], .picker button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dialog .themes small, .dialog .themes button[aria-pressed="true"] small, .picker b { color: #fff; }
+.picker button { font: 400 21px/1 Anton, sans-serif; }
+.picker .plain:disabled { background: none; }
+.dialog-hp strong { font: 400 44px/1 Anton, sans-serif; }
+
+.dice.open { background: rgb(0 0 0 / 72%); }
+.dice-result { padding-top: 22px; border: 0; clip-path: polygon(0 18px, 58% 4px, 62% 14px, 100% 0, 100% 100%, 0 100%); }
+.dice-result h2 { font: 400 20px/1.2 Anton, sans-serif; }
+.dice-sum { margin: 0; font: italic 900 27px/1.2 "Barlow Condensed", sans-serif; }
+.dice-sum strong { display: inline-block; padding: 0 10px; background: var(--accent); color: #fff; font: 400 42px/1.15 Anton, sans-serif; clip-path: polygon(6% 0, 100% 7%, 94% 100%, 0 93%); animation: poster-stamp .24s var(--hop); }
+.dice-sum em { font: 400 18px/1 Anton, sans-serif; }
+.dice-buttons button, .dice-result .wide { background-color: #000; color: #fff; }
+.dice-buttons .primary { background-color: var(--accent); }
+.dice-buttons .plain { background: none; color: #000; font: 600 18px/1 "Barlow Condensed", sans-serif; }
+@keyframes poster-stamp { from { opacity: 0; transform: scale(2.6) rotate(-14deg); } }
+
+.notice { padding: 12px 22px; background: #fff; color: #000; box-shadow: none; }
+
+/* ── How a screen comes in ────────────────────────────────────────────── */
+
+.app:not(.calm) .sheet > *, .app:not(.calm) .characters > li, .app:not(.calm) .sheet > section > .card {
+  animation: poster-slam .32s var(--hop) backwards;
+}
+.app:not(.calm) .sheet > :nth-child(2), .app:not(.calm) :is(.characters, section) > :nth-child(2) { animation-delay: 30ms; }
+.app:not(.calm) .sheet > :nth-child(3), .app:not(.calm) :is(.characters, section) > :nth-child(3) { animation-delay: 60ms; }
+.app:not(.calm) .sheet > :nth-child(4), .app:not(.calm) :is(.characters, section) > :nth-child(4) { animation-delay: 90ms; }
+.app:not(.calm) .sheet > :nth-child(5), .app:not(.calm) :is(.characters, section) > :nth-child(5) { animation-delay: 120ms; }
+.app:not(.calm) .sheet > :nth-child(n + 6), .app:not(.calm) :is(.characters, section) > :nth-child(n + 6) { animation-delay: 150ms; }
+@keyframes poster-slam { from { transform: translateX(110%) rotate(6deg); } }
+
+/* ── Moments ──────────────────────────────────────────────────────────── */
+
+.moment { display: block; }
+.moment b { position: absolute; }
+.moment p {
+  position: absolute;
+  top: 32%;
+  left: 0;
+  right: 0;
+  font-size: clamp(44px, 15vw, 84px);
+  line-height: 1;
+  text-align: center;
+  rotate: -6deg;
+}
+
+/* Sheets of paper that sweep over the screen: another tab, another screen. */
+.turn b, .curtain b {
+  inset: -6% -45%;
+  background: #fff;
+  clip-path: polygon(16% 0, 100% 0, 95% 18%, 99% 30%, 90% 52%, 94% 66%, 84% 100%, 0 100%, 5% 78%, 1% 64%, 10% 44%, 6% 30%);
+  transform: translateX(160%);
+}
+.turn b { animation: poster-sweep .46s backwards; }
+.back-turn { transform: scaleX(-1); }
+.turn b:nth-child(2) { background: var(--deep); animation-delay: 30ms; }
+.turn b:nth-child(3) { background: #000; animation-delay: 60ms; }
+.turn b:nth-child(4), .curtain b:nth-child(4) { display: none; }
+@keyframes poster-sweep {
+  0% { transform: translateX(-160%); animation-timing-function: cubic-bezier(.2, .7, .3, 1); }
+  30%, 48% { transform: none; animation-timing-function: cubic-bezier(.7, 0, .8, .3); }
+  100% { transform: translateX(160%); }
+}
+.curtain b { animation: poster-uncover .34s cubic-bezier(.6, 0, .8, .4) backwards; }
+.curtain b:nth-child(2) { background: var(--deep); animation-delay: 50ms; }
+.curtain b:nth-child(3) { background: #000; animation-delay: 100ms; }
+@keyframes poster-uncover { from { transform: none; } }
+
+.damage-taken p, .healed p { font-size: 110px; animation: poster-pop .95s ease-out both; }
+@keyframes poster-pop {
+  0% { opacity: 0; transform: scale(3) rotate(-16deg); }
+  18%, 75% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-160px) scale(.7); }
+}
+.damage-taken b:first-child {
+  inset: 30% -10%;
+  background: #fff;
+  clip-path: polygon(0 70%, 100% 18%, 100% 26%, 0 90%);
+  animation: poster-slash .3s both;
+}
+@keyframes poster-slash { from { transform: translateX(-110%); } 40% { transform: none; } to { transform: translateX(110%); } }
+/* The numbers shake, not the page: a moved page would carry its fixed bars along. */
+.damage-taken b:nth-child(2) { inset: 0; background: var(--deep); animation: poster-flash .3s both; }
+@keyframes poster-flash { from { opacity: .85; } to { opacity: 0; } }
+.app:has(.damage-taken) .hp, .app:has(.damage-taken) .hero, .app:has(.worst) .dice-result { animation: poster-shake .36s; }
+@keyframes poster-shake {
+  15% { transform: translate(9px, -5px) rotate(1deg); }
+  30% { transform: translate(-9px, 5px) rotate(-1deg); }
+  50% { transform: translate(6px, -4px); }
+  70% { transform: translate(-5px, 3px); }
+}
+
+/* A natural 20: eyes, then the words with rays behind them. */
+/* Above the panel with the result, which stays readable. */
+.best, .worst { bottom: calc(232px + env(safe-area-inset-bottom)); }
+.best { animation: poster-leave .25s 2.1s both; }
+@keyframes poster-leave { to { opacity: 0; } }
+.best b:nth-child(1) {
+  top: 30%;
+  left: 50%;
+  width: 1400px;
+  height: 1400px;
+  margin: -700px;
+  background: repeating-conic-gradient(var(--accent) 0 7deg, transparent 7deg 18deg);
+  animation: poster-rays 1.5s .85s cubic-bezier(.1, .8, .3, 1) both;
+}
+@keyframes poster-rays { from { opacity: 0; transform: scale(.05); } 25% { opacity: .85; } to { opacity: .55; transform: scale(1) rotate(16deg); } }
+.best b:nth-child(2) {
+  top: 24%;
+  left: 0;
+  right: 0;
+  height: 150px;
+  background: #fff url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 150" preserveAspectRatio="none"><path d="M0 0H390V44L250 66 195 92 140 66 0 34ZM0 150V122L150 112 195 132 240 112 390 116V150ZM74 62 150 82 136 104 96 98ZM316 62 240 82 254 104 294 98Z"/><path fill="white" d="M108 73 126 78 122 99 110 97ZM282 73 264 78 268 99 280 97Z"/></svg>') center / 100% 100%;
+  clip-path: polygon(0 16%, 100% 0, 100% 84%, 0 100%);
+  animation: poster-eyes .9s both;
+}
+@keyframes poster-eyes {
+  0% { transform: translateX(110%); animation-timing-function: cubic-bezier(.1, .9, .3, 1); }
+  25% { transform: translateX(3%); }
+  80% { transform: translateX(-3%); animation-timing-function: ease-in; }
+  100% { transform: translateX(-110%); }
+}
+.best p { top: 24%; font-size: clamp(38px, 11.5vw, 76px); }
+.best .cut i, .rest .cut i { animation: poster-letter .26s .85s var(--hop) backwards; }
+:is(.best, .rest) .cut i:nth-child(3n + 2) { animation-delay: .92s; }
+:is(.best, .rest) .cut i:nth-child(3n) { animation-delay: .99s; }
+@keyframes poster-letter { from { opacity: 0; transform: scale(4) rotate(40deg); } }
+
+/* A natural 1: the color goes, and the screen cracks. */
+.worst { animation: poster-leave .25s 2.1s both; }
+.worst b:nth-child(1) {
+  inset: 0;
+  background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 830" preserveAspectRatio="none" fill="none" stroke="white" stroke-width="3"><path d="M195 330 150 250 170 180 90 110 60 0M170 180 230 120 220 0M195 330 270 300 300 210 390 170M195 330 120 380 90 470 0 500M90 470 130 560 70 700 90 830M195 330 250 420 230 500 320 600 300 720 390 800M230 500 170 600"/></svg>') center / 100% 100%;
+  animation: poster-crack .45s ease-out both;
+}
+@keyframes poster-crack { from { clip-path: circle(0 at 50% 40%); } to { clip-path: circle(110% at 50% 40%); } }
+.worst p { top: 24%; font-size: clamp(38px, 12vw, 76px); animation: poster-drop .48s ease-in both; }
+@keyframes poster-drop { from { transform: translateY(-300px) rotate(20deg); } 70% { transform: translateY(14px) rotate(-6deg); } }
+.worst .cut i:nth-child(5n + 2) { background: #555; }
+
+/* A rest: night falls, and the moon comes up. */
+.rest { background: #000; animation: poster-night 1.9s both; }
+@keyframes poster-night {
+  0% { clip-path: polygon(0 0, 0 0, -40% 100%, 0 100%); }
+  15%, 82% { clip-path: polygon(0 0, 140% 0, 100% 100%, 0 100%); }
+  100% { clip-path: polygon(140% 0, 140% 0, 100% 100%, 100% 100%); }
+}
+.rest b:nth-child(1) {
+  top: 12%;
+  left: 50%;
+  width: 300px;
+  height: 300px;
+  margin-left: -160px;
+  background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="white"><path d="M62 4A46 46 0 1 0 96 64 38 38 0 1 1 62 4Z"/></svg>') center / contain no-repeat;
+  animation: poster-moon .95s cubic-bezier(.2, .9, .3, 1.1) both;
+}
+@keyframes poster-moon { from { transform: translate(-60px, 420px) rotate(-70deg); } }
+.rest p { top: 54%; font-size: clamp(40px, 13vw, 72px); }
+.rest .cut i { animation-delay: .4s; }
+.rest .cut i:nth-child(3n + 2) { animation-delay: .47s; }
+.rest .cut i:nth-child(3n) { animation-delay: .54s; }
+
+.calm .dialog, .calm .hp, .calm .dice-sum strong { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after { animation: none !important; transition: none !important; }
+  .app .moment { display: none; }
+  .app .passing { animation: pass 5s forwards !important; }
+  .app .spinner { animation: spin 2s linear infinite !important; }
+}

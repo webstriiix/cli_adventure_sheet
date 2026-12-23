@@ -6,6 +6,7 @@ use adventure_sheet_core::sheet::actions_view::{
 use adventure_sheet_core::sheet::dice::RollRequest;
 use dioxus::prelude::*;
 
+use super::look::{LookPicker, Pips};
 use super::popup::{Paragraphs, Popup};
 use super::{Draft, Open, use_roll, use_send};
 use crate::view::{
@@ -278,10 +279,7 @@ fn Counter(feature: FeatureRow, uses: Uses, locked: bool) -> Element {
         div { class: "counter",
             span { aria_label: "{left} of {uses.max} left",
                 if uses.max <= MOST_MARKS {
-                    span { class: "pips",
-                        {"●".repeat(left as usize)}
-                        {"○".repeat((uses.max - left).max(0) as usize)}
-                    }
+                    Pips { on: left, of: uses.max }
                 } else {
                     "{left}/{uses.max}"
                 }
@@ -402,10 +400,7 @@ fn SlotRow(slots: Slots, locked: bool) -> Element {
         li { class: "counter",
             span { aria_label: "{name} level: {left} of {slots.max} slots left",
                 b { "{name}" }
-                span { class: "pips",
-                    {"●".repeat(left.max(0) as usize)}
-                    {"○".repeat(slots.used.max(0) as usize)}
-                }
+                Pips { on: left, of: slots.max }
             }
             button {
                 disabled: locked || left <= 0,
@@ -552,6 +547,7 @@ enum Page {
     Training,
     Background,
     Notes,
+    Look,
 }
 
 #[component]
@@ -568,6 +564,7 @@ pub fn MoreTab(
                 (Page::Training, "Proficiencies".to_string()),
                 (Page::Background, "Background".to_string()),
                 (Page::Notes, "Notes".to_string()),
+                (Page::Look, "Theme".to_string()),
             ],
             chosen: shown,
         }
@@ -583,6 +580,9 @@ pub fn MoreTab(
             },
             Page::Notes => rsx! {
                 Notes { notes, locked }
+            },
+            Page::Look => rsx! {
+                section { LookPicker {} }
             },
         }
     }

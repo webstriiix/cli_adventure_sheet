@@ -8,6 +8,7 @@ use adventure_sheet_core::sheet::dice::{RollKind, RollRequest, ability_roll, hit
 use uuid::Uuid;
 
 use crate::dice::Dice;
+use crate::theme::Look;
 
 mod tabs;
 
@@ -26,6 +27,7 @@ pub struct View {
     pub dice: Option<Dice>,
     /// The last results, newest first.
     pub roll_log: Vec<String>,
+    pub look: Look,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -142,6 +144,8 @@ pub struct Sheet {
     pub level: i32,
     pub species: String,
     pub classes: String,
+    /// The first class in lower case, such as "wizard".
+    pub main_class: String,
     pub background_name: String,
     pub hp: HitPoints,
     pub inspiration: bool,
@@ -218,6 +222,11 @@ pub fn sheet(core: &Core) -> Option<Sheet> {
             format!("{} ({})", core.char_race_name, core.char_subrace_name)
         },
         classes: core.all_classes_display(),
+        main_class: core
+            .classes_taken()
+            .first()
+            .map(|(class, _)| class.name.to_lowercase())
+            .unwrap_or_default(),
         background_name: core.char_bg_name.clone(),
         hp: HitPoints::of(c),
         inspiration: c.inspiration,

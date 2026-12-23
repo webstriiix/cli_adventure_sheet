@@ -1,0 +1,29 @@
+/* Calm and dark: only the variables, with the layout as it is. Copy this file to
+   start a theme. */
+:root {
+  color-scheme: dark;
+  --font: 16px/1.4 system-ui, Roboto, sans-serif;
+
+  --page: #12181c;
+  --card: #1d262c;
+  --bar: #1a2329;
+  --notice: #2a363e;
+  --line: #34424b;
+
+  --text: #f2f5f7;
+  --quiet: #a3b3bd;
+  --hint: #7d8d97;
+  --off: #6d7c86;
+
+  --accent: #e4574c;
+  --primary: #b93a30;
+  --roll: #7d3a35;
+  --good: #57c27d;
+  --half: #e8b64a;
+  --low: #f0665b;
+  --expert: #62c4e0;
+
+  --corner: 10px;
+  --sheet-corner: 16px;
+  --chip-corner: 22px;
+}

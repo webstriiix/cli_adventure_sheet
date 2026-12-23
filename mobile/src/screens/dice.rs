@@ -5,6 +5,7 @@ use adventure_sheet_dice::Part;
 use dioxus::prelude::*;
 use serde_json::{Value, json};
 
+use super::moment::{Moment, use_play};
 use super::{go_back, go_forward, use_roll, use_send};
 use crate::dice::{Dice, known_look};
 use crate::view::{HitDice, HitPoints};
@@ -59,6 +60,16 @@ pub fn DiceLayer(dice: Option<Dice>) -> Element {
         }
     }));
     let still = serial == Some(settled());
+    let play = use_play();
+    let natural = dice.as_ref().filter(|_| still).and_then(|dice| {
+        let attack = dice.request.damage_roll(false).is_some();
+        Some((dice.serial, dice.natural?, attack))
+    });
+    use_effect(use_reactive!(|natural| match natural {
+        Some((_, 20, attack)) => play(Moment::Best { attack }),
+        Some((_, 1, _)) => play(Moment::Worst),
+        _ => {}
+    }));
     rsx! {
         div {
             class: if serial.is_some() { "dice open" } else { "dice" },

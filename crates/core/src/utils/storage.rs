@@ -127,6 +127,17 @@ pub fn save_config(config: &Config) -> io::Result<()> {
     fs::write(path, serde_json::to_string_pretty(config)?)
 }
 
+/// What an app keeps for itself next to the configuration, by file name.
+pub fn load_setting(name: &str) -> Option<String> {
+    fs::read_to_string(Folders::get()?.config.join(name)).ok()
+}
+
+pub fn save_setting(name: &str, content: &str) -> io::Result<()> {
+    let folder = Folders::get().ok_or(io::ErrorKind::NotFound)?.config;
+    fs::create_dir_all(&folder)?;
+    fs::write(folder.join(name), content)
+}
+
 /// Older versions knew one server and kept its data directly in the app's
 /// folders. Move that data to the folders of `server_url`, the only server it
 /// can be from, and keep using that server.

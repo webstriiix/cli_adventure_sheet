@@ -14,6 +14,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::dice::Dice;
+use crate::theme::Look;
 use crate::view::{self, Screen, Slots, SpellKey, View};
 
 /// How often to look for data that is loading in the background.
@@ -64,6 +65,7 @@ pub enum Command {
     /// The dice of the roll with this number lie still.
     FinishRoll(u64),
     CloseDice,
+    SetLook(Look),
 }
 
 impl Command {
@@ -97,6 +99,7 @@ impl Command {
             | Self::Roll(..)
             | Self::FinishRoll(_)
             | Self::CloseDice
+            | Self::SetLook(_)
             | Self::Refresh => None,
         }
     }
@@ -144,7 +147,10 @@ fn start() -> Link {
 fn run(commands: &Receiver<Command>, show: &watch::Sender<View>) -> Result<(), String> {
     crate::folder::choose()?;
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    show.send_modify(|view| view.busy = Some("Loading your characters."));
+    show.send_modify(|view| {
+        view.look = Look::load();
+        view.busy = Some("Loading your characters.");
+    });
     let mut worker = Worker::start(rt.handle().clone());
     loop {
         worker.publish(show, None);
@@ -196,6 +202,7 @@ struct Worker {
     rolls: u64,
     /// The last results, newest first.
     roll_log: Vec<String>,
+    look: Look,
 }
 
 impl Worker {
@@ -206,6 +213,7 @@ impl Worker {
             dice: None,
             rolls: 0,
             roll_log: Vec::new(),
+            look: Look::load(),
         }
     }
 
@@ -343,6 +351,13 @@ impl Worker {
                 self.change(|core| core.adjust_currency(kind, delta));
             }
             Command::SaveNotes(text) => self.change(|core| core.save_notes(&text)),
+            Command::SetLook(look) => {
+                self.look = look;
+                core.status_msg = match look.save() {
+                    Ok(()) => String::new(),
+                    Err(e) => format!("Could not save how the app looks: {e}"),
+                };
+            }
             Command::Roll(request, size) => self.roll(*request, size),
             Command::FinishRoll(serial) => {
                 if self.dice.as_ref().is_some_and(|dice| dice.serial == serial) {
@@ -489,6 +504,7 @@ impl Worker {
             saved_copy: saved_copy.map(str::to_string),
             dice: self.dice.clone(),
             roll_log: self.roll_log.clone(),
+            look: self.look,
         }
     }
 }

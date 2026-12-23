@@ -4,6 +4,8 @@ use adventure_sheet_core::sheet::combat::ALL_CONDITIONS;
 use dioxus::prelude::*;
 
 use super::dice::{DicePicker, HitDiceList};
+use super::look::LookPicker;
+use super::moment::{Moment, use_play};
 use super::{Open, go_back, use_roll, use_send};
 use crate::view::{HitPoints, KnownSpell, OwnedItem, Prepared, Sheet, SpellKey};
 use crate::worker::Command;
@@ -29,6 +31,7 @@ pub enum Popup {
     Item(i32),
     /// By the place in [`crate::view::Inventory::coins`].
     Coins(usize),
+    Look,
 }
 
 /// The open popup. It shows the sheet as it is now, so a change made in it can
@@ -80,6 +83,12 @@ pub fn PopupLayer(sheet: Sheet, roll_log: Vec<String>, locked: bool) -> Element 
                 Paragraphs { text }
             },
         ),
+        Popup::Look => (
+            "Theme".to_string(),
+            rsx! {
+                LookPicker {}
+            },
+        ),
         Popup::Spell(key) => {
             let known = sheet.spells.iter().flat_map(|spells| &spells.known);
             let Some(spell) = known.into_iter().find(|spell| spell.key == key) else {
@@ -114,13 +123,21 @@ pub fn PopupLayer(sheet: Sheet, roll_log: Vec<String>, locked: bool) -> Element 
         }
     };
     rsx! {
+        Dialog { label, {content} }
+    }
+}
+
+/// What a popup is drawn in.
+#[component]
+pub fn Dialog(label: String, children: Element) -> Element {
+    rsx! {
         div { class: "backdrop", onclick: move |_| go_back(),
             div {
                 class: "dialog",
                 role: "dialog",
                 aria_label: label,
                 onclick: move |event| event.stop_propagation(),
-                {content}
+                {children}
                 button { class: "plain close", onclick: move |_| go_back(), "Close" }
             }
         }
@@ -228,6 +245,7 @@ fn Conditions(active: Vec<String>, locked: bool) -> Element {
 #[component]
 fn Rest(long: bool, locked: bool) -> Element {
     let send = use_send();
+    let play = use_play();
     let (title, effect) = if long {
         (
             "Long rest",
@@ -247,6 +265,7 @@ fn Rest(long: bool, locked: bool) -> Element {
             disabled: locked,
             onclick: move |_| {
                 send(Command::Rest { long });
+                play(Moment::Rest { long });
                 go_back();
             },
             "Take a {title.to_lowercase()}"

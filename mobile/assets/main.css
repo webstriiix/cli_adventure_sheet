@@ -1,16 +1,5 @@
-:root {
-  color-scheme: dark;
-  --page: #12181c;
-  --card: #1d262c;
-  --line: #34424b;
-  --text: #f2f5f7;
-  --quiet: #a3b3bd;
-  --accent: #e4574c;
-  --good: #57c27d;
-  --half: #e8b64a;
-  --low: #f0665b;
-  --expert: #62c4e0;
-}
+/* How every screen is laid out. Colors, corners and fonts come from the theme:
+   a file in `themes/` that sets the variables used here. */
 
 * {
   box-sizing: border-box;
@@ -24,7 +13,7 @@ body {
     env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--page);
   color: var(--text);
-  font: 16px/1.4 system-ui, Roboto, sans-serif;
+  font: var(--font);
   overscroll-behavior: none;
 }
 
@@ -45,7 +34,7 @@ button, input, textarea {
 button {
   min-height: 48px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner);
   background: var(--card);
 }
 
@@ -103,18 +92,18 @@ input {
   min-height: 48px;
   padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner);
   background: var(--card);
 }
 
 input::placeholder {
-  color: #7d8d97;
+  color: var(--hint);
 }
 
 .primary {
   margin-top: 8px;
   border-color: var(--accent);
-  background: #b93a30;
+  background: var(--primary);
   font-weight: 600;
 }
 
@@ -184,7 +173,7 @@ input::placeholder {
   align-items: center;
   justify-content: center;
   width: 48px;
-  border-color: #7d3a35;
+  border-color: var(--roll);
 }
 
 .bar-dice svg {
@@ -308,7 +297,7 @@ input::placeholder {
   grid-template-columns: repeat(4, 1fr);
   margin-top: 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner);
   background: var(--card);
 }
 
@@ -376,7 +365,7 @@ section h2 {
   align-items: center;
   padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner);
   background: var(--card);
 }
 
@@ -403,7 +392,7 @@ section h2 {
   min-width: 52px;
   min-height: 40px;
   padding: 0 8px;
-  border-color: #7d3a35;
+  border-color: var(--roll);
   font-size: 18px;
   font-weight: 700;
 }
@@ -464,9 +453,14 @@ section h2 {
   padding: 0 16px;
 }
 
-.marks span {
-  font-size: 24px;
-  letter-spacing: 6px;
+.marks .pips {
+  gap: 10px;
+  color: inherit;
+}
+
+.marks .pip {
+  width: 18px;
+  height: 18px;
 }
 
 /* ── Popups ─────────────────────────────────────────────────── */
@@ -488,7 +482,7 @@ section h2 {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 20px 16px calc(8px + env(safe-area-inset-bottom));
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--sheet-corner) var(--sheet-corner) 0 0;
   background: var(--card);
 }
 
@@ -580,7 +574,7 @@ section h2 {
   grid-template-columns: repeat(6, 1fr);
   padding: 0 4px env(safe-area-inset-bottom);
   border-top: 1px solid var(--line);
-  background: #1a2329;
+  background: var(--bar);
 }
 
 .tabs button {
@@ -636,7 +630,7 @@ section h2 {
   flex: none;
   min-height: 44px;
   padding: 0 14px;
-  border-radius: 22px;
+  border-radius: var(--chip-corner);
   font-size: 15px;
 }
 
@@ -663,7 +657,7 @@ section h3 {
   margin-bottom: 8px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner);
   background: var(--card);
   text-align: left;
 }
@@ -725,7 +719,7 @@ button.row-numbers {
   align-items: center;
   min-width: 64px;
   padding: 6px 10px;
-  border-color: #7d3a35;
+  border-color: var(--roll);
   text-align: center;
 }
 
@@ -738,7 +732,7 @@ button.row-numbers {
 .roll-wide {
   width: 100%;
   margin-top: 8px;
-  border-color: #7d3a35;
+  border-color: var(--roll);
 }
 
 .feature {
@@ -788,7 +782,7 @@ button.row-numbers {
 }
 
 .counter button:disabled {
-  color: #6d7c86;
+  color: var(--off);
 }
 
 .counter strong {
@@ -798,9 +792,22 @@ button.row-numbers {
 }
 
 .pips {
+  display: inline-flex;
+  gap: 4px;
   color: var(--half);
-  font-size: 18px;
-  letter-spacing: 3px;
+  vertical-align: -1px;
+}
+
+.pip {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.pip.on {
+  background: currentColor;
 }
 
 .slots b {
@@ -948,7 +955,7 @@ textarea {
   margin-top: 4px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner);
   background: var(--card);
   resize: vertical;
 }
@@ -991,7 +998,7 @@ textarea {
   padding: 12px 16px env(safe-area-inset-bottom);
   overflow-y: auto;
   border-top: 1px solid var(--line);
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--sheet-corner) var(--sheet-corner) 0 0;
   background: var(--card);
   text-align: center;
 }
@@ -1038,7 +1045,7 @@ textarea {
 }
 
 .dice-buttons .primary {
-  background-color: #b93a30;
+  background-color: var(--primary);
 }
 
 .dice-buttons .plain {
@@ -1101,8 +1108,8 @@ textarea {
   max-width: 600px;
   padding: 10px 16px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #2a363e;
+  border-radius: var(--corner);
+  background: var(--notice);
   box-shadow: 0 4px 16px rgb(0 0 0 / 40%);
 }
 
@@ -1127,4 +1134,60 @@ textarea {
 
 @keyframes spin {
   to { transform: rotate(1turn); }
+}
+
+/* ── For themes ───────────────────────────────────────────────────────────
+
+   These are always on the page, and stay hidden until a theme shows them. */
+
+.app {
+  position: relative;
+  min-height: 100vh;
+}
+
+.tab-title, .figure, .moment {
+  display: none;
+}
+
+.moment {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ── Choosing a theme ─────────────────────────────────────────────────── */
+
+.themes {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.themes button {
+  width: 100%;
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.themes button[aria-pressed="true"] {
+  border-color: var(--good);
+}
+
+.themes b, .themes small {
+  display: block;
+}
+
+.themes small {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.calm *, .calm *::before, .calm *::after {
+  transition: none !important;
+}
+
+.calm .moment {
+  display: none !important;
 }
