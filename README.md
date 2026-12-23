@@ -147,7 +147,8 @@ Without one the app uses a simpler renderer of its own, and nothing else changes
 In kitty, Ghostty and WezTerm the dice are a real image; other terminals, tmux
 and screen get block characters. The image has a number on every face, and the
 face on top is the roll; a d4 is read at its top corner. Block characters are too
-coarse for that, so they show the rolled value over the die. Set `CAD_DICE` to choose yourself:
+coarse for that, so they show the rolled value over the die. Set `CAD_DICE` to
+choose yourself:
 
 | `CAD_DICE` | Dice |
 |---|---|
