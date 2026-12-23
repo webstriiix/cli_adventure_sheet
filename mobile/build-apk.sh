@@ -13,5 +13,8 @@ cd "$(dirname "$0")"
 dx build --android --release --target "$target"
 project=target/dx/adventure_sheet_mobile/release/android/app
 cp -r android/res "$project/app/src/main/"
+# dx numbers every version 1. The number of the workflow run tells APKs apart.
+sed -i "s/versionCode = 1$/versionCode = ${GITHUB_RUN_NUMBER:-1}/" "$project/app/build.gradle.kts"
+grep -q "versionCode = ${GITHUB_RUN_NUMBER:-1}$" "$project/app/build.gradle.kts"
 (cd "$project" && ./gradlew --no-daemon --quiet assembleRelease)
 cp "$project/app/build/outputs/apk/release/app-release-unsigned.apk" "$output"
