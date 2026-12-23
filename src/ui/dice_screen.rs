@@ -28,7 +28,7 @@ const IMAGE_FRAME: Duration = Duration::from_millis(16);
 const BLOCK_FRAME: Duration = Duration::from_millis(33);
 
 /// The result of dice that roll over the whole app.
-const PANEL: Size = Size::new(64, 6);
+const PANEL: Size = Size::new(64, 7);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Output {
@@ -109,6 +109,12 @@ impl DiceScreen {
         self.visible && self.scene.as_ref().is_some_and(DiceScene::pending)
     }
 
+    /// Whether the first picture of a new roll is still on its way.
+    pub fn waiting(&self) -> bool {
+        let scene = self.scene.as_ref();
+        scene.is_some_and(|scene| scene.ready() && scene.latest().is_none())
+    }
+
     /// The screen, when dice can roll over the whole app: that takes a terminal
     /// that shows images and Bevy, which must have started.
     pub fn surface(&mut self) -> Option<Surface> {
@@ -122,6 +128,8 @@ impl DiceScreen {
             return None;
         }
         let (cells, cell) = cells()?;
+        // The last roll can still be on the screen.
+        scene.clear();
         let panel = panel(Rect::from((ratatui::layout::Position::ORIGIN, cells)));
         let pixels = |x: u16, y: u16| {
             Vec2::new(
