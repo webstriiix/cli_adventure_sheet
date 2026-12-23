@@ -103,6 +103,8 @@ jobs:
           else
             # One program for Macs with Apple and with Intel processors.
             lipo -create -output bin/cli_adventure_sheet target/*-apple-darwin/release/cli_adventure_sheet
+            # Without a certificate. The Intel half has no signature of its own.
+            codesign --force --sign - bin/cli_adventure_sheet
             codesign --verify --verbose bin/cli_adventure_sheet
             lipo -info bin/cli_adventure_sheet
           fi
