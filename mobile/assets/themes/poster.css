@@ -55,7 +55,6 @@
 
 body {
   background: #000;
-  overflow-x: clip;
 }
 
 /* A star and printed dots behind everything. */
@@ -114,7 +113,10 @@ body {
   background: #000;
   clip-path: polygon(0 0, 100% 0, 100% 84%, 62% 95%, 58% 88%, 0 100%);
 }
-.bar h1 { font-size: 19px; line-height: 1.45; }
+.bar h1 { font-size: 17px; line-height: 1.6; }
+/* A name that is too long ends after a whole letter. */
+.bar .cut > span { display: inline; margin-right: .2em; }
+.bar .cut i { padding-inline: .07em; }
 .bar p { font-size: 15px; }
 .back { font: 400 40px/1 Anton, sans-serif; }
 .bar-hp { font: italic 900 24px/1 "Barlow Condensed", sans-serif; }

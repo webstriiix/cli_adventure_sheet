@@ -1140,9 +1140,12 @@ textarea {
 
    These are always on the page, and stay hidden until a theme shows them. */
 
+/* Cut here, not on the body: Android widens the whole page to fit what sticks out,
+   and that pushes the tabs below the screen. */
 .app {
   position: relative;
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 .tab-title, .figure, .moment {
