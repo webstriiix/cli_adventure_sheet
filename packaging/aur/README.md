@@ -16,8 +16,8 @@ git push origin v0.8.0
 ```
 
 The Release workflow runs the tests, builds the program, installs the package in
-a clean Arch container, publishes the GitHub release, and sends `PKGBUILD` and
-`.SRCINFO` to the AUR.
+a clean Arch container, publishes the GitHub release with the programs for
+Linux, Windows and macOS, and sends `PKGBUILD` and `.SRCINFO` to the AUR.
 
 If only the last job fails, fix the cause and choose "Re-run failed jobs". The
 release itself stays as it is.

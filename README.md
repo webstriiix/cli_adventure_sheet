@@ -66,6 +66,41 @@ cli-adventure-sheet
 cli_adventure_sheet
 ```
 
+## Installing on Windows
+
+For 64-bit Windows 10 or later. Paste this in PowerShell; it puts the app in
+`%LOCALAPPDATA%\Programs\cli_adventure_sheet` and adds that folder to your `PATH`:
+
+```powershell
+$zip = "$env:TEMP\cli_adventure_sheet.zip"
+$programs = "$env:LOCALAPPDATA\Programs"
+Invoke-WebRequest https://github.com/webstriiix/cli_adventure_sheet/releases/latest/download/cli_adventure_sheet-windows-x86_64.zip -OutFile $zip
+Expand-Archive $zip $programs -Force
+$path = [Environment]::GetEnvironmentVariable("Path", "User")
+if ($path -notlike "*$programs\cli_adventure_sheet*") { [Environment]::SetEnvironmentVariable("Path", "$path;$programs\cli_adventure_sheet", "User") }
+```
+
+Open a new [Windows Terminal](https://aka.ms/terminal) window and run
+`cli_adventure_sheet`. Paste the same lines again to update.
+
+## Installing on macOS
+
+For Macs with an Apple or Intel processor. Paste this in a terminal:
+
+```bash
+curl -fL https://github.com/webstriiix/cli_adventure_sheet/releases/latest/download/cli_adventure_sheet-macos-universal.tar.gz | tar -xz
+sudo mkdir -p /usr/local/bin
+sudo mv cli_adventure_sheet/cli_adventure_sheet /usr/local/bin/
+```
+
+Then run `cli_adventure_sheet`. Do the same again to update.
+
+The Terminal app of macOS 15 and older has no 24-bit color, which the dice need.
+kitty, Ghostty, WezTerm and iTerm2 do.
+
+The programs are not signed. If you download them with a browser instead, Windows
+and macOS warn about an unknown developer the first time.
+
 ## Building from source
 
 This needs Rust 1.97.1 or later.
@@ -96,7 +131,9 @@ never asks for database credentials.
   separately for each server, so you can switch back without logging in again.
 - `CAD_API_URL` overrides the saved address for one run:
   `CAD_API_URL=https://test.example.com cli_adventure_sheet`.
-- The address is stored in `~/.config/cli-adventure-sheet/config.json` on Linux.
+- The address is stored in `config.json`, in `~/.config/cli-adventure-sheet` on
+  Linux, `~/Library/Application Support/com.webstriix.cli-adventure-sheet` on
+  macOS, and `%APPDATA%\webstriix\cli-adventure-sheet\config` on Windows.
 
 ## Saved copies
 
@@ -142,10 +179,10 @@ spent by hand. The dice need a terminal with 24-bit color.
 
 ### How the dice are drawn
 
-[Bevy](https://bevy.org) draws the dice on the GPU, which needs a Vulkan driver.
-Without one the app uses a simpler renderer of its own, and nothing else changes.
+[Bevy](https://bevy.org) draws the dice on the GPU, which needs a Vulkan driver on
+Linux; Windows and macOS have what it needs. Without a GPU the app uses a simpler renderer of its own, and nothing else changes.
 In kitty, Ghostty and WezTerm the dice roll over the whole app and bounce off the
-edges of the window; other terminals, tmux and screen get a popup with block
+edges of the window; other terminals, tmux, screen and Windows get a popup with block
 characters. The image has a number on every face, and the
 face on top is the roll; a d4 is read at its top corner. Block characters are too
 coarse for that, so they show the rolled value over the die. Set `CAD_DICE` to
@@ -157,7 +194,7 @@ choose yourself:
 | `blocks` | Bevy, as block characters |
 | `simple` | Without Bevy and the GPU |
 
-`image` and `blocks` also accept a Vulkan driver that runs on the CPU, which is
+`image` and `blocks` also accept a graphics driver that runs on the CPU, which is
 slow.
 
 ## Importing a character
@@ -223,7 +260,8 @@ until you press `Enter` again.
 
 ## Logs
 
-Logs are kept in `~/.local/state/cli-adventure-sheet` on Linux. A log that
+Logs are kept in `~/.local/state/cli-adventure-sheet` on Linux;
+`cli_adventure_sheet --help` shows the folder on any system. A log that
 grows past 1 MB is moved to `<name>.old`. Only your user can read them, but they
 contain character data, so look through them before sharing.
 

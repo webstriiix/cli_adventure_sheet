@@ -44,7 +44,10 @@ fn expand_path(typed: &str, home: Option<&std::path::Path>) -> std::path::PathBu
         .into_iter()
         .find_map(|q| typed.strip_prefix(q)?.strip_suffix(q))
         .unwrap_or(typed);
-    match (typed.strip_prefix("~/"), home) {
+    let in_home = typed
+        .strip_prefix("~/")
+        .or_else(|| typed.strip_prefix("~\\").filter(|_| cfg!(windows)));
+    match (in_home, home) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => typed.into(),
     }
@@ -98,6 +101,10 @@ mod tests {
             ("\"~/biru.json\"", "/home/user/biru.json"),
         ] {
             assert_eq!(expand_path(typed, home), PathBuf::from(expected), "{typed}");
+        }
+        if cfg!(windows) {
+            let path = expand_path("~\\Downloads\\biru.json", home);
+            assert_eq!(path, PathBuf::from("/home/user/Downloads/biru.json"));
         }
     }
 }

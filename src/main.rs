@@ -33,9 +33,7 @@ Usage: cli_adventure_sheet [--help | --version]
 Environment:
   CAD_API_URL  server address for this run, instead of the saved one
   CAD_DICE     how to draw the dice, instead of choosing by terminal and GPU:
-               image, blocks, or simple (without the GPU)
-
-Logs are kept in ~/.local/state/cli-adventure-sheet on Linux.";
+               image, blocks, or simple (without the GPU)";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
@@ -45,6 +43,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("--help" | "-h") => {
             println!("{HELP}");
+            if let Some(dir) = utils::logs::log_dir() {
+                println!("\nLogs are kept in {}.", dir.display());
+            }
             return Ok(());
         }
         _ => {}

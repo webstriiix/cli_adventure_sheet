@@ -1,7 +1,8 @@
 name: Release
 
-# Tests every change. A tag such as v0.8.0 also publishes a GitHub release with
-# the program and sends the package to the AUR.
+# Tests every change and builds the program for Linux, Windows and macOS. A tag
+# such as v0.8.0 also publishes a GitHub release with the programs and sends the
+# package to the AUR.
 
 on:
   push:
@@ -55,6 +56,101 @@ jobs:
           name: dist
           path: dist
 
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            targets: x86_64-pc-windows-msvc
+            # Else a new computer needs the Visual C++ runtime first.
+            rustflags: -C target-feature=+crt-static
+          - os: macos-15
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            rustflags: ""
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_BUILD_RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --workspace --features headless
+
+      - name: Build
+        run: |
+          mkdir bin
+          for target in ${{ matrix.targets }}; do
+            cargo build --release --locked --target "$target"
+          done
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/${{ matrix.targets }}/release/cli_adventure_sheet.exe" bin/
+          else
+            # One program for Macs with Apple and with Intel processors.
+            lipo -create -output bin/cli_adventure_sheet target/*-apple-darwin/release/cli_adventure_sheet
+            codesign --verify --verbose bin/cli_adventure_sheet
+            lipo -info bin/cli_adventure_sheet
+          fi
+
+      - run: bin/cli_adventure_sheet --help
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.os }}
+          path: bin
+
+  # On Linux, which has the tools for this. The names have no version, so that the
+  # links in the README always lead to the latest release.
+  archives:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bin-*
+          path: bin
+
+      - name: Pack
+        run: |
+          mkdir -p dist windows/cli_adventure_sheet macos/cli_adventure_sheet
+          cp bin/bin-windows-*/* README.md LICENSE windows/cli_adventure_sheet/
+          cp bin/bin-macos-*/* README.md LICENSE macos/cli_adventure_sheet/
+          packaging/third-party-licenses.sh x86_64-pc-windows-msvc > windows/cli_adventure_sheet/THIRD-PARTY-LICENSES.txt
+          packaging/third-party-licenses.sh aarch64-apple-darwin x86_64-apple-darwin > macos/cli_adventure_sheet/THIRD-PARTY-LICENSES
+          # Artifacts lose the permission to run.
+          chmod 755 macos/cli_adventure_sheet/cli_adventure_sheet
+          (cd windows && zip -r ../dist/cli_adventure_sheet-windows-x86_64.zip cli_adventure_sheet)
+          tar -C macos -czf dist/cli_adventure_sheet-macos-universal.tar.gz cli_adventure_sheet
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop
+          path: dist
+
+  # What the README tells people to do, on a computer without Rust's build output.
+  try-archives:
+    needs: archives
+    strategy:
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop
+      - if: runner.os == 'Windows'
+        run: |
+          Expand-Archive cli_adventure_sheet-windows-x86_64.zip .
+          .\cli_adventure_sheet\cli_adventure_sheet.exe --version
+      - if: runner.os == 'macOS'
+        run: |
+          tar -xzf cli_adventure_sheet-macos-universal.tar.gz
+          ./cli_adventure_sheet/cli_adventure_sheet --version
+
   package:
     needs: build
     runs-on: ubuntu-24.04
@@ -91,14 +187,15 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [test, package]
+    needs: [test, package, try-archives]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: aur
+          pattern: "{aur,desktop}"
+          merge-multiple: true
       - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
         env:
           GH_TOKEN: ${{ github.token }}
