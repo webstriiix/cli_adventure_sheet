@@ -129,6 +129,16 @@ def play(picture):
     picture("restarted")
 
 
+def print_app_log(log):
+    """What the app itself logged, and why it crashed if it did."""
+    pids = set(re.findall(rf"Start proc (\d+):{PACKAGE}", log))
+    for line in log.splitlines():
+        fields = line.split(maxsplit=5)
+        crash = re.search(r"\bF DEBUG\b|AndroidRuntime|RustStdoutStderr", line)
+        if crash or (len(fields) > 4 and fields[2] in pids and fields[4] in "WEF"):
+            print(line[:300])
+
+
 def main():
     apk, pictures = sys.argv[1], Path(sys.argv[2])
     pictures.mkdir(parents=True, exist_ok=True)
@@ -144,7 +154,9 @@ def main():
     finally:
         server.terminate()
         picture("last")
-        (pictures / "logcat.txt").write_bytes(adb("logcat", "-d"))
+        log = adb("logcat", "-d").decode(errors="replace")
+        (pictures / "logcat.txt").write_text(log)
+        print_app_log(log)
 
 
 if __name__ == "__main__":

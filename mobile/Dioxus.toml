@@ -9,3 +9,4 @@ publisher = "webstriiix"
 min_sdk = 28
 target_sdk = 34
 compile_sdk = 35
+proguard_rules = ["android/keep.pro"]
