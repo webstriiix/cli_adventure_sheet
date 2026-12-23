@@ -341,41 +341,6 @@ fn render_class_features(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(p, area);
 }
 
-/// Innate spell slot granted by a species lineage at a given character level.
-///
-/// Returns `None` when the lineage grants nothing at that level.
-fn lineage_spell_at(
-    lineage: &crate::models::CharacterRaceLineageResponse,
-    level: u8,
-) -> Option<String> {
-    let spell = lineage.spell_data.as_ref();
-    let text = match level {
-        1 => lineage.level_1_benefit.as_deref().or_else(|| {
-            spell
-                .and_then(|s| s.get("cantrip"))
-                .and_then(|v| v.as_str())
-        })?,
-        3 => lineage.level_3_benefit.as_deref().or_else(|| {
-            spell
-                .and_then(|s| s.get("level_3_spell"))
-                .and_then(|v| v.as_str())
-        })?,
-        5 => lineage.level_5_benefit.as_deref().or_else(|| {
-            spell
-                .and_then(|s| s.get("level_5_spell"))
-                .and_then(|v| v.as_str())
-        })?,
-        _ => return None,
-    };
-    let cleaned = crate::utils::clean_5etools_markup(text);
-    let cleaned = cleaned.trim();
-    if cleaned.is_empty() {
-        None
-    } else {
-        Some(cleaned.to_string())
-    }
-}
-
 /// Pretty-print an ability code (`int`) as `Intelligence (INT)`.
 fn ability_display(code: &str) -> String {
     let name = match code.to_ascii_lowercase().as_str() {
@@ -431,16 +396,13 @@ fn render_species_traits(app: &mut App, frame: &mut Frame, area: Rect) {
 
         // Innate spells by level
         let spell_levels = [1u8, 3, 5];
-        if spell_levels
-            .iter()
-            .any(|l| lineage_spell_at(&lin, *l).is_some())
-        {
+        if spell_levels.iter().any(|l| lin.spell_at(*l).is_some()) {
             total_lines.push(Line::from(Span::styled(
                 "│ • Lineage Spells (Innate):",
                 Style::default().fg(Color::Cyan),
             )));
             for lvl in spell_levels {
-                let Some(spell) = lineage_spell_at(&lin, lvl) else {
+                let Some(spell) = lin.spell_at(lvl) else {
                     continue;
                 };
                 let unlocked = char_level >= i32::from(lvl);

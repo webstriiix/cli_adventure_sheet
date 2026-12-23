@@ -6,6 +6,10 @@ use adventure_sheet_core::models::character::Character;
 use adventure_sheet_core::models::rules::{self, SKILLS, format_modifier};
 use uuid::Uuid;
 
+mod tabs;
+
+pub use tabs::*;
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct View {
     pub screen: Screen,
@@ -120,7 +124,7 @@ pub struct Sheet {
     pub level: i32,
     pub species: String,
     pub classes: String,
-    pub background: String,
+    pub background_name: String,
     pub hp: HitPoints,
     pub inspiration: bool,
     /// Successes and failures.
@@ -136,6 +140,15 @@ pub struct Sheet {
     pub saves: Vec<Bonus>,
     pub senses: Vec<(&'static str, i32)>,
     pub skills: Vec<Bonus>,
+    pub conditions: Vec<String>,
+    pub actions: Actions,
+    /// `None` when the character knows no spells and has no slots.
+    pub spells: Option<Spells>,
+    pub inventory: Inventory,
+    pub features: Vec<FeatureGroup>,
+    pub training: Vec<Section>,
+    pub background: Vec<Section>,
+    pub notes: String,
 }
 
 pub fn list(core: &Core) -> Vec<Listed> {
@@ -186,7 +199,7 @@ pub fn sheet(core: &Core) -> Option<Sheet> {
             format!("{} ({})", core.char_race_name, core.char_subrace_name)
         },
         classes: core.all_classes_display(),
-        background: core.char_bg_name.clone(),
+        background_name: core.char_bg_name.clone(),
         hp: HitPoints::of(c),
         inspiration: c.inspiration,
         death_saves: (core.death_saves_success, core.death_saves_fail),
@@ -237,6 +250,14 @@ pub fn sheet(core: &Core) -> Option<Sheet> {
                 }
             })
             .collect(),
+        conditions: core.conditions.clone(),
+        actions: tabs::actions(core),
+        spells: tabs::spells(core),
+        inventory: tabs::inventory(core, c),
+        features: tabs::features(core),
+        training: tabs::training(core),
+        background: tabs::background(core),
+        notes: core.notes_text(),
     })
 }
 

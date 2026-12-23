@@ -88,6 +88,23 @@ impl Core {
         self.save_hit_points(&request, format!("Healed {healed}"))
     }
 
+    /// Gain temporary hit points. They do not add up: the higher amount stays.
+    /// Returns whether it was saved.
+    pub fn gain_temp_hp(&mut self, amount: i32) -> bool {
+        let Some(character) = &self.active_character else {
+            return false;
+        };
+        if amount <= character.temp_hp {
+            self.status_msg = format!("Kept the {} temporary HP you have.", character.temp_hp);
+            return false;
+        }
+        let request = UpdateCharacterRequest {
+            temp_hp: Some(amount),
+            ..UpdateCharacterRequest::from_character(character)
+        };
+        self.save_hit_points(&request, format!("Gained {amount} temporary HP"))
+    }
+
     fn save_hit_points(&mut self, request: &UpdateCharacterRequest, done: String) -> bool {
         let Some(id) = self.active_character.as_ref().map(|c| c.id) else {
             return false;
@@ -294,9 +311,9 @@ impl Core {
         }
     }
 
-    /// Spend (+1) or recover (-1) a Pact Magic slot when the pressed level is
-    /// the warlock's slot level and no regular slot was used for it.
-    fn change_pact_slots(&mut self, slot_idx: usize, delta: i32) {
+    /// Spend (+1) or recover (-1) a Pact Magic slot, if `slot_idx` + 1 is the
+    /// level they have.
+    pub fn change_pact_slots(&mut self, slot_idx: usize, delta: i32) {
         let Some(id) = self.active_character.as_ref().map(|c| c.id) else {
             return;
         };
@@ -501,6 +518,15 @@ mod tests {
         assert!(core.heal(i32::MAX));
         assert_eq!(hit_points(&core), (20, 0));
         assert!(!core.heal(1));
+    }
+
+    #[test]
+    fn temporary_hit_points_do_not_add_up() {
+        let (_rt, mut core) = core(10, 4);
+        assert!(!core.gain_temp_hp(3));
+        assert_eq!(hit_points(&core), (10, 4));
+        assert!(core.gain_temp_hp(9), "{}", core.status_msg);
+        assert_eq!(hit_points(&core), (10, 9));
     }
 
     #[test]

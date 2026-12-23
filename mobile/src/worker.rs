@@ -6,12 +6,13 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use adventure_sheet_core::client::{ApiClient, BUILT_IN_BASE_URL, DEFAULT_BASE_URL};
+use adventure_sheet_core::sheet::actions_view::FeatureRow;
 use adventure_sheet_core::utils::{server, storage};
 use adventure_sheet_core::{Core, Showing};
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::view::{self, Screen, View};
+use crate::view::{self, Screen, Slots, SpellKey, View};
 
 /// How often to look for data that is loading in the background.
 const REFRESH_POLL: Duration = Duration::from_millis(150);
@@ -32,10 +33,28 @@ pub enum Command {
     Refresh,
     TakeDamage(i32),
     Heal(i32),
+    GainTempHp(i32),
     ToggleInspiration,
     MarkDeathSave {
         success: bool,
     },
+    ToggleCondition(&'static str),
+    Rest {
+        long: bool,
+    },
+    /// Spend (-1) or get back (1) a use of a feature.
+    ChangeUses(Box<FeatureRow>, i32),
+    SpendSlot(Slots),
+    RecoverSlot(Slots),
+    TogglePrepared(SpellKey),
+    ToggleConcentration(i32),
+    /// By the id in the inventory.
+    ToggleEquipped(i32),
+    ToggleAttuned(i32),
+    ChangeQuantity(i32, i32),
+    /// The kind of coin and how many to add.
+    ChangeCoins(usize, i32),
+    SaveNotes(String),
 }
 
 impl Command {
@@ -47,12 +66,25 @@ impl Command {
             Self::Open(_) => Some("Opening the character."),
             Self::TakeDamage(_)
             | Self::Heal(_)
+            | Self::GainTempHp(_)
             | Self::ToggleInspiration
-            | Self::MarkDeathSave { .. } => Some("Saving."),
+            | Self::MarkDeathSave { .. }
+            | Self::Rest { .. }
+            | Self::ChangeUses(..)
+            | Self::SpendSlot(_)
+            | Self::RecoverSlot(_)
+            | Self::TogglePrepared(_)
+            | Self::ToggleEquipped(_)
+            | Self::ToggleAttuned(_)
+            | Self::ChangeQuantity(..)
+            | Self::ChangeCoins(..)
+            | Self::SaveNotes(_) => Some("Saving."),
             Self::ChangeServer
             | Self::KeepServer
             | Self::Logout
             | Self::CloseSheet
+            | Self::ToggleCondition(_)
+            | Self::ToggleConcentration(_)
             | Self::Refresh => None,
         }
     }
@@ -244,6 +276,44 @@ impl Worker {
             Command::MarkDeathSave { success: false } => {
                 self.change(Core::cycle_death_save_failures);
             }
+            Command::GainTempHp(amount) => self.change(|core| {
+                core.gain_temp_hp(amount);
+            }),
+            Command::ToggleCondition(name) => self.change(|core| core.toggle_condition(name)),
+            Command::Rest { long: true } => self.change(Core::long_rest),
+            Command::Rest { long: false } => self.change(Core::short_rest),
+            Command::ChangeUses(feature, delta) => {
+                self.change(|core| core.change_limited_use(*feature, delta));
+            }
+            Command::SpendSlot(slots) => self.change(|core| match slots.pact {
+                true => core.change_pact_slots(slots.level - 1, 1),
+                false => core.spend_spell_slot(slots.level - 1),
+            }),
+            Command::RecoverSlot(slots) => self.change(|core| match slots.pact {
+                true => core.change_pact_slots(slots.level - 1, -1),
+                false => core.recover_spell_slot(slots.level - 1),
+            }),
+            Command::TogglePrepared(key) => {
+                self.change(|core| core.toggle_spell_prepared(key.spell, key.entry));
+            }
+            Command::ToggleConcentration(spell) => {
+                self.change(|core| core.toggle_concentration(spell));
+            }
+            Command::ToggleEquipped(id) => {
+                self.change_item(id, Core::toggle_inventory_equipped);
+            }
+            Command::ToggleAttuned(id) => {
+                self.change_item(id, Core::toggle_inventory_attuned);
+            }
+            Command::ChangeQuantity(id, delta) => {
+                self.change_item(id, |core, index| {
+                    core.update_inventory_quantity(index, delta);
+                });
+            }
+            Command::ChangeCoins(kind, delta) => {
+                self.change(|core| core.adjust_currency(kind, delta));
+            }
+            Command::SaveNotes(text) => self.change(|core| core.save_notes(&text)),
         }
     }
 
@@ -253,6 +323,14 @@ impl Worker {
             change(&mut self.core);
             self.core.save_open_sheet();
         }
+    }
+
+    fn change_item(&mut self, id: i32, change: impl FnOnce(&mut Core, usize)) {
+        self.change(|core| {
+            if let Some(index) = core.char_inventory.iter().position(|item| item.id == id) {
+                change(core, index);
+            }
+        });
     }
 
     fn connect(&mut self, address: &str) {
@@ -278,6 +356,10 @@ impl Worker {
             sheet: self.place == Place::Sheet,
             compendium_unused: true,
         });
+        if self.place == Place::Sheet && self.core.spells_dirty {
+            self.core.sync_always_prepared_spells();
+            self.core.spells_dirty = false;
+        }
     }
 
     fn publish(&self, show: &watch::Sender<View>, busy: Option<&'static str>) {

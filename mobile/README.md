@@ -4,9 +4,12 @@ The character sheet on a phone, built with [Dioxus](https://dioxuslabs.com). It
 uses the rules, data, and server access of the terminal app, from
 [`crates/core`](../crates/core), and needs the same server and account.
 
-You can open a character, take damage, heal, and mark inspiration and death
-saves. Everything else on the sheet can only be read for now, and characters are
-created in the terminal app.
+The sheet has the tabs of the terminal app: stats and skills, actions, spells,
+items, features and traits, proficiencies, background, and notes. You can change
+what changes during play: hit points, death saves, inspiration, conditions, rests,
+spell slots, prepared spells, concentration, limited uses, equipped items, coins,
+and notes. Creating a character, levelling up, and adding spells or items is
+done in the terminal app.
 
 ## Trying the screens on a computer
 

@@ -41,14 +41,16 @@ def nodes():
 
 
 def wait_for(text, seconds=60):
-    """The center of what shows this text."""
+    """The center of what shows this text, once it has stopped moving."""
     end = time.time() + seconds
     seen = []
+    before = None
     while time.time() < end:
         seen = nodes()
-        for shown, _, center in seen:
-            if re.search(text, shown):
-                return center
+        now = next((center for shown, _, center in seen if re.search(text, shown)), None)
+        if now and now == before:
+            return now
+        before = now
         time.sleep(0.5)
     raise SystemExit(f"Never saw {text!r}. On screen: {[t for t, *_ in seen if t]}")
 
@@ -100,6 +102,26 @@ def play(picture):
     tap(wait_for("^Damage$"))
     wait_for("Took 8 damage: 49/69")
     picture("after-damage")
+
+    print("Every tab opens")
+    for tab, content in [
+        ("Actions", "Bent Sword"),
+        ("Items", "Ring of Tea"),
+        ("Spells", "Spell slots"),
+        ("Features", "Page Turner"),
+        ("More", "Languages"),
+    ]:
+        tap(wait_for(f"^{tab}$"))
+        wait_for(content)
+        picture(tab.lower())
+    tap(wait_for("^Items$"))
+    tap(wait_for("Ring of Tea"))
+    tap(wait_for("Equip$"))
+    wait_for("Item equipped")
+    picture("item")
+    shell("input", "keyevent", "BACK")
+    time.sleep(1)
+    tap(wait_for("^Stats$"))
 
     print("The back button closes the dialog, then the sheet")
     tap(wait_for("Hit points"))
