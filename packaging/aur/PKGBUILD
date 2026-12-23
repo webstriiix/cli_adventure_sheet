@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc='Terminal character sheets for fifth edition games (client for a self-hosted server)'
 arch=('x86_64')
 url='https://github.com/webstriiix/cli_adventure_sheet'
-license=('LicenseRef-custom')
+license=('AGPL-3.0-only')
 depends=('glibc' 'libgcc')
 optdepends=('vulkan-icd-loader: detailed 3D dice'
             'vulkan-driver: detailed 3D dice')
