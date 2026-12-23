@@ -5,7 +5,7 @@ use crate::app::dice::{D20Mode, DiceTray, RollKind, RollRequest};
 fn surface() -> Surface {
     Surface {
         size: Vec2::new(1600.0, 900.0),
-        panel: (Vec2::new(960.0, 780.0), Vec2::new(640.0, 120.0)),
+        panel: (Vec2::new(960.0, 760.0), Vec2::new(640.0, 140.0)),
     }
 }
 
