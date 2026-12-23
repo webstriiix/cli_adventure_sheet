@@ -46,11 +46,9 @@ impl Dice {
             largest,
         };
         let throw = Throw::new(&tray.dice, thrown, surface, seed);
-        let looks: Vec<_> = tray
-            .dice
-            .iter()
-            .map(|die| {
-                let kind = Kind::new(die.sides, die.final_value);
+        let looks: Vec<_> = dice::pieces(&tray.dice)
+            .map(|piece| {
+                let (kind, die) = (piece.kind, &tray.dice[piece.die]);
                 // Drawn now, so that the page does not wait for it later.
                 look(kind);
                 let color = dice::color(die, false);
@@ -63,9 +61,7 @@ impl Dice {
                 })
             })
             .collect();
-        let frames = throw
-            .frames()
-            .flat_map(|spots| frame(&spots, tray.dice.len()));
+        let frames = throw.frames().flat_map(|spots| frame(&spots, looks.len()));
         let throw = json!({
             "serial": serial,
             "step": STEP,
@@ -170,15 +166,17 @@ mod tests {
         let throw: serde_json::Value = serde_json::from_str(&dice.throw).unwrap();
         assert_eq!(throw["serial"], 4);
         let looks: Vec<_> = throw["dice"].as_array().unwrap().iter().collect();
-        assert_eq!(looks.len(), 3);
+        assert_eq!(looks.len(), 4);
         assert_eq!(looks[0]["look"], "20");
+        assert_eq!(looks[2]["look"], "tens");
+        assert_eq!(looks[3]["look"], "ones");
         assert!(
             looks
                 .iter()
                 .all(|die| known_look(die["look"].as_str().unwrap()).is_some())
         );
         let frames = BASE64_STANDARD.decode(throw["frames"].as_str().unwrap());
-        assert_eq!(frames.unwrap().len() % (3 * 8 * 4), 0);
+        assert_eq!(frames.unwrap().len() % (4 * 8 * 4), 0);
         assert_eq!(dice.sum.last(), Some(&Part::Total(dice.total.to_string())));
         assert_eq!(dice.summary(), format!("Roll: {}.", dice.total));
     }

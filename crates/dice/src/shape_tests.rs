@@ -22,11 +22,12 @@ fn the_rolled_value_ends_up_on_top() {
             let mut tray = Tray::with_seed(expr.into(), seed);
             let turns = turns(expr, seed);
             settle(&mut tray);
-            assert_eq!(turns.len(), tray.dice.len());
-            for (die, turn) in tray.dice.iter().zip(&turns) {
-                let shape = Shape::get(Kind::new(die.sides, die.final_value));
-                let (top, height) = shape.on_top(die.rot * *turn);
-                assert_eq!(top, die.final_value, "d{} at height {height}", die.sides);
+            assert_eq!(turns.len(), pieces(&tray.dice).count());
+            for (piece, turn) in pieces(&tray.dice).zip(&turns) {
+                let shape = Shape::get(piece.kind);
+                let rest = tray.dice[piece.die].rot;
+                let (top, height) = shape.on_top(rest * *turn);
+                assert_eq!(top, piece.value, "{piece:?} at height {height}");
             }
         }
     }
@@ -78,9 +79,9 @@ fn faces_are_numbered_like_real_dice() {
             assert_eq!(number + shape.numbers[i], sides + 1, "d{sides}");
         }
     }
-    let odd = Shape::get(Kind::new(100, 73));
-    assert_eq!(odd.numbers[0], 73);
-    assert!(odd.numbers.iter().all(|n| (1..=100).contains(n)));
+    let odd = Shape::get(Kind::new(30, 23));
+    assert_eq!(odd.numbers[0], 23);
+    assert!(odd.numbers.iter().all(|n| (1..=30).contains(n)));
 }
 
 #[test]

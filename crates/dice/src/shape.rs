@@ -13,7 +13,7 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use tinhorn_core::dice_geom;
 
 use crate::numerals::Numeral;
-use crate::{Die, Tray, settle};
+use crate::{Piece, Tray, pieces, settle};
 
 /// How much of a face its rounded edges take.
 const BEVEL: f32 = 0.10;
@@ -30,22 +30,61 @@ const BLANK: [f32; 2] = [0.002, 0.002];
 pub struct Kind {
     sides: u32,
     odd_value: u32,
+    marks: Marks,
+}
+
+/// What is written on a die instead of its values from 1 up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Marks {
+    Values,
+    /// 00 to 90, where 10 is written as 00.
+    Tens,
+    /// 0 to 9, where 10 is written as 0.
+    Ones,
 }
 
 impl Kind {
+    /// The two d10 that make a d100.
+    pub const TENS: Self = Self::d10(Marks::Tens);
+    pub const ONES: Self = Self::d10(Marks::Ones);
+
+    const fn d10(marks: Marks) -> Self {
+        Self {
+            sides: 10,
+            odd_value: 0,
+            marks,
+        }
+    }
+
     pub fn new(sides: u32, value: u32) -> Self {
         let known = matches!(sides, 4 | 6 | 8 | 10 | 12 | 20);
         Self {
             sides,
             odd_value: if known { 0 } else { value },
+            marks: Marks::Values,
         }
     }
 
-    /// A name for this look, such as "20" or "100-73".
+    pub fn sides(self) -> u32 {
+        self.sides
+    }
+
+    /// A name for this look, such as "20", "tens" or "3-2".
     pub fn name(self) -> String {
-        match self.odd_value {
-            0 => self.sides.to_string(),
-            value => format!("{}-{value}", self.sides),
+        match (self.marks, self.odd_value) {
+            (Marks::Tens, _) => "tens".into(),
+            (Marks::Ones, _) => "ones".into(),
+            (_, 0) => self.sides.to_string(),
+            (_, value) => format!("{}-{value}", self.sides),
+        }
+    }
+
+    /// What is written on the face with this value.
+    pub fn label(self, value: u32) -> String {
+        match self.marks {
+            Marks::Values => value.to_string(),
+            Marks::Tens => format!("{:02}", value * 10 % 100),
+            Marks::Ones => (value % 10).to_string(),
         }
     }
 }
@@ -364,7 +403,7 @@ impl Shape {
             }
             let origin = (index as u32 % COLUMNS * TILE, index as u32 / COLUMNS * TILE);
             for (number, center, top, size) in labels {
-                let numeral = Numeral::new(number);
+                let numeral = Numeral::new(&self.kind.label(number));
                 let size = size.min(1.25 * face.room / (2.0 * numeral.half_width));
                 // Pixels per unit of the number.
                 let pixels = size / reach * 0.48 * TILE as f32;
@@ -417,18 +456,18 @@ impl Shape {
     }
 }
 
-/// For each die of a tray, how its faces are turned inside its body so that the
+/// For each piece of a tray, how its faces are turned inside its body so that the
 /// rolled value is on top in the end. Has exploding dice too.
 ///
 /// The same seed rolls the same way, so a second tray tells how the dice will lie.
 pub fn turns(expr: &str, seed: u64) -> Vec<Quat> {
     let mut ahead = Tray::with_seed(expr.into(), seed);
     settle(&mut ahead);
-    let turn = |die: &Die| {
-        let shape = Shape::get(Kind::new(die.sides, die.final_value));
-        shape.turn(die.final_value, die.rot)
+    let turn = |piece: Piece| {
+        let shape = Shape::get(piece.kind);
+        shape.turn(piece.value, ahead.dice[piece.die].rot)
     };
-    ahead.dice.iter().map(turn).collect()
+    pieces(&ahead.dice).map(turn).collect()
 }
 
 /// The corners of each face of the solid that the physics rolls.
