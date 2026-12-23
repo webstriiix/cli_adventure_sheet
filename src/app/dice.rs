@@ -18,6 +18,8 @@ pub use adventure_sheet_core::sheet::dice::{D20Mode, RollKind, RollRequest};
 const LOG_LEN: usize = 5;
 /// Seconds the camera takes to move in on dice that stopped.
 const ZOOM_SECS: f32 = 0.6;
+/// Longest part of a throw, in seconds, that one frame can leave out.
+const MAX_TICK: f32 = 0.05;
 /// Longest roll in simulation steps. The simulation stops every die after 8
 /// seconds; exploding dice can follow one another.
 const MAX_STEPS: usize = 40_000;
@@ -236,7 +238,11 @@ impl App {
     pub fn tick_dice(&mut self, dt: f32) {
         let Some(dice) = &mut self.dice else { return };
         if let Some(throw) = &mut dice.throw {
-            throw.advance(dt);
+            // Without a picture the start of the throw would never be seen.
+            if self.dice_screen.waiting() {
+                return;
+            }
+            throw.advance(dt.min(MAX_TICK));
             if !dice.finished && throw.finished() {
                 self.finish_roll();
             }

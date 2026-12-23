@@ -201,6 +201,48 @@ fn no_hit_die_is_rolled_without_one_to_spend() {
     assert_eq!(app.status_msg, "No d20 hit dice left.");
 }
 
+fn surface() -> Surface {
+    Surface {
+        size: glam::Vec2::new(1600.0, 900.0),
+        panel: (glam::Vec2::new(960.0, 760.0), glam::Vec2::new(640.0, 140.0)),
+    }
+}
+
+#[test]
+fn the_wait_before_a_roll_does_not_skip_its_animation() {
+    let mut app = app();
+    app.dice = Some(DiceTray::over_app(app.initiative_roll(), surface()));
+    // The first tick covers all the time since the last key press.
+    app.tick_dice(60.0);
+    assert!(app.dice_animating());
+}
+
+#[test]
+fn every_key_of_an_attack_is_readable() {
+    let mut app = app();
+    let attack = RollRequest {
+        damage: adventure_sheet_core::sheet::dice::DamageRoll::from_text("2d10 Fire"),
+        ..app.initiative_roll()
+    };
+    let over_app = DiceTray::over_app(attack.clone(), surface());
+    for (mut dice, width) in [(over_app, 160), (DiceTray::new(attack), 80)] {
+        dice.finished = true;
+        app.dice = Some(dice);
+        let text = screen(&mut app, width, 45);
+        for key in [
+            "d damage",
+            "c critical",
+            "r again",
+            "a advantage",
+            "s disadvantage",
+            "n normal",
+            "Esc close",
+        ] {
+            assert!(text.contains(key), "{key} is missing:\n{text}");
+        }
+    }
+}
+
 #[test]
 fn the_popup_fits_any_terminal() {
     let mut app = app();

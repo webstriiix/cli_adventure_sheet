@@ -14,8 +14,8 @@ use crate::ui::dice_screen::panel;
 
 /// Dice listed one by one in the result; more than this only shows the sum.
 const MAX_LISTED: usize = 12;
-/// Lines below the tray: result, formula, effect or note, keys.
-const RESULT_LINES: u16 = 4;
+/// Lines below the tray: result, formula, effect or note, and two for the keys.
+const RESULT_LINES: u16 = 5;
 
 fn popup(frame: &mut Frame, area: Rect, width: u16, height: u16, title: &str) -> Rect {
     let width = width.min(area.width.saturating_sub(2));
@@ -61,7 +61,10 @@ pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
     if let Some(throw) = &dice.throw {
         app.dice_screen.render_over(dice, throw, area);
         let inner = framed(frame, panel(area), &dice.request.title);
-        frame.render_widget(Paragraph::new(result_lines(dice)).centered(), inner);
+        frame.render_widget(
+            Paragraph::new(result_lines(dice, inner.width)).centered(),
+            inner,
+        );
         return;
     }
     let inner = popup(frame, area, 86, 30, &dice.request.title);
@@ -72,10 +75,13 @@ pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
     dice.tray.arena_w = arena.width.into();
     dice.tray.arena_h = arena.height.into();
     app.dice_screen.render(dice, arena, frame.buffer_mut());
-    frame.render_widget(Paragraph::new(result_lines(dice)).centered(), result);
+    frame.render_widget(
+        Paragraph::new(result_lines(dice, result.width)).centered(),
+        result,
+    );
 }
 
-fn result_lines(dice: &DiceTray) -> Vec<Line<'static>> {
+fn result_lines(dice: &DiceTray, width: u16) -> Vec<Line<'static>> {
     if !dice.finished {
         let mut keys = Vec::from(key("Enter", "skip"));
         keys.extend(key("Esc", "close"));
@@ -110,19 +116,27 @@ fn result_lines(dice: &DiceTray) -> Vec<Line<'static>> {
         }
     }
     keys.extend(key("r", "again"));
+    let mut modes = Vec::new();
     if matches!(dice.request.kind, RollKind::D20(_)) {
-        keys.extend(key("a", "advantage"));
-        keys.extend(key("s", "disadvantage"));
-        keys.extend(key("n", "normal"));
+        modes.extend(key("a", "advantage"));
+        modes.extend(key("s", "disadvantage"));
+        modes.extend(key("n", "normal"));
     }
-    keys.extend(key("Esc", "close"));
+    let close = key("Esc", "close");
 
-    vec![
+    let mut lines = vec![
         Line::from(result),
         Line::from(Span::styled(dice.request.label(), dim())),
         Line::from(last),
-        Line::from(keys),
-    ]
+    ];
+    let one_line = Line::from([&keys[..], &modes, &close].concat());
+    if one_line.width() <= width.into() {
+        lines.push(one_line);
+    } else {
+        keys.extend(close);
+        lines.extend([Line::from(keys), Line::from(modes)]);
+    }
+    lines
 }
 
 /// The whole sum, "17 + 3 = 20". The die that Advantage leaves out is dimmed in
