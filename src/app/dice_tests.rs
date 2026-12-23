@@ -226,6 +226,8 @@ fn every_key_of_an_attack_is_readable() {
     };
     let over_app = DiceTray::over_app(attack.clone(), surface());
     for (mut dice, width) in [(over_app, 160), (DiceTray::new(attack), 80)] {
+        // A natural 20 has other keys.
+        dice.tray.dice.iter_mut().for_each(|d| d.final_value = 12);
         dice.finished = true;
         app.dice = Some(dice);
         let text = screen(&mut app, width, 45);
