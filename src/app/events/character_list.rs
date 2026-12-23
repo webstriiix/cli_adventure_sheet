@@ -120,6 +120,7 @@ fn start_new_character(app: &mut App) {
     app.status_msg.clear();
     app.reset_builder();
     app.screen = Screen::CharacterBuilder;
+    app.prepare_builder();
 
     let path = app.storage.draft_path();
     match adventure_sheet_core::builder::draft::load_from(&path) {
@@ -133,6 +134,7 @@ fn start_new_character(app: &mut App) {
             app.builder.pending_draft = None;
             if app.all_items.is_empty() {
                 app.fetch_compendium_data();
+                app.prepare_builder();
             }
         }
         Err(e) => {
@@ -161,6 +163,7 @@ fn handle_draft_prompt_key(
             }
             if app.all_items.is_empty() || app.classes.is_empty() {
                 app.fetch_compendium_data();
+                app.prepare_builder();
             }
             // The manifest needs the resumed class/levels; classes must be
             // loaded first, so refresh only after the compendium fetch.
@@ -177,6 +180,7 @@ fn handle_draft_prompt_key(
             app.status_msg = "Draft discarded. Starting fresh.".to_string();
             if app.all_items.is_empty() {
                 app.fetch_compendium_data();
+                app.prepare_builder();
             }
         }
         // Unusable: only Discard is meaningful.
@@ -190,6 +194,7 @@ fn handle_draft_prompt_key(
             app.status_msg = "Discarded unusable draft. Starting fresh.".to_string();
             if app.all_items.is_empty() {
                 app.fetch_compendium_data();
+                app.prepare_builder();
             }
         }
         // Esc backs out of the whole builder.

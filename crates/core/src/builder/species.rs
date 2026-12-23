@@ -361,8 +361,7 @@ pub fn reset_lineage_choices(core: &mut Core) {
 }
 
 /// Choose a species: clears the legacy subrace / XPHB lineage choices and
-/// fetches the species' lineage list from the server. Returns `false`, without
-/// a fetch, when it is already chosen.
+/// loads the species' lineages. Returns `false` when it is already chosen.
 pub fn select_race(core: &mut Core, race_id: i32) -> bool {
     if core.builder.race_id == Some(race_id) {
         return false;
@@ -372,8 +371,7 @@ pub fn select_race(core: &mut Core, race_id: i32) -> bool {
     core.builder.lineage_id = None;
     core.builder.race_lineage_id = None;
     reset_lineage_choices(core);
-    let rt = core.rt.clone();
-    match rt.block_on(core.client.get_race_lineages(race_id)) {
+    match core.lineages_of(race_id) {
         Ok(lineages) => core.builder.race_lineages = lineages,
         Err(e) => {
             tracing::error!("Failed to fetch lineages for race {race_id}: {e}");
