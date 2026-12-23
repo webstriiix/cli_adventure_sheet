@@ -84,15 +84,11 @@ pub fn weapon_damage(item: &Item, ability_mod: i32) -> String {
         "B" => " Bludgeoning",
         "P" => " Piercing",
         "S" => " Slashing",
-        "R" => "Your reach is 5 ft. longer with this weapon, including for Opportunity Attacks.",
+        "R" => " Radiant",
         "N" => " Necrotic",
-        "F" => {
-            "Choose Strength or Dexterity for the attack. The same modifier applies to the attack roll and the damage roll."
-        }
+        "F" => " Fire",
         "C" => " Cold",
-        "L" => {
-            "Attacking with it in the Attack action allows one extra attack as a Bonus Action with a different Light weapon. That attack's damage leaves out your ability modifier unless it is negative."
-        }
+        "L" => " Lightning",
         "O" => " Force",
         _ => "",
     };

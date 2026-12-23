@@ -14,6 +14,7 @@
 use ratatui::widgets::{ListState, TableState};
 use uuid::Uuid;
 
+use crate::app::dice::{DiceTray, RollMenu};
 use crate::app::import::PreparedImport;
 use crate::app::{AsiMode, FeaturesSubTab, LevelUpPrompt};
 use crate::models::{
@@ -117,6 +118,13 @@ pub struct UiState {
     pub spell_detail_modal: Option<(String, String)>,
     /// `Some((title, body))` while the inventory-item modal is open.
     pub inventory_item_detail_modal: Option<(String, String)>,
+
+    // ── Dice ─────────────────────────────────────────────────────────────────
+    /// The roll on the table, while its popup is open.
+    pub dice: Option<DiceTray>,
+    pub roll_menu: Option<RollMenu>,
+    /// The last results as `(title, total)`, newest first.
+    pub roll_log: Vec<(String, i32)>,
 
     // ── Spell tab UI ─────────────────────────────────────────────────────────
     /// `None` = All, `Some(0)` = cantrips, `Some(1-9)` = spell levels.
@@ -236,6 +244,10 @@ impl Default for UiState {
             actions_detail_modal: None,
             spell_detail_modal: None,
             inventory_item_detail_modal: None,
+
+            dice: None,
+            roll_menu: None,
+            roll_log: Vec::new(),
 
             spell_level_filter: None,
             spell_level_tab_index: 0,

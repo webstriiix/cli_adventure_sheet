@@ -13,6 +13,7 @@ mod headless;
 mod test_env;
 
 use std::io;
+use std::time::{Duration, Instant};
 
 use crossterm::{
     execute,
@@ -21,6 +22,9 @@ use crossterm::{
 use ratatui::{Terminal, backend::CrosstermBackend};
 
 use app::App;
+
+/// Time between two frames of rolling dice.
+const FRAME: Duration = Duration::from_millis(33);
 
 const HELP: &str = "\
 Character sheets for fifth edition games, in the terminal.
@@ -115,8 +119,20 @@ fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let mut last_frame = Instant::now();
     loop {
         terminal.draw(|frame| app.render(frame))?;
+
+        // Dice on the table move between key presses; anything else waits.
+        if app.dice_animating() {
+            if !crossterm::event::poll(FRAME.saturating_sub(last_frame.elapsed()))? {
+                app.tick_dice(last_frame.elapsed().as_secs_f32());
+                last_frame = Instant::now();
+                continue;
+            }
+        } else {
+            last_frame = Instant::now();
+        }
 
         let event = crossterm::event::read()?;
         app.handle_event(event);

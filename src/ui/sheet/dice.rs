@@ -1,0 +1,221 @@
+//! The dice popup and the searchable list of rolls.
+
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
+};
+
+use crate::app::App;
+use crate::app::dice::{DiceTray, RollKind};
+use crate::ui::dice_arena;
+
+/// Dice listed one by one in the result; more than this only shows the sum.
+const MAX_LISTED: usize = 12;
+/// Lines below the tray: result, formula, effect or note, keys.
+const RESULT_LINES: u16 = 4;
+
+fn popup(frame: &mut Frame, area: Rect, width: u16, height: u16, title: &str) -> Rect {
+    let width = width.min(area.width.saturating_sub(2));
+    let height = height.min(area.height);
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(format!(" {title} "))
+        .title_style(bold(Color::Yellow))
+        .border_style(Style::default().fg(Color::Yellow));
+    let inner = block.inner(popup);
+    frame.render_widget(Clear, popup);
+    frame.render_widget(block, popup);
+    inner
+}
+
+fn bold(color: Color) -> Style {
+    Style::default().fg(color).add_modifier(Modifier::BOLD)
+}
+
+fn dim() -> Style {
+    Style::default().fg(Color::DarkGray)
+}
+
+fn key(name: &str, what: &str) -> [Span<'static>; 2] {
+    [
+        Span::styled(name.to_string(), bold(Color::White)),
+        Span::styled(format!(" {what}  "), dim()),
+    ]
+}
+
+pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
+    let Some(dice) = &mut app.ui.dice else { return };
+    let inner = popup(frame, area, 86, 30, &dice.request.title);
+    let [arena, result] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(RESULT_LINES)]).areas(inner);
+
+    // tinhorn places its sparks in cells, so it has to know the size.
+    dice.tray.arena_w = arena.width.into();
+    dice.tray.arena_h = arena.height.into();
+    dice_arena::render(
+        &dice.tray,
+        dice.finished,
+        dice.zoom,
+        arena,
+        frame.buffer_mut(),
+    );
+    frame.render_widget(Paragraph::new(result_lines(dice)).centered(), result);
+}
+
+fn result_lines(dice: &DiceTray) -> Vec<Line<'static>> {
+    if !dice.finished {
+        let mut keys = Vec::from(key("Enter", "skip"));
+        keys.extend(key("Esc", "close"));
+        return vec![
+            Line::from(Span::styled("Rolling...", bold(Color::Yellow))),
+            Line::from(dice.request.label()),
+            Line::from(Span::styled(dice.request.note.clone(), dim())),
+            Line::from(keys),
+        ];
+    }
+
+    let mut result = sum(dice);
+    match dice.natural() {
+        Some(20) => result.push(Span::styled("  NATURAL 20!", bold(Color::Green))),
+        Some(1) => result.push(Span::styled("  NATURAL 1", bold(Color::Red))),
+        _ => {}
+    }
+
+    let last = if dice.effect.is_empty() {
+        Span::styled(dice.request.note.clone(), dim())
+    } else {
+        Span::styled(dice.effect.clone(), Style::default().fg(Color::Yellow))
+    };
+
+    let mut keys = Vec::new();
+    if dice.request.damage.is_some() {
+        if dice.is_critical() {
+            keys.extend(key("d", "critical damage"));
+        } else {
+            keys.extend(key("d", "damage"));
+            keys.extend(key("c", "critical"));
+        }
+    }
+    keys.extend(key("r", "again"));
+    if matches!(dice.request.kind, RollKind::D20(_)) {
+        keys.extend(key("a", "advantage"));
+        keys.extend(key("s", "disadvantage"));
+        keys.extend(key("n", "normal"));
+    }
+    keys.extend(key("Esc", "close"));
+
+    vec![
+        Line::from(result),
+        Line::from(Span::styled(dice.request.label(), dim())),
+        Line::from(last),
+        Line::from(keys),
+    ]
+}
+
+/// The whole sum, "17 + 3 = 20". The die that Advantage leaves out is dimmed in
+/// brackets.
+fn sum(dice: &DiceTray) -> Vec<Span<'static>> {
+    let modifier = dice.tray.modifier;
+    let mut spans = Vec::new();
+    if dice.tray.dice.len() > MAX_LISTED {
+        let rolled = dice.total() - modifier;
+        spans.push(Span::raw(rolled.to_string()));
+    } else {
+        let (kept, dropped): (Vec<_>, Vec<_>) = dice.tray.dice.iter().partition(|d| d.kept);
+        let values: Vec<String> = kept
+            .iter()
+            .map(|d| match d.mult {
+                1 => d.final_value.to_string(),
+                times => format!("{}×{times}", d.final_value),
+            })
+            .collect();
+        spans.push(Span::raw(values.join(" + ")));
+        for die in dropped {
+            spans.push(Span::styled(format!(" ({})", die.final_value), dim()));
+        }
+    }
+    match modifier {
+        0 => {}
+        1.. => spans.push(Span::raw(format!(" + {modifier}"))),
+        _ => spans.push(Span::raw(format!(" - {}", -modifier))),
+    }
+    // A single die without a modifier is its own total.
+    if dice.tray.dice.len() == 1 && modifier == 0 {
+        spans.clear();
+    } else {
+        spans.push(Span::raw(" = "));
+    }
+    spans.push(Span::styled(dice.total().to_string(), bold(Color::Yellow)));
+    if let RollKind::Damage(damage) = &dice.request.kind {
+        spans.push(Span::raw(format!(" {}", damage.kind)));
+    }
+    spans
+}
+
+pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
+    let Some(menu) = &app.roll_menu else { return };
+    let inner = popup(frame, area, 54, 26, "Roll");
+    let [search, hint, list, log, keys] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(1),
+        Constraint::Length(u16::from(!app.roll_log.is_empty())),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+
+    frame.render_widget(
+        Paragraph::new(format!("  {}▌", menu.query)).style(Style::default().fg(Color::Yellow)),
+        search,
+    );
+    frame.render_widget(
+        Paragraph::new("  Search, or type dice such as 2d6+3").style(dim()),
+        hint,
+    );
+
+    let width = usize::from(list.width.saturating_sub(24));
+    let items: Vec<ListItem> = app
+        .roll_choices(&menu.query)
+        .iter()
+        .map(|choice| {
+            let title = format!("{:<width$} ", choice.title);
+            ListItem::new(Line::from(vec![
+                Span::styled(title, Style::default().fg(Color::White)),
+                Span::styled(choice.label(), dim()),
+            ]))
+        })
+        .collect();
+    if items.is_empty() {
+        frame.render_widget(Paragraph::new("   Nothing to roll").style(dim()), list);
+    } else {
+        let mut state = ListState::default().with_selected(Some(menu.selected));
+        let items = List::new(items)
+            .highlight_style(bold(Color::Yellow))
+            .highlight_symbol(" > ");
+        frame.render_stateful_widget(items, list, &mut state);
+    }
+
+    let results: Vec<String> = app
+        .roll_log
+        .iter()
+        .map(|(title, total)| format!("{title} {total}"))
+        .collect();
+    frame.render_widget(
+        Paragraph::new(format!("  Last: {}", results.join(", "))).style(dim()),
+        log,
+    );
+    let mut line = vec![Span::raw("  ")];
+    line.extend(key("Up/Down", "select"));
+    line.extend(key("Enter", "roll"));
+    line.extend(key("Esc", "close"));
+    frame.render_widget(Paragraph::new(Line::from(line)), keys);
+}

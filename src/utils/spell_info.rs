@@ -87,6 +87,22 @@ pub fn spell_effect(spell: &Spell, character_level: i32) -> Option<String> {
     before.contains("regain").then(|| format!("{dice} healing"))
 }
 
+/// Whether the spellcasting modifier is added to the dice of [`spell_effect`],
+/// which leaves it out, as in "{@dice 2d8} plus your spellcasting ability
+/// modifier".
+pub fn adds_spell_modifier(spell: &Spell) -> bool {
+    let text = entries_text(spell);
+    ["{@damage ", "{@dice "]
+        .iter()
+        .find_map(|tag| tag_value(&text, tag))
+        .is_some_and(|(_, after)| {
+            let after = after.trim_start().to_lowercase();
+            ["plus your spellcasting", "+ your spellcasting"]
+                .iter()
+                .any(|p| after.starts_with(p))
+        })
+}
+
 /// Cantrip dice for this level, from "levels 5 ({@damage 2d10}), 11 (...)".
 fn cantrip_upgrade(spell: &Spell, character_level: i32) -> Option<String> {
     let steps = CANTRIP_UPGRADE_LEVELS

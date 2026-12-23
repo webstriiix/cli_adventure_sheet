@@ -332,7 +332,7 @@ impl App {
 
     // ── Attack table ───────────────────────────────────────────────────────
 
-    fn attack_rows(&self) -> Vec<AttackRow> {
+    pub(super) fn attack_rows(&self) -> Vec<AttackRow> {
         let mut weapons = Vec::new();
         let mut unarmed = Vec::new();
         for entry in self.derive_actions() {

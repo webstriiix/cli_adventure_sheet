@@ -21,6 +21,9 @@ provided, so you need a server of your own, or an account on someone else's.
   inspiration, spell slots, concentration, and limited-use features.
 - **Actions**: attacks with their attack bonus and damage, plus actions, bonus
   actions, and reactions.
+- **3D dice**: roll initiative, skills, saves, attacks, damage, spells, hit dice,
+  and death saves, or any dice you type. The result shows the whole sum, such as
+  `17 + 3 = 20`.
 - **Multiclassing and levelling up**: several classes per character, with
   subclass, ability score, and feat choices.
 - **Inventory**: equip and attune items, and keep track of coins.
@@ -105,6 +108,11 @@ The bottom line of each screen shows its keys. The most useful ones:
 | Character list | `Enter` | Open a character or continue a draft |
 | Character list | `e` / `E` | Edit in the builder / edit the raw values |
 | Sheet | `↑` `↓`, `Enter`, `Esc` | Choose a tab, open it, go back |
+| Sheet | `R` | Open the list of rolls, or type dice such as `2d6+3` |
+| Skills, Actions, Spells | `r` | Roll the selected row |
+| Dice | `Enter`, `Esc` | Skip the animation, close |
+| Dice | `r`, `a` / `s` / `n` | Roll again, with advantage / disadvantage / neither |
+| Dice | `d` / `c` | Roll the damage of an attack / of a critical hit |
 | Core Stats | `S` / `L` | Short rest / long rest |
 | Core Stats | `h`, `s` / `d`, `c` | Hit dice, death save success / failure, conditions |
 | Actions | `-` / `+` | Spend / recover a use |
@@ -112,6 +120,13 @@ The bottom line of each screen shows its keys. The most useful ones:
 | Spells | `a`, `p`, `z` | Add, prepare, concentrate |
 | Inventory | `a`, `e`, `t` | Add, equip, attune |
 | Actions, Spells, Inventory | `K` | Show details |
+
+On Features & Traits, `r` recovers a use, so leave the tab with `Esc` before
+pressing `R`.
+
+A death save rolled at 0 HP is marked on the sheet. A hit die is spent and heals
+right away. Other rolls change nothing: spell slots and limited uses are still
+spent by hand. The dice need a terminal with 24-bit color.
 
 ## Importing a character
 
@@ -179,6 +194,11 @@ until you press `Enter` again.
 Logs are kept in `~/.local/state/cli-adventure-sheet` on Linux. A log that
 grows past 1 MB is moved to `<name>.old`. Only your user can read them, but they
 contain character data, so look through them before sharing.
+
+## Credits
+
+The dice physics come from [tinhorn](https://github.com/puradox/tinhorn)
+(MIT or Apache-2.0).
 
 ## License
 
