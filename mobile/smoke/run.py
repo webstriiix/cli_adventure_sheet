@@ -65,8 +65,12 @@ def type_in_field(index, text):
     time.sleep(0.7)
 
 
-def start_app():
-    shell("am", "start", "-W", "-n", f"{PACKAGE}/dev.dioxus.main.MainActivity")
+def start_app(*flags):
+    shell(
+        "am", "start", "-W", *flags,
+        "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+        "-n", f"{PACKAGE}/dev.dioxus.main.MainActivity",
+    )
 
 
 def play(picture):
@@ -118,9 +122,15 @@ def play(picture):
     print("The system dark theme changes while the app is open")
     shell("cmd", "uimode", "night", "yes")
     time.sleep(3)
-    wait_for("Mira Thornwick")
     tap(wait_for("Mira Thornwick"))
     wait_for("Hit points")
+    shell("cmd", "uimode", "night", "no")
+    time.sleep(3)
+    wait_for("Hit points")
+
+    print("Android ends the screens and starts them again")
+    start_app("--activity-clear-task")
+    wait_for("49/69")
 
     print("A new start keeps the login")
     shell("am", "force-stop", PACKAGE)
@@ -134,7 +144,9 @@ def print_app_log(log):
     pids = set(re.findall(rf"Start proc (\d+):{PACKAGE}", log))
     for line in log.splitlines():
         fields = line.split(maxsplit=5)
-        crash = re.search(r"\bF DEBUG\b|AndroidRuntime|RustStdoutStderr", line)
+        crash = re.search(r" F DEBUG | E AndroidRuntime|RustStdoutStderr", line)
+        if "glBind" in line:
+            continue
         if crash or (len(fields) > 4 and fields[2] in pids and fields[4] in "WEF"):
             print(line[:300])
 
