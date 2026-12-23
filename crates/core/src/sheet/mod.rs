@@ -1,6 +1,7 @@
 //! The character sheet: what it shows, and what changes on it.
 
 pub mod actions_view;
+pub mod background;
 pub mod character;
 pub mod class_passives;
 #[cfg(test)]
@@ -18,4 +19,5 @@ pub mod spells;
 pub mod temp_hp;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_sheets;
+pub mod training;
 pub mod weapon_training;

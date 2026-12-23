@@ -290,18 +290,18 @@ fn render_detail(app: &App, frame: &mut Frame, area: Rect, row: Option<&Row>) {
 }
 
 fn detail_lines(spell: &Spell) -> Vec<Line<'static>> {
-    use crate::ui::sheet::spells::{format_casting_time, format_notes, format_range};
+    use crate::utils::spell_info::{short_casting_time, short_notes, short_range};
     let mut lines = vec![
         Line::from(Span::styled(
             format!(
                 "{} · {} · {}",
                 level_label(spell.level),
-                format_casting_time(spell),
-                format_range(spell)
+                short_casting_time(spell),
+                short_range(spell)
             ),
             theme::section_title(),
         )),
-        Line::from(Span::styled(format_notes(spell), theme::muted_text())),
+        Line::from(Span::styled(short_notes(spell), theme::muted_text())),
         Line::from(""),
     ];
     for entry in spell.entries.iter().flatten() {

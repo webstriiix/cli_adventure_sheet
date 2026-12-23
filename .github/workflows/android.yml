@@ -4,7 +4,7 @@ name: Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature-android]
     paths: &paths
       - "mobile/**"
       - "crates/core/**"
