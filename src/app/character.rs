@@ -1,6 +1,7 @@
 use ratatui::widgets::ListState;
 use uuid::Uuid;
 
+use super::refresh::{fetch_sheet, sheet_file};
 use crate::App;
 use crate::app::ClassFeatureSection;
 use crate::app::submission::EditBaseline;
@@ -502,188 +503,44 @@ impl App {
         self.status_msg = "Editing character".to_string();
     }
 
-    /// Fetch the class detail of every non-primary class (skipping failures).
-    fn fetch_extra_class_details(
-        &self,
-        char_classes: &[CharacterClass],
-    ) -> Vec<ClassDetailResponse> {
-        let rt = self.rt.clone();
-        let client = self.client.clone();
-        char_classes
-            .iter()
-            .filter(|cc| !cc.is_primary)
-            .filter_map(|cc| self.classes.iter().find(|cl| cl.id == cc.class_id))
-            .filter_map(|cl| {
-                rt.block_on(client.get_class_detail(&cl.name, &cl.source_slug))
-                    .ok()
-            })
-            .collect()
-    }
-
+    /// Load a character from the server and wait for it, so that the sheet
+    /// shows what was just saved. The saved copy is only the fallback; to open
+    /// a sheet without waiting, see [`App::open_character`].
     pub fn load_character_sheet(&mut self, character_id: Uuid) {
+        // It may have read the character before the last change.
+        self.cancel_sheet_refresh();
         let rt = self.rt.clone();
-        self.status_msg = "Loading character sheet...".into();
+        let saved = self
+            .storage
+            .load_cache::<FullCharacterCache>(&sheet_file(character_id));
 
-        // 1. Try to fetch from API
-        match rt.block_on(self.client.get_character(character_id)) {
-            Ok(c) => {
-                // Find class source slug for detail fetch
-                let first_class_id = c.class_id.unwrap_or(1);
-                let (class_name, class_source) = self
-                    .classes
-                    .iter()
-                    .find(|cl| cl.id == first_class_id)
-                    .map(|cl| (cl.name.clone(), cl.source_slug.clone()))
-                    .unwrap_or_else(|| ("Unknown".into(), "PHB".into()));
-
-                // Fetch character classes from API (includes authoritative subclass data)
-                let char_classes_result = rt.block_on(self.client.get_character_classes(c.id));
-
-                // The sheet response carries the authoritative total level and
-                // proficiency bonus; XP says nothing about the real level.
-                let sheet_result = rt.block_on(self.client.get_character_sheet(c.id));
-                let (total_level, proficiency_bonus) = match &sheet_result {
-                    Ok(sheet) => (Some(sheet.total_level()), Some(sheet.proficiency_bonus)),
-                    Err(_) => (None, None),
-                };
-
-                let level = total_level
-                    .unwrap_or_else(|| crate::models::rules::level_from_xp(c.experience_pts));
-
-                // Parallel fetch all related data
-                let (
-                    feats,
-                    spells,
-                    inventory,
-                    slots,
-                    hit_dice,
-                    detail,
-                    actions,
-                    resources,
-                    profs,
-                    lineage,
-                    spellcasting_slots,
-                    masteries,
-                    optional_features,
-                ) = rt.block_on(async {
-                    tokio::join!(
-                        self.client.get_feats(c.id),
-                        self.client.get_character_spells(c.id),
-                        self.client.get_inventory(c.id),
-                        self.client.get_spell_slots(c.id),
-                        self.client.get_hit_dice(c.id),
-                        self.client.get_class_detail(&class_name, &class_source),
-                        self.client.get_character_actions(c.id),
-                        self.client
-                            .get_class_resources(&class_name, &class_source, level),
-                        self.client.get_proficiencies(c.id),
-                        self.client.get_character_race_lineage(c.id),
-                        self.client.get_spellcasting_slots(c.id),
-                        self.client.get_weapon_masteries(c.id),
-                        self.client.get_character_optional_features(c.id),
-                    )
-                });
-
-                // Build char_classes from API response (authoritative)
-                let char_classes: Vec<CharacterClass> = char_classes_result
-                    .as_ref()
-                    .map(|ccs| {
-                        ccs.iter()
-                            .map(|ccr| CharacterClass {
-                                id: 0,
-                                character_id: c.id,
-                                class_id: ccr.class_id,
-                                level: ccr.level,
-                                is_primary: ccr.is_primary,
-                                subclass_id: ccr.subclass_id,
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-
-                // Extract subclass_name from API response (primary class)
-                let api_subclass_name: String = char_classes_result
-                    .as_ref()
-                    .ok()
-                    .and_then(|ccs: &Vec<CharacterClassResponse>| {
-                        ccs.iter().find(|cc| cc.is_primary)
-                    })
-                    .and_then(|cc| cc.subclass_name.clone())
-                    .unwrap_or_default();
-
-                // Class details for the non-primary classes (multiclass sections).
-                let extra_class_details = self.fetch_extra_class_details(&char_classes);
-
-                // Preserve existing cache's spell_sources, use API data for subclass
-                let filename = format!("char_{}.json", character_id);
-                let existing_cache = self.storage.load_cache::<FullCharacterCache>(&filename);
-
-                let cache = FullCharacterCache {
-                    character: c.clone(),
-                    feats: feats.unwrap_or_default(),
-                    spells: spells.unwrap_or_default(),
-                    inventory: inventory.unwrap_or_default(),
-                    spell_slots: slots.unwrap_or_default(),
-                    hit_dice: hit_dice.unwrap_or_default(),
-                    proficiencies: profs.unwrap_or_default(),
-                    class_detail: detail.ok(),
-                    actions: actions.ok(),
-                    resources: resources.ok(),
-                    spell_sources: existing_cache
-                        .as_ref()
-                        .map(|ec| ec.spell_sources.clone())
-                        .unwrap_or_default(),
-                    subclass_name: api_subclass_name,
-                    char_classes: if !char_classes.is_empty() {
-                        char_classes
-                    } else {
-                        vec![CharacterClass {
-                            id: 0,
-                            character_id: c.id,
-                            class_id: c.class_id.unwrap_or(0),
-                            level,
-                            is_primary: true,
-                            subclass_id: None,
-                        }]
-                    },
-                    char_race_lineage: lineage.ok().flatten(),
-                    total_level,
-                    proficiency_bonus,
-                    extra_class_details,
-                    spellcasting: sheet_result.map(|s| s.spellcasting).unwrap_or_default(),
-                    spellcasting_slots: spellcasting_slots.ok(),
-                    weapon_masteries: masteries
-                        .unwrap_or_default()
-                        .iter()
-                        .filter_map(|m| m.get("mastery_name").and_then(|v| v.as_str()))
-                        .map(str::to_string)
-                        .collect(),
-                    optional_features: optional_features.unwrap_or_default(),
-                };
-
-                // Save to local cache for offline use
-                self.storage.save_cache(&filename, &cache);
-
-                self.apply_character_data(cache);
+        let classes = self.class_refs();
+        let fetched = rt.block_on(fetch_sheet(
+            &self.client,
+            character_id,
+            &classes,
+            saved.clone(),
+        ));
+        match (fetched, saved) {
+            (Ok(mut sheet), _) => {
+                self.save_sheet(character_id, &mut sheet);
+                self.apply_character_data(sheet);
+                self.show_sheet();
                 self.is_offline = false;
                 self.status_msg = "Character sheet loaded.".into();
             }
-            Err(e) => {
-                // 2. Fallback to local cache
-                let filename = format!("char_{}.json", character_id);
-                if let Some(cache) = self.storage.load_cache::<FullCharacterCache>(&filename) {
-                    self.apply_character_data(cache);
-                    self.is_offline = true;
-                    self.status_msg = "Loaded from local cache (Offline).".into();
-                } else {
-                    self.status_msg = format!("Failed to load character: {}", e);
-                }
+            (Err(_), Some(saved)) => {
+                self.apply_character_data(saved);
+                self.show_sheet();
+                self.is_offline = true;
+                self.status_msg = "Loaded from local cache (Offline).".into();
             }
+            (Err(e), None) => self.status_msg = format!("Failed to load character: {e}"),
         }
     }
 
     /// Internal helper to populate the App state with a character's data.
-    fn apply_character_data(&mut self, cache: FullCharacterCache) {
+    pub(super) fn apply_character_data(&mut self, cache: FullCharacterCache) {
         let c = cache.character;
         let first_class_id = c.class_id.unwrap_or(1);
 
@@ -1032,7 +889,10 @@ impl App {
                     class_name,
                 });
         }
+    }
 
+    /// Go to the first tab of the sheet.
+    pub(super) fn show_sheet(&mut self) {
         self.screen = Screen::CharacterSheet;
         self.sheet_tab = SheetTab::CoreStats;
         self.sheet_tab_index = 0;

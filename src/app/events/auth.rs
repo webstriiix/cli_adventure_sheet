@@ -94,7 +94,7 @@ pub fn handle_login_key(app: &mut App, key: KeyEvent) {
                     token: Some(auth.token.clone()),
                 });
 
-                app.fetch_compendium_data();
+                app.load_compendium();
                 app.fetch_characters();
                 app.screen = Screen::CharacterList;
             }

@@ -159,7 +159,8 @@ impl Driver {
         // inside `#[tokio::test]`).
         let rt = tokio::runtime::Runtime::new().expect("headless: tokio runtime");
         let client = ApiClient::with_base_url(base_url.clone());
-        let app = App::new(client, rt.handle().clone());
+        let mut app = App::new(client, rt.handle().clone());
+        app.wait_for_refreshes();
 
         let terminal = Terminal::new(TestBackend::new(width, height)).expect("headless: terminal");
 
@@ -194,6 +195,7 @@ impl Driver {
         let _guard = self._rt.enter();
         let event = Event::Key(KeyEvent::new(code, modifiers));
         self.app.handle_event(event);
+        self.app.wait_for_refreshes();
         self.redraw();
     }
 

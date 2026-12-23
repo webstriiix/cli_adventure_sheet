@@ -22,9 +22,13 @@ use crossterm::{
 use ratatui::{Terminal, backend::CrosstermBackend};
 
 use app::App;
+use models::app_state::Screen;
 
 /// Time between two frames of rolling dice.
 const FRAME: Duration = Duration::from_millis(33);
+
+/// How often to look for data that is loading in the background.
+const REFRESH_POLL: Duration = Duration::from_millis(100);
 
 const HELP: &str = "\
 Character sheets for fifth edition games, in the terminal.
@@ -88,9 +92,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Create a tokio runtime for async API calls (separate from the main thread)
     let rt = tokio::runtime::Runtime::new()?;
 
-    // Connects with the saved login, which takes a while if the server was
-    // asleep, so do it while this message is still visible.
-    println!("Connecting. A server that was asleep can take a minute to answer.");
+    // Without a saved copy this waits for the server, which takes a while if
+    // it was asleep, so do it while this message is still visible.
+    println!("Loading. The first start can take a minute if the server was asleep.");
     let mut app = App::start(server, rt.handle().clone());
 
     // Setup terminal
@@ -121,6 +125,7 @@ fn run_loop(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut last_frame = Instant::now();
     loop {
+        app.poll_refreshes();
         terminal.draw(|frame| app.render(frame))?;
 
         // Dice on the table move between key presses; anything else waits.
@@ -132,6 +137,9 @@ fn run_loop(
             }
         } else {
             last_frame = Instant::now();
+            if app.refreshing() && !crossterm::event::poll(REFRESH_POLL)? {
+                continue;
+            }
         }
 
         let event = crossterm::event::read()?;
@@ -140,8 +148,12 @@ fn run_loop(
         if app.should_quit {
             // Leaving the app mid-wizard keeps the local draft so the user
             // can resume next launch.
-            if app.screen == crate::models::app_state::Screen::CharacterBuilder {
-                let _ = app.save_draft();
+            match app.screen {
+                Screen::CharacterBuilder => {
+                    let _ = app.save_draft();
+                }
+                Screen::CharacterSheet => app.save_open_sheet(),
+                _ => {}
             }
             break;
         }

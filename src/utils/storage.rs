@@ -21,7 +21,7 @@ pub struct Session {
     pub token: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct FullCharacterCache {
     pub character: Character,
     pub feats: Vec<CharacterFeat>,
@@ -185,6 +185,7 @@ pub fn adopt_data_without_server(server_url: &str) {
 
 /// Local data of one server. Tokens, characters and drafts hold ids that mean
 /// nothing, or something else, on another server.
+#[derive(Clone)]
 pub struct StorageManager {
     config_dir: PathBuf,
     cache_dir: PathBuf,
@@ -283,8 +284,19 @@ impl StorageManager {
     pub fn save_cache<T: Serialize>(&self, filename: &str, data: &T) {
         let path = self.cache_path(filename);
         if let Ok(content) = serde_json::to_string_pretty(data) {
-            let _ = fs::write(path, content);
+            // Rename, because closing the app halfway through a write must not
+            // leave a broken file.
+            let unfinished = self.cache_path(&format!("{filename}.part"));
+            if fs::write(&unfinished, content).is_ok() {
+                let _ = fs::rename(unfinished, path);
+            }
         }
+    }
+
+    /// How long ago a cache file was written.
+    pub fn cache_age(&self, filename: &str) -> Option<std::time::Duration> {
+        let written = fs::metadata(self.cache_path(filename)).ok()?.modified();
+        written.ok()?.elapsed().ok()
     }
 
     pub fn load_cache<T: for<'de> Deserialize<'de>>(&self, filename: &str) -> Option<T> {
@@ -303,12 +315,9 @@ impl StorageManager {
     ) -> Option<T> {
         let path = self.cache_path(filename);
         let content = fs::read_to_string(path).ok()?;
-        let value: serde_json::Value = serde_json::from_str(&content).ok()?;
-        let found = value.get("version").and_then(|v| v.as_u64())?;
-        if found != u64::from(expected) {
-            return None;
-        }
-        serde_json::from_value(value).ok()
+        // Read straight into `T`: going through a `Value` doubles the time.
+        let cache: T = serde_json::from_str(&content).ok()?;
+        (cache.cache_version() == expected).then_some(cache)
     }
 }
 
@@ -330,12 +339,10 @@ fn write_private(path: &Path, content: &str) -> io::Result<()> {
 
 /// Types that carry a `version` field usable by
 /// [`StorageManager::load_compendium_cache`].
-#[allow(dead_code)] // trait method kept for API completeness
 pub trait HasCacheVersion {
     fn cache_version(&self) -> u32;
 }
 
-#[allow(dead_code)]
 impl HasCacheVersion for CompendiumCache {
     fn cache_version(&self) -> u32 {
         self.version

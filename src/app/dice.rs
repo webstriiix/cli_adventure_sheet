@@ -530,6 +530,9 @@ impl App {
         if character.current_hp > 0 {
             return "Not at 0 HP, so nothing was marked.".into();
         }
+        if self.sheet_refreshing() {
+            return "Not saved: still getting the latest data from the server.".into();
+        }
         let (mut successes, mut failures) = (self.death_saves_success, self.death_saves_fail);
         if successes >= 3 || failures >= 3 {
             return "Already three marks, so nothing was marked.".into();
@@ -589,6 +592,9 @@ impl App {
             return Err(format!("No d{size} hit dice left."));
         }
         match &self.active_character {
+            _ if self.sheet_refreshing() => {
+                Err("Still getting the latest data from the server.".into())
+            }
             Some(c) if c.current_hp >= c.max_hp => Err("HP is already full.".into()),
             _ => Ok(()),
         }
