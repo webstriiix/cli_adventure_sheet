@@ -14,6 +14,8 @@ use tinhorn_core::dice_geom;
 
 use super::numerals::Numeral;
 
+/// How much of a face its rounded edges take.
+const BEVEL: f32 = 0.10;
 /// Pixels per side of the part of the texture that shows one face.
 const TILE: u32 = 160;
 /// Tiles per row of the texture.
@@ -37,13 +39,13 @@ impl Kind {
     }
 }
 
-pub struct Face {
-    pub normal: Vec3,
-    pub center: Vec3,
+struct Face {
+    normal: Vec3,
+    center: Vec3,
     /// Counterclockwise seen from outside.
     corners: Vec<Vec3>,
     /// Where the top of its number points.
-    pub up: Vec3,
+    up: Vec3,
     /// Radius of the largest circle around the center.
     room: f32,
 }
@@ -77,7 +79,7 @@ impl Face {
         }
     }
 
-    pub fn right(&self) -> Vec3 {
+    fn right(&self) -> Vec3 {
         self.up.cross(self.normal)
     }
 }
@@ -87,24 +89,13 @@ pub struct Shape {
     faces: Vec<Face>,
     /// Number on each face; unused for a d4.
     numbers: Vec<u32>,
-    /// The faces next to each face, with one over the sine of the angle between
-    /// them.
-    neighbors: Vec<Vec<(usize, f32)>>,
-    /// `numbers_mask` and smaller copies of it.
-    masks: OnceLock<Vec<Vec<f32>>>,
-    /// Distance from the center of a face that the texture covers.
-    reach: f32,
 }
 
-/// The color of the numbers on a die. White would be hard to read on a bright
-/// die such as the orange one.
-pub fn ink(body: Vec3) -> Vec3 {
-    let linear = Vec3::from_array(body.to_array().map(|c| c.powf(2.2)));
-    if linear.dot(Vec3::new(0.2126, 0.7152, 0.0722)) > 0.28 {
-        Vec3::splat(0.04)
-    } else {
-        Vec3::ONE
-    }
+/// Triangles with rounded edges.
+pub struct Triangles {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
 }
 
 impl Shape {
@@ -158,93 +149,11 @@ impl Shape {
                 next += 1;
             }
         }
-        let neighbors = faces
-            .iter()
-            .map(|face| {
-                let touches = |other: &Face| {
-                    let shared = |c: &&Vec3| other.corners.iter().any(|o| o.distance(**c) < 0.01);
-                    face.corners.iter().filter(shared).count() == 2
-                };
-                let next = faces.iter().enumerate().filter(|(_, f)| touches(f));
-                next.map(|(i, f)| (i, 1.0 / f.normal.cross(face.normal).length()))
-                    .collect()
-            })
-            .collect();
-        let far = |f: &Face| {
-            f.corners
-                .iter()
-                .map(|c| c.distance(f.center))
-                .fold(0.0, f32::max)
-        };
-        let reach = faces.iter().map(far).fold(0.0, f32::max);
         Self {
             kind,
-            reach,
             faces,
             numbers,
-            neighbors,
-            masks: OnceLock::new(),
         }
-    }
-
-    pub fn faces(&self) -> &[Face] {
-        &self.faces
-    }
-
-    pub fn neighbors(&self, face: usize) -> &[(usize, f32)] {
-        &self.neighbors[face]
-    }
-
-    /// Size of a pixel of the texture.
-    pub fn texel(&self) -> f32 {
-        self.reach / (0.48 * TILE as f32)
-    }
-
-    /// `numbers_mask` and three copies of it, each half as large as the last.
-    fn masks(&self) -> &[Vec<f32>] {
-        self.masks.get_or_init(|| {
-            let mut width = self.texture_size().0 as usize;
-            let mut masks = vec![self.numbers_mask()];
-            for _ in 0..3 {
-                let last = &masks[masks.len() - 1];
-                let half = width / 2;
-                let next = (0..last.len() / 4)
-                    .map(|i| {
-                        let at = i / half * 2 * width + i % half * 2;
-                        (last[at] + last[at + 1] + last[at + width] + last[at + width + 1]) / 4.0
-                    })
-                    .collect();
-                masks.push(next);
-                width = half;
-            }
-            masks
-        })
-    }
-
-    /// Paint the numbers now instead of for the first picture.
-    pub fn paint(&self) {
-        self.masks();
-    }
-
-    /// How much of a number covers a place on a face, given from its center to
-    /// the right and down. `level` picks the copy of the texture.
-    pub fn number_at(&self, face: usize, place: Vec2, level: usize) -> f32 {
-        let mask = &self.masks()[level];
-        let tile = (TILE >> level) as usize;
-        let width = tile * COLUMNS as usize;
-        let columns = COLUMNS as usize;
-        let origin = face / columns * tile * width + face % columns * tile;
-        let last = (tile - 1) as f32;
-        let at = (place / self.reach * 0.48 + 0.5) * tile as f32 - 0.5;
-        let at = at.clamp(Vec2::ZERO, Vec2::splat(last - 0.01));
-        let (x, y) = (at.x as usize, at.y as usize);
-        let (fx, fy) = (at.x - x as f32, at.y - y as f32);
-        let row = |y: usize| {
-            let i = origin + y * width + x;
-            mask[i] + (mask[i + 1] - mask[i]) * fx
-        };
-        let (a, b) = (row(y), row(y + 1));
-        a + (b - a) * fy
     }
 
     /// How to turn the look of the die inside its body, which comes to rest at
@@ -307,17 +216,102 @@ impl Shape {
         [corners[0], corners[1], corners[2], corners[3]]
     }
 
+    /// Distance from the center of a face that the texture covers.
+    fn reach(&self) -> f32 {
+        let all = self.faces.iter();
+        all.flat_map(|f| f.corners.iter().map(|c| c.distance(f.center)))
+            .fold(0.0, f32::max)
+    }
+
+    pub fn triangles(&self) -> Triangles {
+        let mut out = Triangles {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+        };
+        let reach = self.reach();
+        let rows = (self.faces.len() as u32).div_ceil(COLUMNS);
+        // Every face shrinks, and the gaps are closed with strips whose normals
+        // change from one face to the next.
+        let shrunk = |face: &Face, corner: Vec3| corner.lerp(face.center, BEVEL);
+        let uv = |index: usize, point: Vec3| {
+            let face = &self.faces[index];
+            let offset = point - face.center;
+            let inside = Vec2::new(offset.dot(face.right()), -offset.dot(face.up)) / reach;
+            let tile = Vec2::new(
+                (index as u32 % COLUMNS) as f32,
+                (index as u32 / COLUMNS) as f32,
+            );
+            ((tile + 0.5 + inside * 0.48) / Vec2::new(COLUMNS as f32, rows as f32)).to_array()
+        };
+        let mut triangle = |points: [(usize, Vec3); 3]| {
+            let [a, b, c] = points.map(|(_, p)| p);
+            let outward = (b - a).cross(c - a).dot(a + b + c) > 0.0;
+            let order = if outward { [0, 1, 2] } else { [0, 2, 1] };
+            for i in order {
+                let (face, point) = points[i];
+                out.positions.push(point.to_array());
+                out.normals.push(self.faces[face].normal.to_array());
+                out.uvs.push(uv(face, point));
+            }
+        };
+        let same = |a: Vec3, b: Vec3| a.distance(b) < 0.01;
+
+        for (i, face) in self.faces.iter().enumerate() {
+            let inner: Vec<Vec3> = face.corners.iter().map(|c| shrunk(face, *c)).collect();
+            for k in 1..inner.len() - 1 {
+                triangle([(i, inner[0]), (i, inner[k]), (i, inner[k + 1])]);
+            }
+            for (k, &a) in face.corners.iter().enumerate() {
+                let b = face.corners[(k + 1) % face.corners.len()];
+                for (j, other) in self.faces.iter().enumerate().skip(i + 1) {
+                    let shares = |p: Vec3| other.corners.iter().any(|c| same(*c, p));
+                    if shares(a) && shares(b) {
+                        let (a1, b1) = (shrunk(face, a), shrunk(face, b));
+                        let (a2, b2) = (shrunk(other, a), shrunk(other, b));
+                        triangle([(i, a1), (i, b1), (j, b2)]);
+                        triangle([(i, a1), (j, b2), (j, a2)]);
+                    }
+                }
+            }
+        }
+
+        // The corners, where three or more faces meet.
+        let mut corners: Vec<Vec3> = Vec::new();
+        for corner in self.faces.iter().flat_map(|f| &f.corners) {
+            if corners.iter().any(|c| same(*c, *corner)) {
+                continue;
+            }
+            corners.push(*corner);
+            let axis = corner.normalize();
+            let side = axis.any_orthonormal_vector();
+            let mut around: Vec<(usize, Vec3)> = self
+                .faces
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.corners.iter().any(|c| same(*c, *corner)))
+                .map(|(i, f)| (i, shrunk(f, *corner)))
+                .collect();
+            let angle = |p: Vec3| p.dot(axis.cross(side)).atan2(p.dot(side));
+            around.sort_by(|a, b| angle(a.1).total_cmp(&angle(b.1)));
+            for k in 1..around.len().saturating_sub(1) {
+                triangle([around[0], around[k], around[k + 1]]);
+            }
+        }
+        out
+    }
+
     /// Size of the texture in pixels.
-    fn texture_size(&self) -> (u32, u32) {
+    pub fn texture_size(&self) -> (u32, u32) {
         let rows = (self.faces.len() as u32).div_ceil(COLUMNS);
         (TILE * COLUMNS, TILE * rows)
     }
 
     /// How much of each pixel of the texture a number covers, 0 to 1.
-    fn numbers_mask(&self) -> Vec<f32> {
+    pub fn numbers_mask(&self) -> Vec<f32> {
         let (width, height) = self.texture_size();
         let mut mask = vec![0.0f32; (width * height) as usize];
-        let reach = self.reach;
+        let reach = self.reach();
         let d4 = (self.kind.sides == 4).then(|| self.d4_corners());
         for (index, face) in self.faces.iter().enumerate() {
             // (number, center, direction of its top, height), on the face.

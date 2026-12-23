@@ -285,7 +285,7 @@ impl DiceTray {
         self.natural() == Some(20)
     }
 
-    pub fn animating(&self) -> bool {
+    fn animating(&self) -> bool {
         !self.finished || self.zoom < 1.0 || !self.tray.particles.is_empty()
     }
 }

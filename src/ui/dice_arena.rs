@@ -1,21 +1,37 @@
-//! Where the camera is, and the dice tray as block characters for terminals that
-//! cannot show images.
+//! Draws the 3D dice tray with block characters, for computers without a GPU, and
+//! turns Bevy's pictures into block characters for terminals without images.
+//!
+//! Without Bevy, every sample of the picture is a ray from tinhorn's camera. A die is convex,
+//! so a ray enters it through the last of the planes facing the ray; the
+//! distance to the next plane at that point says how close the edge is. That
+//! needs no triangles, no depth buffer and no GPU.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Color, Modifier, Style},
 };
 use tinhorn_core::app::{App as Tray, Die};
-use tinhorn_core::physics::DIE_R;
+use tinhorn_core::dice_geom::mesh_for;
+use tinhorn_core::physics::{DIE_R, HX, HY, HZ};
 use tinhorn_core::view_math::{Camera, Projection, arena_aspect, live_camera, project_to_cell};
 
 use crate::dice_scene::Picture;
 
+/// A cell shows 2x2 pixels, and each pixel averages this many samples from top
+/// to bottom, which makes a sample square.
+const SAMPLES: usize = 2;
+/// Width of the wooden rim around the felt.
+const RIM: f32 = 0.22;
+/// Width of the bright line along the edges of a die.
+const EDGE: f32 = 0.022;
 /// How far the camera follows the dice while they roll, as part of the zoom.
 const FOLLOW: f32 = 0.45;
 
+const FELT: Vec3 = Vec3::new(0.07, 0.25, 0.20);
+const WOOD: Vec3 = Vec3::new(0.34, 0.20, 0.11);
+const ROOM: Vec3 = Vec3::new(0.04, 0.04, 0.06);
 const GOLD: Vec3 = Vec3::new(1.0, 0.80, 0.30);
 
 /// The die that Advantage or Disadvantage leaves out.
@@ -43,6 +59,92 @@ const DIGITS: [[u8; 5]; 10] = [
     [7, 5, 7, 5, 7],
     [7, 5, 7, 1, 7],
 ];
+
+/// One face plane of a die, in the die's own space.
+struct Plane {
+    normal: Vec3,
+    distance: f32,
+}
+
+struct Body {
+    center: Vec3,
+    inverse: Quat,
+    planes: Vec<Plane>,
+    color: Vec3,
+}
+
+impl Body {
+    fn new(die: &Die, finished: bool) -> Self {
+        let mut planes: Vec<Plane> = Vec::new();
+        for vertex in &mesh_for(die.sides).vertices {
+            if !planes.iter().any(|p| p.normal.dot(vertex.normal) > 0.999) {
+                planes.push(Plane {
+                    normal: vertex.normal,
+                    distance: vertex.normal.dot(vertex.position) * DIE_R,
+                });
+            }
+        }
+        Self {
+            center: die.pos,
+            inverse: die.rot.inverse(),
+            planes,
+            color: die_color(die, finished),
+        }
+    }
+
+    /// Distance along the ray and the color where it hits.
+    fn hit(&self, eye: Vec3, ray: Vec3, light: Vec3) -> Option<(f32, Vec3)> {
+        let to_center = self.center - eye;
+        let along = to_center.dot(ray);
+        if to_center.length_squared() - along * along > DIE_R * DIE_R {
+            return None;
+        }
+        let origin = self.inverse * -to_center;
+        let direction = self.inverse * ray;
+        let (mut enter, mut leave, mut face) = (f32::MIN, f32::MAX, 0);
+        for (i, plane) in self.planes.iter().enumerate() {
+            let speed = plane.normal.dot(direction);
+            let gap = plane.distance - plane.normal.dot(origin);
+            if speed.abs() < 1e-6 {
+                if gap < 0.0 {
+                    return None;
+                }
+            } else if speed < 0.0 {
+                if gap / speed > enter {
+                    enter = gap / speed;
+                    face = i;
+                }
+            } else {
+                leave = leave.min(gap / speed);
+            }
+        }
+        if enter > leave || enter <= 0.0 {
+            return None;
+        }
+
+        let point = origin + direction * enter;
+        let to_edge = self
+            .planes
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != face)
+            .map(|(_, p)| {
+                // Along the face, not straight to the plane: the faces of a d20
+                // meet at a flat angle.
+                let slope = p.normal.dot(self.planes[face].normal);
+                (p.distance - p.normal.dot(point)) / (1.0 - slope * slope).max(1e-4).sqrt()
+            })
+            .fold(f32::MAX, f32::min);
+        let normal = self.inverse.inverse() * self.planes[face].normal;
+        let lit = 0.30 + 0.80 * normal.dot(light).max(0.0);
+        let shine = (light - ray).normalize().dot(normal).max(0.0).powi(24) * 0.35;
+        let mut color = self.color * lit + Vec3::splat(shine);
+        if to_edge < EDGE {
+            color = color.lerp(self.color + Vec3::splat(0.30), 0.55);
+        }
+        Some((enter, color))
+    }
+}
 
 pub fn die_color(die: &Die, finished: bool) -> Vec3 {
     if finished && !die.kept {
@@ -99,13 +201,85 @@ pub fn camera(tray: &Tray, aspect: f32, zoom: f32) -> Camera {
     camera
 }
 
-/// Draw a picture over `area` with 2x2 pixels per cell. `finished` shows the
-/// values.
+/// Felt, rim and room, with the shadows of the dice on them.
+fn table(eye: Vec3, ray: Vec3, bodies: &[Body], light: Vec3) -> Vec3 {
+    if ray.y > -1e-4 {
+        return ROOM;
+    }
+    let point = eye + ray * ((-HY - eye.y) / ray.y);
+    let (over_x, over_z) = (point.x.abs() - HX, point.z.abs() - HZ);
+    let over = over_x.max(over_z);
+    if over > RIM {
+        return ROOM;
+    }
+    let mut color = if over > 0.0 {
+        // Lighter toward the middle of the rim, so it looks rounded.
+        WOOD * (1.3 - 1.4 * (over / RIM - 0.5).abs())
+    } else {
+        // Darker near the rim.
+        FELT * (0.70 + 0.45 * (-over).min(1.2) / 1.2)
+    };
+    for body in bodies {
+        let height = (body.center.y + HY).max(0.0);
+        let x = point.x - (body.center.x - light.x / light.y * height);
+        let z = point.z - (body.center.z - light.z / light.y * height);
+        // Higher dice have a wider and weaker shadow.
+        let radius = DIE_R * (1.0 + 0.35 * height);
+        let near = 1.0 - (x * x + z * z).sqrt() / radius;
+        if near > 0.0 {
+            color *= 1.0 - (near * 2.0).min(1.0) * 0.65 / (1.0 + 0.5 * height);
+        }
+    }
+    color
+}
+
+/// Draw the tray over `area`. `finished` shows the values and `zoom` (0 to 1)
+/// moves the camera to the dice.
+pub fn render(tray: &Tray, finished: bool, zoom: f32, area: Rect, buf: &mut Buffer) {
+    if area.is_empty() {
+        return;
+    }
+    let (cols, rows) = (f32::from(area.width), f32::from(area.height));
+    let (width, height) = (area.width as usize * 2, area.height as usize * 2);
+    let aspect = arena_aspect(cols, rows);
+    let camera = camera(tray, aspect, zoom);
+    let forward = (camera.target - camera.position).normalize();
+    let right = forward.cross(camera.up).normalize();
+    let up = right.cross(forward);
+    let Projection::Perspective { fov_y, .. } = camera.projection;
+    let tan = (fov_y / 2.0).tan();
+    let light = Vec3::new(-0.45, 1.0, 0.40).normalize();
+    let glow = tray.flash() * 0.25;
+    let bodies: Vec<Body> = tray.dice.iter().map(|d| Body::new(d, finished)).collect();
+
+    let mut pixels = vec![Vec3::ZERO; width * height];
+    for (i, pixel) in pixels.iter_mut().enumerate() {
+        let (px, py) = (i % width, i / width);
+        for sample in 0..SAMPLES {
+            let x = (px as f32 + 0.5) / width as f32 * 2.0 - 1.0;
+            let sub = (sample as f32 + 0.5) / SAMPLES as f32;
+            let y = 1.0 - (py as f32 + sub) / height as f32 * 2.0;
+            let ray = (forward + right * (x * tan * aspect) + up * (y * tan)).normalize();
+            let color = bodies
+                .iter()
+                .filter_map(|b| b.hit(camera.position, ray, light))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map_or_else(
+                    || table(camera.position, ray, &bodies, light),
+                    |(_, color)| color,
+                );
+            *pixel += color.lerp(GOLD, glow);
+        }
+        *pixel /= SAMPLES as f32;
+    }
+    paint(tray, finished, &camera, pixels, area, buf);
+}
+
+/// Draw a picture from Bevy over `area`.
 pub fn render_picture(
     tray: &Tray,
     finished: bool,
     picture: &Picture,
-    camera: &Camera,
     area: Rect,
     buf: &mut Buffer,
 ) {
@@ -134,7 +308,7 @@ pub fn render_picture(
             pixels.push(sum / count);
         }
     }
-    paint(tray, finished, camera, pixels, area, buf);
+    paint(tray, finished, &picture.camera, pixels, area, buf);
 }
 
 /// Put 2x2 pixels per cell on the screen, with the values and sparks on top.
