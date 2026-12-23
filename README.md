@@ -234,9 +234,16 @@ the Bevy scene is adapted from its arena (MIT or Apache-2.0).
 
 ## License
 
-The source is available under the Business Source License 1.1. Personal,
-educational, and other non-commercial use is free. Commercial use needs
-permission. The license changes to MIT on 2030-01-01. See [LICENSE](LICENSE).
+Copyright (C) 2026 Surya Wiguna (WebStriix)
+
+Adventure Sheets is free software under the
+[GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`), without
+any warranty. You may use, change, share and sell it. If you share a changed
+version, or let people use one over a network, you must give those people its
+source code under the same license.
+
+Versions up to 0.9.0 were released under the Business Source License 1.1 and
+keep the terms in their own `LICENSE` file.
 
 ## Disclaimer
 

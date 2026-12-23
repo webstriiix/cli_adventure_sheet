@@ -2,6 +2,7 @@
 name = "adventure_sheet_core"
 version = "0.1.0"
 edition = "2024"
+license = "AGPL-3.0-only"
 rust-version = "1.97.1"
 description = "Rules, data and server access of Adventure Sheets, without any screen"
 publish = false
