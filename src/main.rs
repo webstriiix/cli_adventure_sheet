@@ -26,9 +26,6 @@ use app::App;
 use models::app_state::Screen;
 use ui::dice_screen::DiceScreen;
 
-/// Time between two frames of rolling dice.
-const FRAME: Duration = Duration::from_millis(33);
-
 /// How often to look for data that is loading in the background.
 const REFRESH_POLL: Duration = Duration::from_millis(100);
 
@@ -40,8 +37,8 @@ Usage: cli_adventure_sheet [--help | --version]
 
 Environment:
   CAD_API_URL  server address for this run, instead of the saved one
-  CAD_DICE     how to draw the dice, instead of choosing by terminal and GPU:
-               image, blocks, or simple (without the GPU)
+  CAD_DICE     how to show the dice, instead of choosing by terminal: image or
+               blocks
 
 Logs are kept in ~/.local/state/cli-adventure-sheet on Linux.";
 
@@ -132,17 +129,14 @@ fn run_loop(
     let mut last_frame = Instant::now();
     loop {
         app.poll_refreshes();
-        if app.screen == Screen::CharacterSheet {
-            // Takes a moment, so it is ready before the first roll.
-            app.dice_screen.start();
-        }
         terminal.draw(|frame| app.render(frame))?;
         app.dice_screen.flush(terminal.backend_mut())?;
 
         // Dice on the table move between key presses; anything else waits.
         let moving = app.dice_animating();
+        let frame = app.dice_screen.frame();
         if moving || app.dice_screen.pending() {
-            if !crossterm::event::poll(FRAME.saturating_sub(last_frame.elapsed()))? {
+            if !crossterm::event::poll(frame.saturating_sub(last_frame.elapsed()))? {
                 if moving {
                     app.tick_dice(last_frame.elapsed().as_secs_f32());
                 }

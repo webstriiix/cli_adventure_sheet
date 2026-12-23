@@ -9,8 +9,6 @@ arch=('x86_64')
 url='https://github.com/webstriiix/cli_adventure_sheet'
 license=('LicenseRef-custom')
 depends=('glibc' 'libgcc')
-optdepends=('vulkan-icd-loader: detailed 3D dice'
-            'vulkan-driver: detailed 3D dice')
 provides=("cli-adventure-sheet=$pkgver")
 conflicts=('cli-adventure-sheet')
 options=('!debug')

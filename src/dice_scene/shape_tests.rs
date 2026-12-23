@@ -122,11 +122,11 @@ fn numbers_are_not_mirrored() {
 
     // The texture lies on the die the right way around as well.
     for sides in [4, 6, 8, 10, 12, 20] {
-        let mesh = Shape::get(Kind::new(sides, 1)).triangles();
-        let faces = mesh.normals.chunks(3).zip(mesh.uvs.chunks(3));
-        for (_, uvs) in faces.filter(|(n, _)| n[0] == n[1] && n[1] == n[2]) {
-            let [a, b, c] = [0, 1, 2].map(|i| Vec2::from_array(uvs[i]));
-            assert!((b - a).perp_dot(c - a) < 0.0, "d{sides}");
+        for face in Shape::get(Kind::new(sides, 1)).faces() {
+            assert!(
+                face.right().cross(face.up).dot(face.normal) > 0.99,
+                "d{sides}"
+            );
         }
     }
 }
