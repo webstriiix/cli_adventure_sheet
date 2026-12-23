@@ -42,14 +42,14 @@ pub fn sheet_file(character_id: Uuid) -> String {
 }
 
 /// A request that runs while the app stays usable. Dropping it cancels it.
-struct Job<T> {
+pub(crate) struct Job<T> {
     result: Receiver<Result<T, String>>,
     task: tokio::task::AbortHandle,
     started: Instant,
 }
 
 impl<T: Send + 'static> Job<T> {
-    fn start(
+    pub(crate) fn start(
         rt: &tokio::runtime::Handle,
         work: impl Future<Output = Result<T, String>> + Send + 'static,
     ) -> Self {
@@ -68,7 +68,7 @@ impl<T: Send + 'static> Job<T> {
     }
 
     /// The result, once there is one.
-    fn poll(&self) -> Option<Result<T, String>> {
+    pub(crate) fn poll(&self) -> Option<Result<T, String>> {
         match self.result.try_recv() {
             Ok(done) => Some(done),
             Err(TryRecvError::Empty) => None,
@@ -118,6 +118,7 @@ impl Core {
         self.refreshes.list.is_some()
             || self.refreshes.sheet.is_some()
             || self.refreshes.compendium.is_some()
+            || self.reference.loading()
     }
 
     /// Whether the open sheet is a saved copy that the server has not confirmed.
@@ -175,6 +176,7 @@ impl Core {
     /// Forget running refreshes, whose results belong to an older state.
     pub fn cancel_refreshes(&mut self) {
         self.refreshes = Refreshes::default();
+        self.reference.cancel();
     }
 
     pub fn cancel_list_refresh(&mut self) {
@@ -299,6 +301,7 @@ impl Core {
 
     /// Take over what has arrived since the last call.
     pub fn poll_refreshes(&mut self, showing: Showing) -> Refreshed {
+        self.poll_reference();
         let mut refreshed = Refreshed::default();
         if let Some(done) = self.refreshes.list.as_ref().and_then(Job::poll) {
             self.refreshes.list = None;

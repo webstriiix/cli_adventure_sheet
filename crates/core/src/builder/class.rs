@@ -488,9 +488,7 @@ pub fn ensure_class_detail(core: &mut Core, class_id: i32) {
     else {
         return;
     };
-    let rt = core.rt.clone();
-    let client = core.client.clone();
-    if let Ok(detail) = rt.block_on(client.get_class_detail(&name, &source)) {
+    if let Ok(detail) = core.class_detail_of(class_id, &name, &source) {
         core.class_detail = Some(detail);
     }
 }

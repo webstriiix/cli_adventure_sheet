@@ -45,6 +45,8 @@ pub struct Core {
     pub storage: StorageManager,
     pub is_offline: bool,
     pub(crate) refreshes: refresh::Refreshes,
+    /// Rules that the builder asks the server for.
+    pub(crate) reference: crate::builder::reference::Reference,
     /// The server comes from the environment and cannot be changed here.
     pub server_fixed: bool,
 
@@ -179,6 +181,7 @@ impl Core {
             storage,
             is_offline,
             refreshes: refresh::Refreshes::default(),
+            reference: Default::default(),
             server_fixed: false,
 
             status_msg: String::new(),
