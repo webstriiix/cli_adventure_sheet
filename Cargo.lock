@@ -1448,7 +1448,7 @@ dependencies = [
 
 [[package]]
 name = "cli_adventure_sheet"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "base64",
  "bevy",

@@ -1,6 +1,6 @@
 [package]
 name = "cli_adventure_sheet"
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 # Bevy needs it.
 rust-version = "1.97.1"
