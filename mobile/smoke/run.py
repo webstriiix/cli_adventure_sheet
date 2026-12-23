@@ -116,10 +116,9 @@ def play(picture):
     if keyboard:
         shell("input", "keyevent", "BACK")
         wait_for_keyboard(shown=False)
-    button = wait_for("^Damage$")
-    tap(button)
-    print(f"Tapped Damage at {button}, then saw {[text for text, *_ in nodes() if text][:12]}")
-    wait_for("Took 8 damage: 49/69")
+    tap(wait_for("^Damage$"))
+    # The message about it can be gone before a slow emulator reports it.
+    wait_for("Hit points 49 / 69")
     picture("after-damage")
 
     print("Every tab opens")
@@ -136,7 +135,7 @@ def play(picture):
     tap(wait_for("^Items$"))
     tap(wait_for("Ring of Tea"))
     tap(wait_for("Equip$"))
-    wait_for("Item equipped")
+    wait_for("● Equipped")
     picture("item")
     shell("input", "keyevent", "BACK")
     time.sleep(1)
