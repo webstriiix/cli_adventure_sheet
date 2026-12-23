@@ -10,6 +10,7 @@ use ratatui::{
 
 use crate::app::App;
 use crate::app::dice::{DiceTray, RollKind};
+use crate::ui::dice_screen::panel;
 
 /// Dice listed one by one in the result; more than this only shows the sum.
 const MAX_LISTED: usize = 12;
@@ -19,20 +20,24 @@ const RESULT_LINES: u16 = 4;
 fn popup(frame: &mut Frame, area: Rect, width: u16, height: u16, title: &str) -> Rect {
     let width = width.min(area.width.saturating_sub(2));
     let height = height.min(area.height);
-    let popup = Rect::new(
+    let area = Rect::new(
         area.x + (area.width - width) / 2,
         area.y + (area.height - height) / 2,
         width,
         height,
     );
+    framed(frame, area, title)
+}
+
+fn framed(frame: &mut Frame, area: Rect, title: &str) -> Rect {
     let block = Block::default()
         .borders(Borders::ALL)
         .title(format!(" {title} "))
         .title_style(bold(Color::Yellow))
         .border_style(Style::default().fg(Color::Yellow));
-    let inner = block.inner(popup);
-    frame.render_widget(Clear, popup);
-    frame.render_widget(block, popup);
+    let inner = block.inner(area);
+    frame.render_widget(Clear, area);
+    frame.render_widget(block, area);
     inner
 }
 
@@ -54,6 +59,12 @@ fn key(name: &str, what: &str) -> [Span<'static>; 2] {
 pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
     let ui = &mut app.ui;
     let Some(dice) = &mut ui.dice else { return };
+    if let Some(throw) = &dice.throw {
+        ui.dice_screen.render_over(dice, throw, area);
+        let inner = framed(frame, panel(area), &dice.request.title);
+        frame.render_widget(Paragraph::new(result_lines(dice)).centered(), inner);
+        return;
+    }
     let inner = popup(frame, area, 86, 30, &dice.request.title);
     let [arena, result] =
         Layout::vertical([Constraint::Min(0), Constraint::Length(RESULT_LINES)]).areas(inner);

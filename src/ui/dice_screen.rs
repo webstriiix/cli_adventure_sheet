@@ -2,14 +2,20 @@
 //! characters, or the app's own renderer when there is no such picture.
 
 use std::io::{self, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use ratatui::{buffer::Buffer, layout::Rect};
-use tinhorn_core::view_math::arena_aspect;
+use glam::{Vec2, Vec3};
+use ratatui::{
+    buffer::Buffer,
+    layout::{Rect, Size},
+};
+use tinhorn_core::physics::DIE_R;
+use tinhorn_core::view_math::{Camera, Projection, arena_aspect};
 
 use crate::app::dice::DiceTray;
+use crate::app::dice_table::{Surface, Throw};
 use crate::dice_scene::shape::Kind;
-use crate::dice_scene::{DiceScene, DieView, View};
+use crate::dice_scene::{DiceScene, DieView, Piece, View};
 use crate::ui::dice_arena;
 use crate::ui::dice_image::{self, SharedFiles};
 
@@ -20,6 +26,9 @@ const BLOCK_SCALE: u32 = 4;
 /// Time between two frames of rolling dice.
 const IMAGE_FRAME: Duration = Duration::from_millis(16);
 const BLOCK_FRAME: Duration = Duration::from_millis(33);
+
+/// The result of dice that roll over the whole app.
+const PANEL: Size = Size::new(64, 6);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Output {
@@ -37,6 +46,8 @@ struct Wanted {
     /// Empty when this image is on the screen already.
     rgb: Vec<u8>,
     size: (u32, u32),
+    /// Not empty for dice over the whole app.
+    pieces: Vec<Piece>,
 }
 
 #[derive(Default)]
@@ -52,6 +63,8 @@ pub struct DiceScreen {
     wanted: Option<Wanted>,
     /// Area and serial of the image on the screen.
     shown: Option<(Rect, u64)>,
+    /// Images sent for the dice on the screen, and when the first and last were.
+    sent: Option<(u32, Instant, Instant)>,
     /// Where images are handed to the terminal, `None` to send them as text.
     files: Option<SharedFiles>,
 }
@@ -96,6 +109,58 @@ impl DiceScreen {
         self.visible && self.scene.as_ref().is_some_and(DiceScene::pending)
     }
 
+    /// The screen, when dice can roll over the whole app: that takes a terminal
+    /// that shows images and Bevy, which must have started.
+    pub fn surface(&mut self) -> Option<Surface> {
+        if self.output != Output::Image {
+            return None;
+        }
+        let scene = self.scene.as_mut()?;
+        // The warm-up picture is only looked for when there is a roll.
+        scene.receive();
+        if !scene.ready() {
+            return None;
+        }
+        let (cells, cell) = cells()?;
+        let panel = panel(Rect::from((ratatui::layout::Position::ORIGIN, cells)));
+        let pixels = |x: u16, y: u16| {
+            Vec2::new(
+                (u32::from(x) * cell.0) as f32,
+                (u32::from(y) * cell.1) as f32,
+            )
+        };
+        Some(Surface {
+            size: pixels(cells.width, cells.height),
+            panel: (pixels(panel.x, panel.y), pixels(panel.width, panel.height)),
+        })
+    }
+
+    /// Draw the dice of `throw` over the whole app.
+    pub fn render_over(&mut self, dice: &DiceTray, throw: &Throw, area: Rect) {
+        self.drawn = true;
+        let (Some(scene), Some((cells, cell))) = (&mut self.scene, cells()) else {
+            return;
+        };
+        scene.show(view_over(dice, throw, (cells, cell)));
+        scene.receive();
+        // A picture of the popup has no pieces.
+        let Some(picture) = scene.latest().filter(|p| !p.pieces.is_empty()) else {
+            return;
+        };
+        let rgb = if self.shown == Some((area, picture.serial)) {
+            Vec::new()
+        } else {
+            picture.rgb.clone()
+        };
+        self.wanted = Some(Wanted {
+            area,
+            serial: picture.serial,
+            rgb,
+            size: (picture.width, picture.height),
+            pieces: picture.pieces.clone(),
+        });
+    }
+
     /// Draw the tray over `area`.
     pub fn render(&mut self, dice: &DiceTray, area: Rect, buf: &mut Buffer) {
         if area.is_empty() {
@@ -123,6 +188,7 @@ impl DiceScreen {
                     serial: picture.serial,
                     rgb,
                     size: (picture.width, picture.height),
+                    pieces: Vec::new(),
                 });
                 dice_arena::sparks(&dice.tray, &picture.camera, area, buf);
             }
@@ -141,13 +207,25 @@ impl DiceScreen {
             && let Some(scene) = &mut self.scene
         {
             scene.clear();
+            if let Some((count, first, last)) = self.sent.take() {
+                tracing::info!("{count} dice pictures in {:?}", last - first);
+            }
         }
         match self.wanted.take() {
             Some(image) => {
                 if !image.rgb.is_empty() {
                     let files = self.files.as_mut();
-                    dice_image::show(out, &image.rgb, image.size, image.area, files)?;
+                    match cells() {
+                        Some(cells) if !image.pieces.is_empty() => {
+                            let Wanted { rgb, pieces, .. } = &image;
+                            dice_image::show_pieces(out, rgb, image.size, pieces, cells, files)?;
+                        }
+                        _ => dice_image::show(out, &image.rgb, image.size, image.area, files)?,
+                    }
                     self.shown = Some((image.area, image.serial));
+                    let now = Instant::now();
+                    let (count, first, _) = self.sent.unwrap_or((0, now, now));
+                    self.sent = Some((count + 1, first, now));
                 }
             }
             None if self.shown.take().is_some() => dice_image::remove(out)?,
@@ -169,6 +247,82 @@ impl DiceScreen {
     }
 }
 
+/// Where the result is while dice roll over the whole app.
+pub fn panel(area: Rect) -> Rect {
+    let width = PANEL.width.min(area.width);
+    let height = PANEL.height.min(area.height);
+    Rect::new(area.right() - width, area.bottom() - height, width, height)
+}
+
+/// The size of the terminal in cells, and of a cell in pixels.
+fn cells() -> Option<(Size, (u32, u32))> {
+    let size = crossterm::terminal::window_size().ok()?;
+    let width = size.width.checked_div(size.columns)?;
+    let height = size.height.checked_div(size.rows)?;
+    let cell = (u32::from(width), u32::from(height));
+    (width > 0 && height > 0).then_some((Size::new(size.columns, size.rows), cell))
+}
+
+/// The dice side by side, seen from above.
+fn view_over(dice: &DiceTray, throw: &Throw, (cells, cell): (Size, (u32, u32))) -> View {
+    /// Pixels per unit of the scene.
+    const UNIT: f32 = 200.0;
+    /// So far away that no die is seen from its side.
+    const DISTANCE: f32 = 100.0;
+
+    let screen = Vec2::new(
+        (u32::from(cells.width) * cell.0) as f32,
+        (u32::from(cells.height) * cell.1) as f32,
+    );
+    let spots = throw.spots(screen);
+    // Room for moving a die by part of a pixel.
+    let square = 2 * throw.largest().ceil() as u32 + 4;
+    let columns = (dice.tray.dice.len() as f32).sqrt().ceil().max(1.0) as u32;
+    let rows = (dice.tray.dice.len() as u32).div_ceil(columns).max(1);
+    let (width, height) = (columns * square, rows * square);
+    let middle = Vec2::new(width as f32, height as f32) / 2.0;
+
+    let mut views = Vec::new();
+    let mut pieces = Vec::new();
+    for (i, (spot, die)) in spots.iter().zip(&dice.tray.dice).enumerate() {
+        let from = (i as u32 % columns * square, i as u32 / columns * square);
+        let corner = spot.center - square as f32 / 2.0;
+        let to = corner.floor();
+        let in_picture = Vec2::new(from.0 as f32, from.1 as f32) + spot.center - to - middle;
+        views.push(DieView {
+            position: Vec3::new(in_picture.x, 0.0, in_picture.y) / UNIT,
+            rotation: spot.rotation,
+            radius: spot.radius / UNIT,
+            kind: Kind::new(die.sides, die.final_value),
+            color: dice_arena::die_color(die, dice.finished),
+        });
+        pieces.push(Piece {
+            from,
+            to: (to.x as i32, to.y as i32),
+            size: square,
+            layer: (spot.radius * 8.0) as i32,
+        });
+    }
+    View {
+        dice: views,
+        camera: Camera {
+            position: Vec3::Y * DISTANCE,
+            target: Vec3::ZERO,
+            up: Vec3::NEG_Z,
+            projection: Projection::Perspective {
+                fov_y: 2.0 * (middle.y / UNIT / DISTANCE).atan(),
+                near: DISTANCE / 2.0,
+                far: DISTANCE * 2.0,
+            },
+        },
+        flash: 0.0,
+        width,
+        height,
+        numbers: true,
+        pieces,
+    }
+}
+
 fn view(dice: &DiceTray, area: Rect, output: Output) -> View {
     let tray = &dice.tray;
     let (cols, rows) = (u32::from(area.width), u32::from(area.height));
@@ -186,6 +340,7 @@ fn view(dice: &DiceTray, area: Rect, output: Output) -> View {
             .map(|(die, turn)| DieView {
                 position: die.pos,
                 rotation: die.rot * *turn,
+                radius: DIE_R,
                 kind: Kind::new(die.sides, die.final_value),
                 color: dice_arena::die_color(die, dice.finished),
             })
@@ -196,6 +351,7 @@ fn view(dice: &DiceTray, area: Rect, output: Output) -> View {
         height: rows * scale * 2,
         // Block characters are too coarse for them.
         numbers: output == Output::Image,
+        pieces: Vec::new(),
     }
 }
 

@@ -144,8 +144,9 @@ spent by hand. The dice need a terminal with 24-bit color.
 
 [Bevy](https://bevy.org) draws the dice on the GPU, which needs a Vulkan driver.
 Without one the app uses a simpler renderer of its own, and nothing else changes.
-In kitty, Ghostty and WezTerm the dice are a real image; other terminals, tmux
-and screen get block characters. The image has a number on every face, and the
+In kitty, Ghostty and WezTerm the dice roll over the whole app and bounce off the
+edges of the window; other terminals, tmux and screen get a popup with block
+characters. The image has a number on every face, and the
 face on top is the roll; a d4 is read at its top corner. Block characters are too
 coarse for that, so they show the rolled value over the die. Set `CAD_DICE` to
 choose yourself:

@@ -30,6 +30,8 @@ tracing-appender = "0.2"
 # the app itself where there is no GPU.
 tinhorn-core = "0.2"
 glam = "0.33"
+# The version of tinhorn-core, for dice that roll over the whole app.
+rapier3d = "0.34"
 # Only the renderer: no window, sound or input, so it links no system library and
 # looks for Vulkan while running.
 bevy = { version = "0.20.1", default-features = false, features = [
