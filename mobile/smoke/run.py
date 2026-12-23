@@ -134,6 +134,16 @@ def play(picture):
     wait_for("Hit points")
     shell("settings", "put", "secure", "font_weight_adjustment", "0")
 
+    print("The system colors change, which starts the screens again")
+    before = shell("pidof", PACKAGE).strip()
+    colors = '{"android.theme.customization.system_palette":"00AA55",' \
+        '"android.theme.customization.color_source":"preset"}'
+    shell("settings", "put", "secure", "theme_customization_overlay_packages", f"'{colors}'")
+    time.sleep(8)
+    wait_for("Mira Thornwick")
+    print(f"Process {before} before, {shell('pidof', PACKAGE).strip()} after")
+    picture("new-colors")
+
     print("Swiped away from the recent apps, and opened again")
     tasks = shell("dumpsys", "activity", "activities")
     task = re.search(rf"Task\{{\w+ #(\d+) .*{re.escape(PACKAGE)}", tasks)
