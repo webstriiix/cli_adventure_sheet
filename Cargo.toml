@@ -2,6 +2,8 @@
 name = "cli_adventure_sheet"
 version = "0.8.1"
 edition = "2024"
+# Bevy needs it.
+rust-version = "1.97.1"
 
 [features]
 # Headless driver: an in-process TUI driver (TestBackend) for scenarios.
@@ -24,9 +26,25 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 tracing = "0.1"
 tracing-subscriber = "0.3"
 tracing-appender = "0.2"
-# Physics and geometry of the 3D dice. It has no renderer: the app draws them.
+# Physics and geometry of the 3D dice. It has no renderer: Bevy draws them, or
+# the app itself where there is no GPU.
 tinhorn-core = "0.2"
 glam = "0.33"
+# Only the renderer: no window, sound or input, so it links no system library and
+# looks for Vulkan while running.
+bevy = { version = "0.20.1", default-features = false, features = [
+  "std",
+  "async_executor",
+  "multi_threaded",
+  "bevy_asset",
+  "bevy_render",
+  "bevy_core_pipeline",
+  "bevy_pbr",
+  "zstd_rust",
+] }
+# Pictures for terminals with the kitty graphics protocol.
+base64 = "0.22"
+flate2 = "1.1"
 
 [profile.release]
 strip = true

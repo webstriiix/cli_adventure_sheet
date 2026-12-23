@@ -1,6 +1,7 @@
-//! Draws the 3D dice tray with block characters.
+//! Draws the 3D dice tray with block characters, for computers without a GPU, and
+//! turns Bevy's pictures into block characters for terminals without images.
 //!
-//! Every sample of the picture is a ray from tinhorn's camera. A die is convex,
+//! Without Bevy, every sample of the picture is a ray from tinhorn's camera. A die is convex,
 //! so a ray enters it through the last of the planes facing the ray; the
 //! distance to the next plane at that point says how close the edge is. That
 //! needs no triangles, no depth buffer and no GPU.
@@ -16,6 +17,8 @@ use tinhorn_core::dice_geom::mesh_for;
 use tinhorn_core::physics::{DIE_R, HX, HY, HZ};
 use tinhorn_core::view_math::{Camera, Projection, arena_aspect, live_camera, project_to_cell};
 
+use crate::dice_scene::Picture;
+
 /// A cell shows 2x2 pixels, and each pixel averages this many samples from top
 /// to bottom, which makes a sample square.
 const SAMPLES: usize = 2;
@@ -30,6 +33,9 @@ const FELT: Vec3 = Vec3::new(0.07, 0.25, 0.20);
 const WOOD: Vec3 = Vec3::new(0.34, 0.20, 0.11);
 const ROOM: Vec3 = Vec3::new(0.04, 0.04, 0.06);
 const GOLD: Vec3 = Vec3::new(1.0, 0.80, 0.30);
+
+/// The die that Advantage or Disadvantage leaves out.
+const DROPPED: Vec3 = Vec3::splat(0.22);
 
 const DICE_COLORS: [Vec3; 6] = [
     Vec3::new(0.80, 0.16, 0.20),
@@ -78,16 +84,11 @@ impl Body {
                 });
             }
         }
-        let mut color = DICE_COLORS[die.color_idx % DICE_COLORS.len()];
-        // The die that Advantage or Disadvantage leaves out.
-        if finished && !die.kept {
-            color = Vec3::splat(0.22);
-        }
         Self {
             center: die.pos,
             inverse: die.rot.inverse(),
             planes,
-            color,
+            color: die_color(die, finished),
         }
     }
 
@@ -145,6 +146,14 @@ impl Body {
     }
 }
 
+pub fn die_color(die: &Die, finished: bool) -> Vec3 {
+    if finished && !die.kept {
+        DROPPED
+    } else {
+        DICE_COLORS[die.color_idx % DICE_COLORS.len()]
+    }
+}
+
 /// The camera tinhorn places its sparks with.
 fn base_camera(tray: &Tray, aspect: f32) -> Camera {
     live_camera(
@@ -157,7 +166,7 @@ fn base_camera(tray: &Tray, aspect: f32) -> Camera {
 }
 
 /// tinhorn's camera moved toward the dice, all the way once they stopped.
-fn camera(tray: &Tray, aspect: f32, zoom: f32) -> Camera {
+pub fn camera(tray: &Tray, aspect: f32, zoom: f32) -> Camera {
     let mut camera = base_camera(tray, aspect);
     let zoom = zoom * zoom * (3.0 - 2.0 * zoom);
     let zoom = FOLLOW + (1.0 - FOLLOW) * zoom;
@@ -254,12 +263,64 @@ pub fn render(tray: &Tray, finished: bool, zoom: f32, area: Rect, buf: &mut Buff
         }
         *pixel /= SAMPLES as f32;
     }
+    paint(tray, finished, &camera, pixels, area, buf);
+}
+
+/// Draw a picture from Bevy over `area`.
+pub fn render_picture(
+    tray: &Tray,
+    finished: bool,
+    picture: &Picture,
+    area: Rect,
+    buf: &mut Buffer,
+) {
+    if area.is_empty() {
+        return;
+    }
+    let (width, height) = (area.width as usize * 2, area.height as usize * 2);
+    let (from_width, from_height) = (picture.width as usize, picture.height as usize);
+    // The source pixels of one pixel; at least one, and never past the edge.
+    let span = |i: usize, count: usize, size: usize| {
+        let start = (i * size / count).min(size - 1);
+        start..((i + 1) * size / count).clamp(start + 1, size)
+    };
+    let mut pixels = Vec::with_capacity(width * height);
+    for y in 0..height {
+        for x in 0..width {
+            let (mut sum, mut count) = (Vec3::ZERO, 0.0);
+            for row in span(y, height, from_height) {
+                for col in span(x, width, from_width) {
+                    let i = (row * from_width + col) * 3;
+                    let [r, g, b] = [0, 1, 2].map(|c| f32::from(picture.rgb[i + c]));
+                    sum += Vec3::new(r, g, b);
+                    count += 255.0;
+                }
+            }
+            pixels.push(sum / count);
+        }
+    }
+    paint(tray, finished, &picture.camera, pixels, area, buf);
+}
+
+/// Put 2x2 pixels per cell on the screen, with the values and sparks on top.
+fn paint(
+    tray: &Tray,
+    finished: bool,
+    camera: &Camera,
+    mut pixels: Vec<Vec3>,
+    area: Rect,
+    buf: &mut Buffer,
+) {
+    let (cols, rows) = (f32::from(area.width), f32::from(area.height));
+    let width = area.width as usize * 2;
+    let Projection::Perspective { fov_y, .. } = camera.projection;
+    let tan = (fov_y / 2.0).tan();
 
     // The values: large digits when the die has room for them, else plain text.
     let mut labels = Vec::new();
     if finished {
         for die in &tray.dice {
-            let Some((x, y)) = project_to_cell(&camera, die.pos, cols, rows) else {
+            let Some((x, y)) = project_to_cell(camera, die.pos, cols, rows) else {
                 continue;
             };
             let text = die.final_value.to_string();
@@ -307,11 +368,17 @@ pub fn render(tray: &Tray, finished: bool, zoom: f32, area: Rect, buf: &mut Buff
         }
     }
 
+    sparks(tray, camera, area, buf);
+}
+
+pub fn sparks(tray: &Tray, camera: &Camera, area: Rect, buf: &mut Buffer) {
+    let (cols, rows) = (f32::from(area.width), f32::from(area.height));
     // Sparks start at a die as tinhorn's own camera sees it.
     let spark_die = tray.crit_dice().chain(tray.fumble_dice()).next();
+    let base = base_camera(tray, arena_aspect(cols, rows));
     let shift = spark_die.and_then(|die| {
-        let (x, y) = project_to_cell(&camera, die.pos, cols, rows)?;
-        let (from_x, from_y) = project_to_cell(&base_camera(tray, aspect), die.pos, cols, rows)?;
+        let (x, y) = project_to_cell(camera, die.pos, cols, rows)?;
+        let (from_x, from_y) = project_to_cell(&base, die.pos, cols, rows)?;
         Some((x - from_x, y - from_y))
     });
     let (shift_x, shift_y) = shift.unwrap_or_default();
@@ -332,7 +399,7 @@ pub fn render(tray: &Tray, finished: bool, zoom: f32, area: Rect, buf: &mut Buff
 }
 
 /// Color of the number on a die. The best and worst face of a d20 stand out.
-fn ink(die: &Die) -> Vec3 {
+pub fn ink(die: &Die) -> Vec3 {
     match (die.kept, die.sides, die.final_value) {
         (false, ..) => Vec3::splat(0.55),
         (_, 20, 20) => GOLD,

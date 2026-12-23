@@ -230,7 +230,7 @@ pub struct DiceTray {
 }
 
 impl DiceTray {
-    fn new(request: RollRequest) -> Self {
+    pub fn new(request: RollRequest) -> Self {
         Self {
             tray: Tray::new(request.expr()),
             request,

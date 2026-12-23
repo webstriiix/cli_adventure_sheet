@@ -23,6 +23,7 @@ use crate::models::{
     },
     compendium::ClassDetailResponse,
 };
+use crate::ui::dice_screen::DiceScreen;
 use crate::widgets::text_input::TextInputState;
 
 // ── UiState ───────────────────────────────────────────────────────────────────
@@ -122,6 +123,8 @@ pub struct UiState {
     // ── Dice ─────────────────────────────────────────────────────────────────
     /// The roll on the table, while its popup is open.
     pub dice: Option<DiceTray>,
+    /// Draws the popup's picture, and holds what that takes.
+    pub dice_screen: DiceScreen,
     pub roll_menu: Option<RollMenu>,
     /// The last results as `(title, total)`, newest first.
     pub roll_log: Vec<(String, i32)>,
@@ -246,6 +249,7 @@ impl Default for UiState {
             inventory_item_detail_modal: None,
 
             dice: None,
+            dice_screen: DiceScreen::default(),
             roll_menu: None,
             roll_log: Vec::new(),
 
