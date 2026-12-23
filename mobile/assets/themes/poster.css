@@ -39,6 +39,14 @@
   --deep: color-mix(in srgb, var(--accent) 62%, #000);
   isolation: isolate;
   background: var(--accent);
+
+  /* The dice: white paper, and the second kind of a roll in the class color. */
+  --die: #fff;
+  --die-ink: #000;
+  --die-line: var(--accent);
+  --die-two: var(--accent);
+  --die-two-ink: #fff;
+  --die-two-line: #fff;
 }
 .app[data-class="artificer"] { --accent: #a34700; }
 .app[data-class="barbarian"] { --accent: #1440d8; }
@@ -115,7 +123,7 @@ body {
 }
 .bar h1 { font-size: 17px; line-height: 1.6; }
 /* A name that is too long ends after a whole letter. */
-.bar .cut > span { display: inline; margin-right: .2em; }
+.bar .cut > span { display: inline; margin-right: .4em; }
 .bar .cut i { padding-inline: .07em; }
 .bar p { font-size: 15px; }
 .back { font: 400 40px/1 Anton, sans-serif; }
@@ -359,7 +367,22 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
 .picker .plain:disabled { background: none; }
 .dialog-hp strong { font: 400 44px/1 Anton, sans-serif; }
 
-.dice.open { background: rgb(0 0 0 / 72%); }
+/* Rays, and a black strip that the dice roll over. */
+.dice.open {
+  background: repeating-conic-gradient(from 4deg at 50% 38%, var(--accent) 0 9deg, var(--deep) 9deg 18deg);
+}
+.app:not(.calm) .dice.open { animation: poster-open .23s cubic-bezier(.3, 0, .2, 1); }
+@keyframes poster-open {
+  from { clip-path: polygon(0 52%, 100% 40%, 100% 42%, 0 54%); }
+  to { clip-path: polygon(0 0, 100% -20%, 100% 100%, 0 120%); }
+}
+.dice.open::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #000;
+  clip-path: polygon(0 17%, 100% 9%, 100% 60%, 0 68%);
+}
 .dice-result { padding-top: 22px; border: 0; clip-path: polygon(0 18px, 58% 4px, 62% 14px, 100% 0, 100% 100%, 0 100%); }
 .dice-result h2 { font: 400 20px/1.2 Anton, sans-serif; }
 .dice-sum { margin: 0; font: italic 900 27px/1.2 "Barlow Condensed", sans-serif; }

@@ -13,6 +13,8 @@ use glam::Vec2;
 use serde_json::json;
 use uuid::Uuid;
 
+/// Width in pixels of the soft edge around the numbers. `assets/dice.js` knows it.
+const EDGE: f32 = 16.0;
 /// Bright enough for dark numbers, such as the orange die.
 const BRIGHT: f32 = 0.5;
 
@@ -33,13 +35,15 @@ pub struct Dice {
 }
 
 impl Dice {
-    /// Roll over a table of this size in pixels.
-    pub fn roll(request: RollRequest, size: (f32, f32), serial: u64) -> Self {
+    /// Roll over a table of this size in pixels. `largest` is how much larger than
+    /// normal a few dice may be.
+    pub fn roll(request: RollRequest, size: (f32, f32), largest: f32, serial: u64) -> Self {
         let seed = Uuid::new_v4().as_u64_pair().0;
         let Rolled { tray, thrown } = Rolled::new(request.expr(), seed);
         let surface = Surface {
             size: Vec2::new(size.0.max(100.0), size.1.max(100.0)),
             panel: (Vec2::ZERO, Vec2::ZERO),
+            largest,
         };
         let throw = Throw::new(&tray.dice, thrown, surface, seed);
         let looks: Vec<_> = tray
@@ -55,6 +59,7 @@ impl Dice {
                     "color": color.to_array(),
                     "ink": if color.dot(glam::Vec3::new(0.3, 0.59, 0.11)) > BRIGHT { 0.04 } else { 1.0 },
                     "rest": dice::color(die, true).to_array(),
+                    "kept": die.kept,
                 })
             })
             .collect();
@@ -123,7 +128,7 @@ fn look(kind: Kind) -> Arc<str> {
         .flat_map(|((position, normal), uv)| [&position[..], normal, uv].concat());
     let (width, height) = shape.texture_size();
     let numbers: Vec<u8> = shape
-        .numbers_mask()
+        .numbers_edge(EDGE)
         .iter()
         .map(|cover| (cover * 255.0).round() as u8)
         .collect();
@@ -161,7 +166,7 @@ mod tests {
     #[test]
     fn the_page_gets_every_die_in_every_step() {
         let request = RollRequest::new("Roll", RollKind::Custom("2d20kh1+d100+3".into()));
-        let dice = Dice::roll(request, (412.0, 660.0), 4);
+        let dice = Dice::roll(request, (412.0, 660.0), 2.0, 4);
         let throw: serde_json::Value = serde_json::from_str(&dice.throw).unwrap();
         assert_eq!(throw["serial"], 4);
         let looks: Vec<_> = throw["dice"].as_array().unwrap().iter().collect();

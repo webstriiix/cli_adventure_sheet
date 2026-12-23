@@ -4,6 +4,7 @@
 // Messages to the app: { need: name of a look }, { done: serial }.
 
 const NUMBERS = 8; // per die and step
+const EDGE = 16; // Width in pixels of the soft edge around the numbers.
 const LONGEST_FRAME = 0.05; // Seconds that one frame can leave out.
 
 const DIE_VERTEX = `
@@ -15,6 +16,7 @@ const DIE_VERTEX = `
   uniform vec4 rotation;
   varying vec3 facing;
   varying vec2 at;
+  varying float seam;
   vec3 turn(vec3 v) {
     return v + 2.0 * cross(rotation.xyz, cross(rotation.xyz, v) + rotation.w * v);
   }
@@ -30,18 +32,33 @@ const DIE_VERTEX = `
     );
     facing = turn(normal);
     at = uv;
+    // What lies between two faces has no place on the texture.
+    seam = uv.x < 0.003 ? 1.0 : 0.0;
   }`;
 
 const DIE_PIXEL = `
   precision mediump float;
   uniform vec3 color;
-  uniform float ink;
+  uniform vec3 ink;
+  uniform vec3 line;
+  uniform float light;
+  uniform float paper; // 1.0 for flat sides with lines between them
+  uniform float bold;  // pixels
   uniform sampler2D numbers;
   varying vec3 facing;
   varying vec2 at;
+  varying float seam;
   void main() {
     vec3 n = normalize(facing);
-    vec3 body = mix(color, vec3(ink), texture2D(numbers, at).r);
+    float inside = (texture2D(numbers, at).r - 0.5) * ${EDGE}.0;
+    float number = clamp(inside + bold + 0.5, 0.0, 1.0);
+    if (paper > 0.5) {
+      float lit = max(dot(n, normalize(vec3(-0.45, 0.80, -0.40))), 0.0);
+      vec3 side = mix(color * mix(0.42, 1.0, lit * lit), ink, number);
+      gl_FragColor = vec4(mix(side, line, step(0.5, seam)) * light, 1.0);
+      return;
+    }
+    vec3 body = mix(color, ink, number);
     float lamp = max(dot(n, normalize(vec3(-0.45, 0.80, -0.40))), 0.0);
     float back = max(dot(n, normalize(vec3(0.70, 0.30, 0.65))), 0.0);
     vec3 light = vec3(0.34, 0.36, 0.42)
@@ -78,6 +95,7 @@ function bytes(text) {
 class Table {
   constructor(canvas) {
     this.canvas = canvas;
+    this.pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     this.reset();
     canvas.addEventListener("webglcontextlost", (event) => event.preventDefault());
     canvas.addEventListener("webglcontextrestored", () => this.reset());
@@ -169,6 +187,34 @@ class Table {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   }
 
+  /// A color of the theme, or null if it does not set this one.
+  color(name) {
+    const text = getComputedStyle(this.canvas).getPropertyValue(name).trim();
+    if (!text) return null;
+    this.pen.fillStyle = text;
+    this.pen.fillRect(0, 0, 1, 1);
+    return Array.from(this.pen.getImageData(0, 0, 1, 1).data.slice(0, 3), (v) => v / 255);
+  }
+
+  /// Gives the dice the colors of the theme. A theme that sets `--die` gets dice
+  /// of paper; the others get solid ones in the colors of the app.
+  dress(dice) {
+    const color = this.color("--die");
+    if (!color) {
+      return dice.map((die) => ({ ...die, ink: [die.ink, die.ink, die.ink], line: [0, 0, 0] }));
+    }
+    const first = { color, ink: this.color("--die-ink"), line: this.color("--die-line") };
+    const other = {
+      color: this.color("--die-two"),
+      ink: this.color("--die-two-ink"),
+      line: this.color("--die-two-line"),
+    };
+    return dice.map((die) => {
+      const look = String(die.color) === String(dice[0].color) ? first : other;
+      return { ...die, ...look, rest: look.color, dim: die.kept ? 1 : 0.4, paper: 1, bold: 2 };
+    });
+  }
+
   /// `spots` has the numbers of every die.
   draw(size, dice, spots, atRest) {
     const gl = this.gl;
@@ -194,14 +240,18 @@ class Table {
     gl.uniform2f(this.die.uniform("size"), ...size);
     spots.forEach(([x, y, radius, height, ...rotation], i) => {
       if (radius === 0) return;
-      const { look, color, ink, rest } = dice[i];
+      const { look, color, ink, line, rest, dim = 1, paper = 0, bold = 0 } = dice[i];
       const { buffer, count, texture } = this.looks.get(look);
       this.attributes(this.die, buffer, [["position", 3], ["normal", 3], ["uv", 2]]);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.uniform4f(this.die.uniform("spot"), x, y, radius, height);
       gl.uniform4f(this.die.uniform("rotation"), ...rotation);
       gl.uniform3f(this.die.uniform("color"), ...(atRest ? rest : color));
-      gl.uniform1f(this.die.uniform("ink"), ink);
+      gl.uniform3f(this.die.uniform("ink"), ...ink);
+      gl.uniform3f(this.die.uniform("line"), ...line);
+      gl.uniform1f(this.die.uniform("light"), atRest ? dim : 1);
+      gl.uniform1f(this.die.uniform("paper"), paper);
+      gl.uniform1f(this.die.uniform("bold"), bold);
       gl.drawArrays(gl.TRIANGLES, 0, count);
     });
   }
@@ -278,15 +328,16 @@ while (true) {
   try {
     if (message.throw) {
       const thrown = JSON.parse(message.throw);
+      table ??= new Table(document.getElementById("dice-table"));
       rolling = {
         ...thrown,
+        dice: table.dress(thrown.dice),
         frames: new Float32Array(bytes(thrown.frames).buffer),
         time: 0,
         before: null,
         skip: false,
         done: false,
       };
-      table ??= new Table(document.getElementById("dice-table"));
       table.clear();
       ask();
     } else if (message.look) {

@@ -140,6 +140,7 @@ impl DiceScreen {
         Some(Surface {
             size: pixels(cells.width, cells.height),
             panel: (pixels(panel.x, panel.y), pixels(panel.width, panel.height)),
+            largest: 1.0,
         })
     }
 

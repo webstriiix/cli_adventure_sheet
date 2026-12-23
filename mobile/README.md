@@ -40,6 +40,11 @@ All themes share the same screens. A theme is a style sheet and an entry in
    [`src/screens/moment.rs`](src/screens/moment.rs). Each has four empty `b`
    elements to shape, and most have a text. Without rules they stay hidden.
 
+5. The 3D dice are red, blue and so on by themselves. Set `--die`, `--die-ink`, and
+   `--die-line` for flat dice in colors of your own, and `--die-two`,
+   `--die-two-ink`, and `--die-two-line` for the second kind of dice in a roll.
+   `dice_size` in `THEMES` is how large a single die may be.
+
 Only add fonts, drawings, and names that may be shared freely.
 
 ## Trying the screens on a computer

@@ -33,6 +33,9 @@ pub struct Theme {
     ///
     /// [`Moment::Turn`]: crate::screens::moment::Moment::Turn
     pub turn: u32,
+    /// How much larger than normal a few dice may be. What they look like is up to
+    /// the style sheet.
+    pub dice_size: f32,
 }
 
 struct Font {
@@ -84,6 +87,7 @@ pub static THEMES: [Theme; 2] = [
         cut_titles: true,
         figure: true,
         turn: 190,
+        dice_size: 1.9,
     },
     Theme {
         id: "plain",
@@ -94,6 +98,7 @@ pub static THEMES: [Theme; 2] = [
         cut_titles: false,
         figure: false,
         turn: 0,
+        dice_size: 1.0,
     },
 ];
 

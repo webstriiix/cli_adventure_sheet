@@ -322,6 +322,13 @@ impl Shape {
 
     /// How much of each pixel of the texture a number covers, 0 to 1.
     pub fn numbers_mask(&self) -> Vec<f32> {
+        self.numbers_edge(1.0)
+    }
+
+    /// Like `numbers_mask`, but the edge of a number is `softness` pixels wide.
+    /// Its middle, 0.5, is where the number ends, so numbers can be drawn bolder
+    /// later.
+    pub fn numbers_edge(&self, softness: f32) -> Vec<f32> {
         let (width, height) = self.texture_size();
         let mut mask = vec![0.0f32; (width * height) as usize];
         let reach = self.reach();
@@ -367,7 +374,8 @@ impl Shape {
                         let point = ((tile - 0.5) / 0.48 * reach - center) / size;
                         // Undo the rotation of the number.
                         let point = Vec2::new(point.dot(top.perp()), -point.dot(top));
-                        let cover = (0.5 - numeral.distance(point) * pixels).clamp(0.0, 1.0);
+                        let cover =
+                            (0.5 - numeral.distance(point) * pixels / softness).clamp(0.0, 1.0);
                         let i = ((origin.1 + y) * width + origin.0 + x) as usize;
                         mask[i] = mask[i].max(cover);
                     }
