@@ -1,0 +1,27 @@
+[package]
+name = "adventure_sheet_core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+description = "Rules, data and server access of Adventure Sheets, without any screen"
+publish = false
+
+[features]
+# For the CLI's headless driver.
+headless = []
+# For the tests of apps that use this library: files go to a temporary folder,
+# and a test that would write anywhere else fails.
+test-support = []
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde", "v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "charset", "gzip", "http2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+thiserror = "2"
+directories = "6.0.0"
+once_cell = "1.20"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+tracing = "0.1"

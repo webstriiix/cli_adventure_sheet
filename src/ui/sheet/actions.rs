@@ -7,10 +7,10 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::app::actions_view::{
-    ActionRow, Activation, AttackRow, FeatureRow, SharedPool, SpellRef, Uses, ordinal,
+use adventure_sheet_core::sheet::actions_view::{
+    ActionRow, ActionsSubTab, Activation, AttackRow, FeatureRow, SharedPool, SpellRef, Uses,
+    ordinal,
 };
-use crate::models::app_state::ActionsSubTab;
 
 /// Widths of the attack table: name, range, hit/DC, damage, type. The notes
 /// column takes whatever is left.
@@ -64,7 +64,7 @@ fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn render_rows(app: &mut App, frame: &mut Frame, area: Rect) {
-    let rows = app.action_rows();
+    let rows = app.action_rows(app.actions_sub_tab);
     if rows.is_empty() {
         frame.render_widget(
             Paragraph::new("  No limited-use actions.").style(dim()),

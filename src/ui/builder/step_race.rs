@@ -3,12 +3,13 @@ use super::widgets::{
     render_list_container, split_builder_layout,
 };
 use crate::app::App;
-use crate::app::creature_size::race_sizes;
-use crate::models::RaceLineage;
-use crate::models::app_state::CharacterCreationStep;
 use crate::models::compendium::Race;
 use crate::theme;
 use crate::utils::clean_5etools_markup;
+use adventure_sheet_core::builder::species;
+pub use adventure_sheet_core::builder::species::*;
+use adventure_sheet_core::builder::state::CharacterCreationStep;
+use adventure_sheet_core::sheet::creature_size::race_sizes;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
@@ -17,23 +18,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
 };
-
-const WIZARD_CANTRIPS: &[&str] = &[
-    "Acid Splash",
-    "Chill Touch",
-    "Dancing Lights",
-    "Fire Bolt",
-    "Light",
-    "Mage Hand",
-    "Mending",
-    "Message",
-    "Minor Illusion",
-    "Poison Spray",
-    "Prestidigitation",
-    "Ray of Frost",
-    "Shocking Grasp",
-    "True Strike",
-];
 
 /// Focus zones within the Species step.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,7 +28,7 @@ enum RaceFocus {
 }
 
 fn get_focus(app: &App) -> RaceFocus {
-    match app.builder.focus_index {
+    match app.builder_ui.focus_index {
         0 => RaceFocus::Search,
         1 => RaceFocus::List,
         _ => RaceFocus::Info,
@@ -66,7 +50,7 @@ fn help_text(app: &App) -> &'static str {
             "[Tab] Switch Panel  [↓/↑] Select Species/Lineage  [Enter] Confirm  [Esc] Back"
         }
         RaceFocus::Info => {
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
                 "[↑/↓] Choose Option  [Enter] Save Choice  [Esc] Cancel"
             } else {
                 "[Tab] Switch Panel  [↑/↓] Select Choice  [PgUp/PgDn] Scroll  [Enter] Expand/Next  [Esc] Back to List"
@@ -76,269 +60,18 @@ fn help_text(app: &App) -> &'static str {
 }
 
 fn reset_lineage_choices(app: &mut App) {
-    app.builder.lineage_spellcasting_ability = None;
-    app.builder.lineage_chosen_cantrip = None;
-    app.builder.keen_senses_choice = None;
-    app.builder.lineage_choice_index = 0;
-    app.builder.species_picker_expanded_choice_idx = usize::MAX;
-    app.builder.species_picker_scroll = 0;
-    app.builder.lineage_list_state.select(Some(0));
-    app.clear_species_choices();
-}
-
-/// Detection helper: whether this race needs Keen Senses choice.
-fn needs_keen_senses(race: &Race) -> bool {
-    // Generic parser: any blob with a required pick (count > 0) needs the
-    // player to choose. Fixed-only grants do not.
-    parse_race_skill_proficiencies(&race.skill_proficiencies).needs_pick()
-}
-
-/// One skill choice offered by a race's `skill_proficiencies` blob.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RaceSkillChoice {
-    /// How many skills to pick (0 = fixed grant, no pick).
-    pub count: usize,
-    /// Allowed skills; empty means "any of the 18 standard skills".
-    pub from: Vec<String>,
-    /// Fixed granted skills (no choice involved).
-    pub fixed: Vec<String>,
-}
-
-impl RaceSkillChoice {
-    /// True when this blob requires the player to make a pick.
-    pub fn needs_pick(&self) -> bool {
-        self.count > 0
-    }
-}
-
-/// Parse `race.skill_proficiencies` into a structured choice.
-///
-/// Known backend shapes (from `GET /races` responses):
-/// - `{"any": N}`                          → pick N from all 18 skills
-/// - `{"choose": {"from": [...], "count"?: N}}` → pick N (default 1) from list
-/// - `{"insight": true, ...}`              → fixed flags, no pick
-/// - an array of the above objects         → merged
-///
-/// Unknown shapes degrade to "no automatic skills" (`count: 0`,
-/// `from: []`, `fixed: []`) — never a panic.
-pub fn parse_race_skill_proficiencies(v: &Option<serde_json::Value>) -> RaceSkillChoice {
-    let Some(v) = v else {
-        return RaceSkillChoice {
-            count: 0,
-            from: Vec::new(),
-            fixed: Vec::new(),
-        };
-    };
-    parse_race_skill_value(v)
-}
-
-fn parse_race_skill_value(v: &serde_json::Value) -> RaceSkillChoice {
-    match v {
-        serde_json::Value::Array(items) => {
-            let mut merged = RaceSkillChoice {
-                count: 0,
-                from: Vec::new(),
-                fixed: Vec::new(),
-            };
-            for it in items {
-                let part = parse_race_skill_value(it);
-                merged.count += part.count;
-                merged.from.extend(part.from);
-                merged.fixed.extend(part.fixed);
-            }
-            merged
-        }
-        serde_json::Value::Object(map) => {
-            let mut out = RaceSkillChoice {
-                count: 0,
-                from: Vec::new(),
-                fixed: Vec::new(),
-            };
-            // `{"any": N}` → pick N from all skills
-            if let Some(n) = map.get("any").and_then(|x| x.as_u64()) {
-                out.count += n as usize;
-                return out; // "any" is exclusive of other keys in known data
-            }
-            // `{"choose": {...}}` → count + from list
-            if let Some(serde_json::Value::Object(cm)) = map.get("choose") {
-                let count = cm.get("count").and_then(|x| x.as_u64()).unwrap_or(1) as usize;
-                let from: Vec<String> = cm
-                    .get("from")
-                    .and_then(|x| x.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|e| e.as_str())
-                            .map(skill_label)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                out.count += count;
-                out.from = from;
-                // Non-object `choose` — unknown shape; degrades (count/from stay 0/[]).
-            }
-            // Fixed boolean flags, e.g. `{"insight": true}`
-            for (k, val) in map {
-                if k == "choose" || k == "any" {
-                    continue;
-                }
-                if val.as_bool() == Some(true) {
-                    out.fixed.push(skill_label(k));
-                }
-            }
-            out
-        }
-        _ => RaceSkillChoice {
-            count: 0,
-            from: Vec::new(),
-            fixed: Vec::new(),
-        },
-    }
-}
-
-fn is_ability_code(value: &str) -> bool {
-    matches!(value.to_ascii_lowercase().as_str(), "int" | "wis" | "cha")
-}
-
-/// Detection helper: whether this lineage needs Spellcasting Ability choice.
-/// In 2024 rules (XPHB), all Elven lineages (High Elf, Wood Elf, Drow), Gnome lineages,
-/// and Tiefling lineages allow choosing INT, WIS, or CHA as the spellcasting ability.
-fn needs_spellcasting_ability(lineage: &RaceLineage) -> bool {
-    let name = lineage.lineage_name.to_lowercase();
-    let ltype = lineage.lineage_type.to_lowercase();
-    if ltype.contains("elven")
-        || ltype.contains("elf")
-        || name.contains("elf")
-        || name.contains("tiefling")
-        || name.contains("gnome")
-    {
-        return true;
-    }
-
-    if lineage.level_1_benefit.is_some()
-        || lineage.level_3_benefit.is_some()
-        || lineage.level_5_benefit.is_some()
-        || lineage.spell_data.is_some()
-    {
-        return true;
-    }
-
-    fn contains_ability(value: &serde_json::Value) -> bool {
-        match value {
-            serde_json::Value::String(text) => is_ability_code(text),
-            serde_json::Value::Array(values) => values.iter().any(contains_ability),
-            serde_json::Value::Object(values) => values.values().any(contains_ability),
-            _ => false,
-        }
-    }
-
-    lineage.ability_data.as_ref().is_some_and(contains_ability)
-}
-
-/// Recursively search for a `choose` string mentioning the `level=0` + `Wizard` filter.
-///
-/// The XPHB 2024 format nests the filter at `known.1._[0].choose` (nested array),
-/// while the legacy format uses `known.1.choose` (plain string). The recursive
-/// search handles both without depending on the exact JSON shape.
-fn has_high_elf_wizard_cantrip_choice(spell: &serde_json::Value) -> bool {
-    fn find_choose(value: &serde_json::Value) -> Option<String> {
-        match value {
-            serde_json::Value::Object(map) => {
-                if let Some(choose) = map.get("choose").and_then(|v| v.as_str()) {
-                    return Some(choose.to_string());
-                }
-                map.values().find_map(find_choose)
-            }
-            serde_json::Value::Array(items) => items.iter().find_map(find_choose),
-            _ => None,
-        }
-    }
-
-    let Some(choose) = find_choose(spell) else {
-        return false;
-    };
-    choose.contains("level=0") && choose.contains("Wizard")
-}
-
-/// Detection helper: whether this High Elf lineage needs Wizard Cantrip choice.
-fn needs_high_elf_cantrip(lineage: &RaceLineage) -> bool {
-    let name = lineage.lineage_name.to_lowercase();
-    if name.contains("high elf") {
-        return true;
-    }
-
-    let spell = lineage.spell_data.as_ref();
-    spell.is_some_and(has_high_elf_wizard_cantrip_choice)
-}
-
-fn current_lineage(app: &App) -> Option<&RaceLineage> {
-    app.builder
-        .race_lineage_id
-        .and_then(|id| app.builder.race_lineages.iter().find(|l| l.id == id))
+    species::reset_lineage_choices(app);
+    app.builder_ui.lineage_choice_index = 0;
+    app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+    app.builder_ui.species_picker_scroll = 0;
+    app.builder_ui.lineage_list_state.select(Some(0));
 }
 
 /// Species rows visible in the left list: the XPHB-only toggle AND the search
 /// query. Every selection path (render, typing, arrows) must use this so the
 /// highlighted row is the race that gets selected.
 fn visible_races(app: &App) -> Vec<Race> {
-    let query = app.builder.race_picker.search.value().to_lowercase();
-    let xphb_only = {
-        let slugs_available = app.races.iter().any(|r| !r.source_slug.is_empty());
-        slugs_available && app.builder.xphb_filter_on
-    };
-    app.races
-        .iter()
-        .filter(|r| {
-            let slug_ok = !xphb_only || r.source_slug.eq_ignore_ascii_case("XPHB");
-            let name_ok = query.is_empty() || r.name.to_lowercase().contains(&query);
-            slug_ok && name_ok
-        })
-        .cloned()
-        .collect()
-}
-
-fn current_race(app: &App) -> Option<&Race> {
-    app.builder
-        .race_id
-        .and_then(|id| app.races.iter().find(|r| r.id == id))
-}
-
-/// Internal picker modal state for Species step choices
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(clippy::enum_variant_names)]
-enum SpeciesSubMode {
-    PickSpellcastingAbility,
-    PickHighElfCantrip,
-    PickKeenSenses,
-}
-
-/// Returns the active submodal that needs user input, if any
-fn active_submode(app: &App) -> Option<SpeciesSubMode> {
-    // Get currently selected lineage (if any)
-    let lineage_id = app.builder.race_lineage_id?;
-    let lineage = app
-        .builder
-        .race_lineages
-        .iter()
-        .find(|l| l.id == lineage_id)?;
-
-    // Get current race (if any)
-    let race_id = app.builder.race_id?;
-    let race = app.races.iter().find(|r| r.id == race_id)?;
-
-    // Check in priority order: spellcasting ability -> cantrip -> keen senses
-    if needs_spellcasting_ability(lineage) && app.builder.lineage_spellcasting_ability.is_none() {
-        return Some(SpeciesSubMode::PickSpellcastingAbility);
-    }
-
-    if needs_high_elf_cantrip(lineage) && app.builder.lineage_chosen_cantrip.is_none() {
-        return Some(SpeciesSubMode::PickHighElfCantrip);
-    }
-
-    if needs_keen_senses(race) && app.builder.keen_senses_choice.is_none() {
-        return Some(SpeciesSubMode::PickKeenSenses);
-    }
-
-    None
+    filtered_races(app, app.builder_ui.race_picker.search.value())
 }
 
 /// Select a race in the Species step: clears the legacy subrace / XPHB lineage
@@ -346,28 +79,15 @@ fn active_submode(app: &App) -> Option<SpeciesSubMode> {
 /// No-op when the race is already selected (avoids a fetch per keystroke
 /// while searching).
 fn select_race(app: &mut App, race_id: i32) {
-    app.builder.species_info_scroll = 0;
-    app.builder.lineage_choice_index = 0;
-    app.builder.species_picker_expanded_choice_idx = usize::MAX;
-    app.builder.species_picker_scroll = 0;
-    app.builder.focus_index = 0;
+    app.builder_ui.species_info_scroll = 0;
+    app.builder_ui.lineage_choice_index = 0;
+    app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+    app.builder_ui.species_picker_scroll = 0;
+    app.builder_ui.focus_index = 0;
     // Reset the lineage picker whenever the species changes.
-    app.builder.lineage_picker.reset();
-    if app.builder.race_id == Some(race_id) {
-        return;
-    }
-    app.builder.race_id = Some(race_id);
-    app.builder.subrace_id = None;
-    app.builder.lineage_id = None;
-    app.builder.race_lineage_id = None;
-    reset_lineage_choices(app);
-    let rt = app.rt.clone();
-    match rt.block_on(app.client.get_race_lineages(race_id)) {
-        Ok(lineages) => app.builder.race_lineages = lineages,
-        Err(e) => {
-            tracing::error!("Failed to fetch lineages for race {race_id}: {e}");
-            app.builder.race_lineages = Vec::new();
-        }
+    app.builder_ui.lineage_picker.reset();
+    if species::select_race(app, race_id) {
+        app.builder_ui.lineage_list_state.select(Some(0));
     }
 }
 
@@ -385,7 +105,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     render_builder_search_bar(
         frame,
         layout.left_search,
-        app.builder.race_picker.search.value(),
+        app.builder_ui.race_picker.search.value(),
         search_focused,
         "Search Species (Tab)",
         "(type to search…)",
@@ -399,12 +119,12 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     // Clamp list selection to filtered length
     let filtered_len = count_filtered_items(app, &filtered_races);
     let selected_idx = app
-        .builder
+        .builder_ui
         .list_state
         .selected()
         .map(|i| i.min(filtered_len.saturating_sub(1)));
-    if selected_idx != app.builder.list_state.selected() {
-        app.builder.list_state.select(selected_idx);
+    if selected_idx != app.builder_ui.list_state.selected() {
+        app.builder_ui.list_state.select(selected_idx);
     }
 
     let items: Vec<ListItem> = filtered_races
@@ -427,7 +147,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             // The lineage picker's search filters the nested sub-rows
             // (second Picker — species list and lineage list share the tree,
             // but have separate search states).
-            let lin_query = app.builder.lineage_picker.search.value().to_lowercase();
+            let lin_query = app.builder_ui.lineage_picker.search.value().to_lowercase();
             let sub_matches =
                 |name: &str| lin_query.is_empty() || name.to_lowercase().contains(&lin_query);
             let sub_items: Vec<ListItem> = if is_cur {
@@ -489,7 +209,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         ))
         .highlight_style(list_highlight_style())
         .highlight_symbol(">> ");
-    frame.render_stateful_widget(list, body_left, &mut app.builder.list_state);
+    frame.render_stateful_widget(list, body_left, &mut app.builder_ui.list_state);
 
     // ── Right: Info panel ──
     if let Some(race_id) = app.builder.race_id {
@@ -505,7 +225,8 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             // Dynamic right-panel layout based on whether the detail picker is expanded.
             // When the picker is closed, Species Info fills the space down to the traits
             // (no unused 30% dead slot).
-            let is_picker_expanded = app.builder.species_picker_expanded_choice_idx != usize::MAX;
+            let is_picker_expanded =
+                app.builder_ui.species_picker_expanded_choice_idx != usize::MAX;
 
             let (info_area, picker_area, traits_area) = if is_picker_expanded {
                 let right_chunks = Layout::vertical([
@@ -646,7 +367,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                         // The species' own choices, below, come first.
                         let selected = get_focus(app) == RaceFocus::Info
                             && !choices_open
-                            && idx == app.builder.lineage_choice_index;
+                            && idx == app.builder_ui.lineage_choice_index;
                         let marker = if selected { "▶ " } else { "  " };
                         let style = if selected {
                             theme::warning_text().add_modifier(Modifier::BOLD)
@@ -659,7 +380,8 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                         ]));
                     }
                     if get_focus(app) == RaceFocus::Info {
-                        let expanded = app.builder.species_picker_expanded_choice_idx != usize::MAX;
+                        let expanded =
+                            app.builder_ui.species_picker_expanded_choice_idx != usize::MAX;
                         let hint = if expanded {
                             "  Enter confirm   Esc/Tab closes the picker"
                         } else {
@@ -724,7 +446,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                 )));
                 for (idx, choice) in choices.iter().enumerate() {
                     let selected =
-                        info_focused && !lineage_open && idx == app.builder.lineage_choice_index;
+                        info_focused && !lineage_open && idx == app.builder_ui.lineage_choice_index;
                     let marker = if selected { "▶ " } else { "  " };
                     let style = if selected {
                         theme::warning_text().add_modifier(Modifier::BOLD)
@@ -769,7 +491,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
                     info_focused,
                 ))
                 .wrap(Wrap { trim: true })
-                .scroll((app.builder.species_info_scroll, 0));
+                .scroll((app.builder_ui.species_info_scroll, 0));
             frame.render_widget(info_p, info_area);
 
             // Inline detail picker below the choices list (only when a
@@ -825,13 +547,13 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Tab => {
             // Collapse the expanded picker before switching focus.
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
-                app.builder.species_picker_expanded_choice_idx = usize::MAX;
-                app.builder.species_picker_scroll = 0;
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
+                app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+                app.builder_ui.species_picker_scroll = 0;
                 return;
             }
             let can_info = can_focus_info(app);
-            app.builder.focus_index = match (app.builder.focus_index, can_info) {
+            app.builder_ui.focus_index = match (app.builder_ui.focus_index, can_info) {
                 (0, _) => 1,
                 (1, true) => 2,
                 (1, false) => 0,
@@ -840,13 +562,13 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::BackTab => {
             // Collapse the expanded picker before switching focus.
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
-                app.builder.species_picker_expanded_choice_idx = usize::MAX;
-                app.builder.species_picker_scroll = 0;
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
+                app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+                app.builder_ui.species_picker_scroll = 0;
                 return;
             }
             let can_info = can_focus_info(app);
-            app.builder.focus_index = match (app.builder.focus_index, can_info) {
+            app.builder_ui.focus_index = match (app.builder_ui.focus_index, can_info) {
                 (0, true) => 2,
                 (0, false) => 1,
                 (1, _) => 0,
@@ -855,20 +577,20 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Esc => {
             // Collapse the expanded picker first.
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
-                app.builder.species_picker_expanded_choice_idx = usize::MAX;
-                app.builder.species_picker_scroll = 0;
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
+                app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+                app.builder_ui.species_picker_scroll = 0;
                 app.status_msg.clear();
                 return;
             }
             if focus == RaceFocus::Info {
                 // Back to the species list.
-                app.builder.focus_index = 1;
+                app.builder_ui.focus_index = 1;
                 app.status_msg.clear();
-            } else if focus == RaceFocus::Search && !app.builder.race_picker.search.is_empty() {
+            } else if focus == RaceFocus::Search && !app.builder_ui.race_picker.search.is_empty() {
                 // Clear search and reset list
-                app.builder.race_picker.search.clear();
-                app.builder.list_state.select(Some(0));
+                app.builder_ui.race_picker.search.clear();
+                app.builder_ui.list_state.select(Some(0));
                 // Re-select first visible race
                 if let Some(first) = app.races.first() {
                     select_race(app, first.id);
@@ -877,14 +599,14 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 app.builder.race_lineage_id = None;
                 app.builder.lineage_id = None;
                 reset_lineage_choices(app);
-                app.builder.focus_index = 1;
+                app.builder_ui.focus_index = 1;
             } else if app.builder.subrace_id.is_some() {
                 app.builder.subrace_id = None;
             } else {
                 app.builder.step = CharacterCreationStep::Background;
-                app.builder.list_state.select(Some(0));
-                app.builder.race_picker.search.clear();
-                app.builder.focus_index = 0;
+                app.builder_ui.list_state.select(Some(0));
+                app.builder_ui.race_picker.search.clear();
+                app.builder_ui.focus_index = 0;
                 app.status_msg.clear();
             }
         }
@@ -894,7 +616,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             let slugs_available = app.races.iter().any(|r| !r.source_slug.is_empty());
             if slugs_available {
                 app.builder.xphb_filter_on = !app.builder.xphb_filter_on;
-                app.builder.list_state.select(Some(0));
+                app.builder_ui.list_state.select(Some(0));
                 app.status_msg = if app.builder.xphb_filter_on {
                     "XPHB-only filter: ON".to_string()
                 } else {
@@ -903,13 +625,13 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             } else {
                 // No slug data: fall through to the normal Char handler so
                 // `x` is inserted into the search box as usual.
-                app.builder.race_picker.search.insert('x');
-                app.builder.list_state.select(Some(0));
+                app.builder_ui.race_picker.search.insert('x');
+                app.builder_ui.list_state.select(Some(0));
             }
         }
         KeyCode::Char(c) if focus == RaceFocus::Search => {
-            app.builder.race_picker.search.insert(c);
-            app.builder.list_state.select(Some(0));
+            app.builder_ui.race_picker.search.insert(c);
+            app.builder_ui.list_state.select(Some(0));
             // Auto-select first visible result (same filter as the list).
             if let Some(first) = visible_races(app).first() {
                 select_race(app, first.id);
@@ -923,8 +645,8 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Backspace if focus == RaceFocus::Search => {
-            app.builder.race_picker.search.delete_before();
-            app.builder.list_state.select(Some(0));
+            app.builder_ui.race_picker.search.delete_before();
+            app.builder_ui.list_state.select(Some(0));
             if let Some(first) = visible_races(app).first() {
                 select_race(app, first.id);
             } else {
@@ -937,72 +659,75 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::PageUp | KeyCode::Char('u') => {
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
                 // The detail picker list overflows: page through its options.
-                app.builder.species_picker_scroll =
-                    app.builder.species_picker_scroll.saturating_sub(3);
+                app.builder_ui.species_picker_scroll =
+                    app.builder_ui.species_picker_scroll.saturating_sub(3);
             } else if focus == RaceFocus::List || focus == RaceFocus::Info {
                 // Scrolls the Species Info text only (including Elven Lineage Spells).
-                app.builder.species_info_scroll = app.builder.species_info_scroll.saturating_sub(3);
+                app.builder_ui.species_info_scroll =
+                    app.builder_ui.species_info_scroll.saturating_sub(3);
             }
         }
         KeyCode::PageDown | KeyCode::Char('d') => {
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
                 // The detail picker list overflows: page through its options.
-                app.builder.species_picker_scroll =
-                    app.builder.species_picker_scroll.saturating_add(3);
+                app.builder_ui.species_picker_scroll =
+                    app.builder_ui.species_picker_scroll.saturating_add(3);
             } else if focus == RaceFocus::List || focus == RaceFocus::Info {
                 // Scrolls the Species Info text only (including Elven Lineage Spells).
-                app.builder.species_info_scroll = app.builder.species_info_scroll.saturating_add(3);
+                app.builder_ui.species_info_scroll =
+                    app.builder_ui.species_info_scroll.saturating_add(3);
             }
         }
         KeyCode::Up if focus == RaceFocus::Info => {
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
                 // Navigate the detail picker list.
-                let cur = app.builder.lineage_list_state.selected().unwrap_or(0);
-                app.builder
+                let cur = app.builder_ui.lineage_list_state.selected().unwrap_or(0);
+                app.builder_ui
                     .lineage_list_state
                     .select(Some(cur.saturating_sub(1)));
-            } else if app.builder.lineage_choice_index > 0 {
+            } else if app.builder_ui.lineage_choice_index > 0 {
                 // Move to the previous choice.
-                app.builder.lineage_choice_index -= 1;
+                app.builder_ui.lineage_choice_index -= 1;
             } else {
                 // At the topmost choice (or no choices) → scroll info text up.
-                app.builder.species_info_scroll = app.builder.species_info_scroll.saturating_sub(2);
+                app.builder_ui.species_info_scroll =
+                    app.builder_ui.species_info_scroll.saturating_sub(2);
             }
         }
         KeyCode::Down if focus == RaceFocus::Info => {
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
                 // Navigate the detail picker list.
                 let Some(mode) = species_picker_expanded_mode(app) else {
-                    app.builder.species_picker_expanded_choice_idx = usize::MAX;
+                    app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
                     return;
                 };
                 let options = picker_options(mode);
-                let cur = app.builder.lineage_list_state.selected().unwrap_or(0);
+                let cur = app.builder_ui.lineage_list_state.selected().unwrap_or(0);
                 if cur + 1 < options.len() {
-                    app.builder.lineage_list_state.select(Some(cur + 1));
+                    app.builder_ui.lineage_list_state.select(Some(cur + 1));
                 }
             } else {
                 let total = pending_choice_count(app).max(app.species_choices().len());
-                if app.builder.lineage_choice_index + 1 < total {
-                    app.builder.lineage_choice_index += 1;
+                if app.builder_ui.lineage_choice_index + 1 < total {
+                    app.builder_ui.lineage_choice_index += 1;
                 } else {
                     // At the bottommost choice (or no choices) → scroll info text down.
-                    app.builder.species_info_scroll =
-                        app.builder.species_info_scroll.saturating_add(2);
+                    app.builder_ui.species_info_scroll =
+                        app.builder_ui.species_info_scroll.saturating_add(2);
                 }
             }
         }
         KeyCode::Char(' ') if focus == RaceFocus::Info => {
-            let idx = app.builder.lineage_choice_index;
+            let idx = app.builder_ui.lineage_choice_index;
             if let Some(choice) = app.species_choices().into_iter().nth(idx) {
                 app.open_species_picker(choice);
             }
         }
         KeyCode::Enter if focus == RaceFocus::Search => {
             // Move into the species list without changing the selection.
-            app.builder.focus_index = 1;
+            app.builder_ui.focus_index = 1;
         }
         KeyCode::Enter if focus == RaceFocus::Info => {
             // Guard: a lineage must already be selected.
@@ -1016,7 +741,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 && app.builder.race_lineage_id.is_none()
                 && app.builder.subrace_id.is_none()
             {
-                app.builder.focus_index = 1; // balik ke List
+                app.builder_ui.focus_index = 1; // balik ke List
                 app.status_msg = "Please select a Lineage first.".to_string();
                 return;
             }
@@ -1025,7 +750,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             // all of them are made.
             let choices = app.species_choices();
             if choices.iter().any(|c| !c.is_complete()) {
-                let highlighted = choices.get(app.builder.lineage_choice_index);
+                let highlighted = choices.get(app.builder_ui.lineage_choice_index);
                 let open = highlighted
                     .filter(|c| !c.is_complete())
                     .or_else(|| choices.iter().find(|c| !c.is_complete()));
@@ -1036,38 +761,38 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             }
 
             // Already expanded: save the selection, close the picker.
-            if app.builder.species_picker_expanded_choice_idx != usize::MAX {
+            if app.builder_ui.species_picker_expanded_choice_idx != usize::MAX {
                 let Some(mode) = species_picker_expanded_mode(app) else {
-                    app.builder.species_picker_expanded_choice_idx = usize::MAX;
-                    app.builder.species_picker_scroll = 0;
+                    app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+                    app.builder_ui.species_picker_scroll = 0;
                     return;
                 };
-                let idx = app.builder.lineage_list_state.selected().unwrap_or(0);
+                let idx = app.builder_ui.lineage_list_state.selected().unwrap_or(0);
                 let options = picker_options(mode);
                 if idx < options.len() {
                     match mode {
-                        SpeciesSubMode::PickSpellcastingAbility => {
+                        LineageChoice::PickSpellcastingAbility => {
                             app.builder.lineage_spellcasting_ability =
                                 Some(options[idx].to_string());
                         }
-                        SpeciesSubMode::PickHighElfCantrip => {
+                        LineageChoice::PickHighElfCantrip => {
                             app.builder.lineage_chosen_cantrip = Some(options[idx].to_string());
                         }
-                        SpeciesSubMode::PickKeenSenses => {
+                        LineageChoice::PickKeenSenses => {
                             app.builder.keen_senses_choice = Some(options[idx].to_string());
                         }
                     }
                 }
                 app.status_msg = "Choice saved.".to_string();
-                app.builder.species_picker_expanded_choice_idx = usize::MAX;
-                app.builder.species_picker_scroll = 0;
-                app.builder.lineage_list_state.select(Some(0));
+                app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+                app.builder_ui.species_picker_scroll = 0;
+                app.builder_ui.lineage_list_state.select(Some(0));
                 // The saved choice leaves the pending list, so the entry that was
                 // just resolved is now the next pending one. Clamp when the list
                 // has shrunk past the current index.
                 let remaining = pending_choice_count(app);
-                if app.builder.lineage_choice_index >= remaining {
-                    app.builder.lineage_choice_index = remaining.saturating_sub(1);
+                if app.builder_ui.lineage_choice_index >= remaining {
+                    app.builder_ui.lineage_choice_index = remaining.saturating_sub(1);
                 }
                 return;
             }
@@ -1077,34 +802,36 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 // Never advance while a lineage choice is still pending; point the
                 // cursor at the first one and say which choice is missing.
                 if let Some((label, _)) = pending_choice_labels(app).first().copied() {
-                    app.builder.lineage_choice_index = 0;
+                    app.builder_ui.lineage_choice_index = 0;
                     app.status_msg = format!("Choose {label} before continuing.");
                     return;
                 }
                 advance_to_languages(app);
                 return;
             }
-            app.builder.species_picker_expanded_choice_idx = app.builder.lineage_choice_index;
-            app.builder.lineage_list_state.select(Some(0));
-            app.builder.species_picker_scroll = 0;
+            app.builder_ui.species_picker_expanded_choice_idx = app.builder_ui.lineage_choice_index;
+            app.builder_ui.lineage_list_state.select(Some(0));
+            app.builder_ui.species_picker_scroll = 0;
         }
         // Allow arrow keys even when search is focused (quality-of-life)
         KeyCode::Up => {
             let filtered = visible_races(app);
-            let cur = app.builder.list_state.selected().unwrap_or(0);
-            app.builder.list_state.select(Some(cur.saturating_sub(1)));
+            let cur = app.builder_ui.list_state.selected().unwrap_or(0);
+            app.builder_ui
+                .list_state
+                .select(Some(cur.saturating_sub(1)));
             update_selection_from_list_filtered(app, &filtered);
         }
         KeyCode::Down => {
             let filtered = visible_races(app);
             let total = count_filtered_items(app, &filtered);
-            let cur = app.builder.list_state.selected().unwrap_or(0);
+            let cur = app.builder_ui.list_state.selected().unwrap_or(0);
             let next = if cur + 1 < total {
                 cur + 1
             } else {
                 total.saturating_sub(1)
             };
-            app.builder.list_state.select(Some(next));
+            app.builder_ui.list_state.select(Some(next));
             update_selection_from_list_filtered(app, &filtered);
         }
         // Reached only with `RaceFocus::List`; Search and Info are handled above.
@@ -1130,8 +857,8 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 }
 
                 if app.species_choices().iter().any(|c| !c.is_complete()) {
-                    app.builder.focus_index = 2; // RaceFocus::Info
-                    app.builder.lineage_choice_index = 0;
+                    app.builder_ui.focus_index = 2; // RaceFocus::Info
+                    app.builder_ui.lineage_choice_index = 0;
                     app.status_msg = "Make your species choices.".to_string();
                     return;
                 }
@@ -1139,12 +866,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 if active_submode(app).is_some() {
                     // Shift focus to the right panel so the user can read the lineage
                     // details and scroll Elven Lineage Spells first.
-                    app.builder.focus_index = 2; // RaceFocus::Info
-                    app.builder.species_info_scroll = 0;
-                    app.builder.lineage_choice_index = 0;
+                    app.builder_ui.focus_index = 2; // RaceFocus::Info
+                    app.builder_ui.species_info_scroll = 0;
+                    app.builder_ui.lineage_choice_index = 0;
                     // Close the inline picker if it is open.
-                    app.builder.species_picker_expanded_choice_idx = usize::MAX;
-                    app.builder.species_picker_scroll = 0;
+                    app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+                    app.builder_ui.species_picker_scroll = 0;
                     app.status_msg = "Select your lineage choices.".to_string();
                     return;
                 }
@@ -1177,7 +904,7 @@ fn update_selection_from_list_filtered(
     app: &mut App,
     filtered: &[crate::models::compendium::Race],
 ) {
-    let target = app.builder.list_state.selected().unwrap_or(0);
+    let target = app.builder_ui.list_state.selected().unwrap_or(0);
     let mut idx = 0usize;
     for race in filtered {
         if idx == target {
@@ -1206,7 +933,7 @@ fn update_selection_from_list_filtered(
                     if app.builder.race_lineage_id != Some(l.id) {
                         reset_lineage_choices(app);
                         app.builder.lineage_id = None;
-                        app.builder.species_info_scroll = 0;
+                        app.builder_ui.species_info_scroll = 0;
                     }
                     app.builder.race_lineage_id = Some(l.id);
                     app.builder.lineage_id = Some(l.id);
@@ -1218,68 +945,12 @@ fn update_selection_from_list_filtered(
     }
 }
 
-fn picker_options(mode: SpeciesSubMode) -> Vec<&'static str> {
+fn picker_title(mode: LineageChoice) -> &'static str {
     match mode {
-        SpeciesSubMode::PickSpellcastingAbility => vec!["int", "wis", "cha"],
-        SpeciesSubMode::PickHighElfCantrip => WIZARD_CANTRIPS.to_vec(),
-        // Human XPHB "Keen Senses": the backend shape is
-        // {"choose": {"from": ["insight","perception","survival"], "count": 1}}.
-        // The generic parser reads the same list from race JSON for other
-        // species; the picker falls back to this known XPHB set.
-        SpeciesSubMode::PickKeenSenses => vec!["insight", "perception", "survival"],
+        LineageChoice::PickSpellcastingAbility => " Select Spellcasting Ability ",
+        LineageChoice::PickHighElfCantrip => " Select Wizard Cantrip ",
+        LineageChoice::PickKeenSenses => " Select Keen Sense ",
     }
-}
-
-fn picker_title(mode: SpeciesSubMode) -> &'static str {
-    match mode {
-        SpeciesSubMode::PickSpellcastingAbility => " Select Spellcasting Ability ",
-        SpeciesSubMode::PickHighElfCantrip => " Select Wizard Cantrip ",
-        SpeciesSubMode::PickKeenSenses => " Select Keen Sense ",
-    }
-}
-
-fn ability_label(ability: &str) -> String {
-    match ability.to_ascii_lowercase().as_str() {
-        "int" => "Intelligence",
-        "wis" => "Wisdom",
-        "cha" => "Charisma",
-        _ => ability,
-    }
-    .to_string()
-}
-
-fn skill_label(skill: &str) -> String {
-    let mut chars = skill.chars();
-    let first = chars
-        .next()
-        .map(|c| c.to_uppercase().collect::<String>())
-        .unwrap_or_default();
-    format!("{first}{}", chars.collect::<String>())
-}
-
-/// List of lineage choices still pending, in `active_submode` order.
-fn pending_choice_labels(app: &App) -> Vec<(&'static str, &'static str)> {
-    let Some(lineage) = current_lineage(app) else {
-        return Vec::new();
-    };
-    let Some(race) = current_race(app) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    if needs_spellcasting_ability(lineage) && app.builder.lineage_spellcasting_ability.is_none() {
-        out.push(("Spellcasting Ability", "Choose INT / WIS / CHA"));
-    }
-    if needs_high_elf_cantrip(lineage) && app.builder.lineage_chosen_cantrip.is_none() {
-        out.push(("Wizard Cantrip", "Choose 1 cantrip"));
-    }
-    if needs_keen_senses(race) && app.builder.keen_senses_choice.is_none() {
-        out.push(("Keen Sense", "Choose Insight / Perception / Survival"));
-    }
-    out
-}
-
-fn pending_choice_count(app: &App) -> usize {
-    pending_choice_labels(app).len()
 }
 
 /// Advance from the Species step to Languages: save the draft first, then transition.
@@ -1289,44 +960,23 @@ fn advance_to_languages(app: &mut App) {
         return;
     }
     app.builder.step = CharacterCreationStep::Languages;
-    app.builder.list_state.select(Some(0));
-    app.builder.race_picker.search.clear();
-    app.builder.focus_index = 0;
+    app.builder_ui.list_state.select(Some(0));
+    app.builder_ui.race_picker.search.clear();
+    app.builder_ui.focus_index = 0;
     app.status_msg.clear();
-}
-
-/// All pending lineage choices, in `pending_choice_labels` order.
-fn pending_modes(app: &App) -> Vec<SpeciesSubMode> {
-    let Some(lineage) = current_lineage(app) else {
-        return Vec::new();
-    };
-    let Some(race) = current_race(app) else {
-        return Vec::new();
-    };
-    let mut modes = Vec::new();
-    if needs_spellcasting_ability(lineage) && app.builder.lineage_spellcasting_ability.is_none() {
-        modes.push(SpeciesSubMode::PickSpellcastingAbility);
-    }
-    if needs_high_elf_cantrip(lineage) && app.builder.lineage_chosen_cantrip.is_none() {
-        modes.push(SpeciesSubMode::PickHighElfCantrip);
-    }
-    if needs_keen_senses(race) && app.builder.keen_senses_choice.is_none() {
-        modes.push(SpeciesSubMode::PickKeenSenses);
-    }
-    modes
 }
 
 /// The pending mode matching the choice index currently highlighted in the Info panel
 /// (same order as `pending_choice_labels`).
-fn pending_choice_mode(app: &App) -> Option<SpeciesSubMode> {
-    let idx = app.builder.lineage_choice_index;
+fn pending_choice_mode(app: &App) -> Option<LineageChoice> {
+    let idx = app.builder_ui.lineage_choice_index;
     pending_modes(app).into_iter().nth(idx)
 }
 
 /// Submode for the inline detail picker currently expanded; None if
 /// nothing is expanded or the index is no longer valid.
-fn species_picker_expanded_mode(app: &App) -> Option<SpeciesSubMode> {
-    let idx = app.builder.species_picker_expanded_choice_idx;
+fn species_picker_expanded_mode(app: &App) -> Option<LineageChoice> {
+    let idx = app.builder_ui.species_picker_expanded_choice_idx;
     if idx == usize::MAX {
         return None;
     }
@@ -1336,38 +986,38 @@ fn species_picker_expanded_mode(app: &App) -> Option<SpeciesSubMode> {
 fn render_species_detail_picker(app: &mut App, frame: &mut Frame, area: Rect) {
     let Some(mode) = species_picker_expanded_mode(app) else {
         // Index no longer valid (e.g. choice filled) → close the picker.
-        app.builder.species_picker_expanded_choice_idx = usize::MAX;
-        app.builder.species_picker_scroll = 0;
+        app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+        app.builder_ui.species_picker_scroll = 0;
         return;
     };
 
     let options = picker_options(mode);
     if options.is_empty() {
-        app.builder.species_picker_expanded_choice_idx = usize::MAX;
-        app.builder.species_picker_scroll = 0;
+        app.builder_ui.species_picker_expanded_choice_idx = usize::MAX;
+        app.builder_ui.species_picker_scroll = 0;
         return;
     }
 
     // Clamp selection ke jumlah option.
-    let selected = app.builder.lineage_list_state.selected().unwrap_or(0);
+    let selected = app.builder_ui.lineage_list_state.selected().unwrap_or(0);
     if selected >= options.len() {
-        app.builder
+        app.builder_ui
             .lineage_list_state
             .select(Some(options.len() - 1));
-    } else if app.builder.lineage_list_state.selected().is_none() {
-        app.builder.lineage_list_state.select(Some(0));
+    } else if app.builder_ui.lineage_list_state.selected().is_none() {
+        app.builder_ui.lineage_list_state.select(Some(0));
     }
 
     let items: Vec<ListItem> = options
         .iter()
         .enumerate()
         .map(|(i, opt)| {
-            let is_sel = Some(i) == app.builder.lineage_list_state.selected();
+            let is_sel = Some(i) == app.builder_ui.lineage_list_state.selected();
             let marker = if is_sel { "▶ " } else { "  " };
             let label = match mode {
-                SpeciesSubMode::PickSpellcastingAbility => ability_label(opt),
-                SpeciesSubMode::PickHighElfCantrip => opt.to_string(),
-                SpeciesSubMode::PickKeenSenses => skill_label(opt),
+                LineageChoice::PickSpellcastingAbility => ability_label(opt),
+                LineageChoice::PickHighElfCantrip => opt.to_string(),
+                LineageChoice::PickKeenSenses => skill_label(opt),
             };
             ListItem::new(Line::from(Span::styled(
                 format!("{marker}{label}"),
@@ -1389,116 +1039,12 @@ fn render_species_detail_picker(app: &mut App, frame: &mut Frame, area: Rect) {
         )
         .highlight_style(theme::list_highlight());
 
-    frame.render_stateful_widget(list, area, &mut app.builder.lineage_list_state);
+    frame.render_stateful_widget(list, area, &mut app.builder_ui.lineage_list_state);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn parse_any_n_shape() {
-        // {"any": 1} — Human XPHB "any skill of your choice"
-        let v = json!({"any": 1});
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert!(c.needs_pick());
-        assert_eq!(c.count, 1);
-        assert!(c.from.is_empty(), "'any' means all 18 skills, not a subset");
-        assert!(c.fixed.is_empty());
-    }
-
-    #[test]
-    fn parse_any_n_multiple() {
-        let v = json!({"any": 2});
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert_eq!(c.count, 2);
-        assert!(c.needs_pick());
-    }
-
-    #[test]
-    fn parse_choose_from_with_count() {
-        // {"choose": {"from": ["insight","perception","survival"], "count": 1}}
-        let v = json!({"choose": {"from": ["insight", "perception", "survival"], "count": 1}});
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert!(c.needs_pick());
-        assert_eq!(c.count, 1);
-        assert_eq!(c.from, vec!["Insight", "Perception", "Survival"]);
-        assert!(c.fixed.is_empty());
-    }
-
-    #[test]
-    fn parse_choose_from_count_defaults_to_one() {
-        // count omitted → defaults to 1
-        let v = json!({"choose": {"from": ["history", "arcana"]}});
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert_eq!(c.count, 1);
-        assert_eq!(c.from, vec!["History", "Arcana"]);
-    }
-
-    #[test]
-    fn parse_fixed_flags() {
-        // {"insight": true} — fixed grant, no pick
-        let v = json!({"insight": true});
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert!(!c.needs_pick());
-        assert_eq!(c.count, 0);
-        assert_eq!(c.fixed, vec!["Insight"]);
-    }
-
-    #[test]
-    fn parse_fixed_flags_multiple() {
-        let v = json!({"insight": true, "survival": true});
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert_eq!(c.fixed, vec!["Insight", "Survival"]);
-        assert!(!c.needs_pick());
-    }
-
-    #[test]
-    fn parse_null_degrades_to_no_skills() {
-        let c = parse_race_skill_proficiencies(&None);
-        assert_eq!(c.count, 0);
-        assert!(c.from.is_empty());
-        assert!(c.fixed.is_empty());
-        assert!(!c.needs_pick());
-    }
-
-    #[test]
-    fn parse_unknown_shape_degrades_gracefully() {
-        // Unknown shapes must degrade to "no automatic skills", not panic.
-        let v = json!({"weird_key": {"nested": [1, 2, 3]}});
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert_eq!(c.count, 0);
-        assert!(c.from.is_empty());
-        assert!(c.fixed.is_empty());
-
-        let v2 = json!("just a string");
-        let c2 = parse_race_skill_proficiencies(&Some(v2));
-        assert_eq!(c2.count, 0);
-        assert!(c2.from.is_empty());
-
-        let v3 = json!(42);
-        let c3 = parse_race_skill_proficiencies(&Some(v3));
-        assert_eq!(c3.count, 0);
-    }
-
-    #[test]
-    fn parse_array_merges_parts() {
-        // Array of objects merges counts and fixed flags
-        let v = json!([{"any": 1}, {"insight": true}]);
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert_eq!(c.count, 1);
-        assert_eq!(c.fixed, vec!["Insight"]);
-    }
-
-    #[test]
-    fn parse_empty_choose_from_degrades() {
-        // choose present but from missing → no options, no pick possible
-        let v = json!({"choose": {}});
-        let c = parse_race_skill_proficiencies(&Some(v));
-        assert_eq!(c.count, 1); // count default
-        assert!(c.from.is_empty());
-    }
 
     // ── Phase 2b: XPHB-only toggle filtering ──────────────────────────────
 
@@ -1587,8 +1133,8 @@ mod tests {
         use crate::app::App;
         use crate::client::ApiClient;
         use crate::models::RaceLineage;
-        use crate::models::app_state::CharacterCreationStep;
         use crate::models::compendium::Race;
+        use adventure_sheet_core::builder::state::CharacterCreationStep;
         use ratatui::{Terminal, backend::TestBackend};
         use serde_json::json;
 
@@ -1636,8 +1182,8 @@ mod tests {
         #[test]
         fn render_species_search_filters_buffer() {
             let mut app = app_with_races();
-            app.builder.race_picker.search.set_value("hum");
-            app.builder.focus_index = 0; // search focused
+            app.builder_ui.race_picker.search.set_value("hum");
+            app.builder_ui.focus_index = 0; // search focused
             let backend = TestBackend::new(100, 30);
             let mut terminal = Terminal::new(backend).unwrap();
             terminal
@@ -1653,7 +1199,7 @@ mod tests {
         fn render_species_xphb_toggle_hides_phb() {
             let mut app = app_with_races();
             app.builder.xphb_filter_on = true;
-            app.builder.focus_index = 1; // list focused
+            app.builder_ui.focus_index = 1; // list focused
             let backend = TestBackend::new(100, 30);
             let mut terminal = Terminal::new(backend).unwrap();
             terminal
@@ -1671,18 +1217,18 @@ mod tests {
             // across ALL species, ignoring the XPHB toggle. The list (XPHB-only)
             // showed "Elf [XPHB]" while race_id pointed at "Astral Elf [AAG]".
             let mut app = app_with_races();
-            app.races.insert(
+            app.core.races.insert(
                 0,
                 Race {
                     id: 9,
                     name: "Astral Elf".to_string(),
                     source_id: 9,
                     source_slug: "AAG".to_string(),
-                    ..app.races[0].clone()
+                    ..app.core.races[0].clone()
                 },
             );
             app.builder.xphb_filter_on = true;
-            app.builder.focus_index = 0; // search focused
+            app.builder_ui.focus_index = 0; // search focused
             for c in "elf".chars() {
                 let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char(c));
                 super::handle_key(&mut app, key);
@@ -1701,20 +1247,20 @@ mod tests {
             // because the info panel looked the race up in the unfiltered
             // list by race_id. The panel must follow the visible mapping.
             let mut app = app_with_races();
-            app.races.insert(
+            app.core.races.insert(
                 0,
                 Race {
                     id: 9,
                     name: "Astral Elf".to_string(),
                     source_id: 9,
                     source_slug: "AAG".to_string(),
-                    ..app.races[0].clone()
+                    ..app.core.races[0].clone()
                 },
             );
             app.builder.xphb_filter_on = true;
             app.builder.race_id = Some(9); // stale: hidden by the filter
-            app.builder.list_state.select(Some(1)); // "Elf" row in the XPHB list
-            app.builder.focus_index = 1; // list focused
+            app.builder_ui.list_state.select(Some(1)); // "Elf" row in the XPHB list
+            app.builder_ui.focus_index = 1; // list focused
             let backend = TestBackend::new(100, 30);
             let mut terminal = Terminal::new(backend).unwrap();
             terminal
@@ -1748,10 +1294,10 @@ mod tests {
                 ability_data: None,
             }];
             app.builder.step = CharacterCreationStep::Species;
-            app.builder.focus_index = 2; // Info panel
+            app.builder_ui.focus_index = 2; // Info panel
             // Out-of-range index: no pending choice is "selected", which used to fall
             // through to advance_to_languages while choices were still missing.
-            app.builder.lineage_choice_index = 9;
+            app.builder_ui.lineage_choice_index = 9;
             let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Enter);
             super::handle_key(&mut app, key);
             assert_eq!(app.builder.step, CharacterCreationStep::Species);
@@ -1765,10 +1311,10 @@ mod tests {
         #[test]
         fn render_species_typing_x_in_search_does_not_toggle() {
             let mut app = app_with_races();
-            app.builder.focus_index = 0; // search focused
+            app.builder_ui.focus_index = 0; // search focused
             let key = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('x'));
             super::handle_key(&mut app, key);
-            assert_eq!(app.builder.race_picker.search.value(), "x");
+            assert_eq!(app.builder_ui.race_picker.search.value(), "x");
             assert!(!app.builder.xphb_filter_on);
         }
     }

@@ -9,7 +9,11 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::models::app_state::CharacterCreationStep;
+use adventure_sheet_core::builder::state::CharacterCreationStep;
+
+use adventure_sheet_core::builder::background::BG_SKILL_REPLACEMENT_KEY;
+use adventure_sheet_core::builder::{asi, grants};
+use asi::*;
 
 pub mod step_abilities;
 pub mod step_background;
@@ -25,13 +29,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     let area = frame.area();
 
     // Submission-failure screen takes over the whole builder area.
-    if app.ui.submission_failure.is_some() {
+    if app.submission_failure.is_some() {
         render_submission_failure(app, frame, area);
         return;
     }
 
     // Persistent offline-cache banner (visible, not a fleeting status_msg).
-    if let Some(banner) = &app.ui.cache_banner {
+    if let Some(banner) = &app.cache_banner {
         frame.render_widget(
             Paragraph::new(banner.clone())
                 .style(theme::warning_text().add_modifier(Modifier::BOLD)),
@@ -117,21 +121,21 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     // Modals (rendered on top)
     if app.builder.active_grant_picker.is_some() {
         render_grant_picker_modal(app, frame, area);
-    } else if app.builder.show_skill_choice_modal {
+    } else if app.builder_ui.show_skill_choice_modal {
         render_skill_choice_modal(app, frame, area);
-    } else if app.builder.show_expertise_modal {
+    } else if app.builder_ui.show_expertise_modal {
         render_expertise_modal(app, frame, area);
-    } else if app.builder.show_subclass_modal {
+    } else if app.builder_ui.show_subclass_modal {
         render_subclass_modal(app, frame, area);
-    } else if app.builder.show_origin_asi_modal {
+    } else if app.builder_ui.show_origin_asi_modal {
         step_background::render_origin_asi_modal(app, frame, area);
-    } else if app.builder.show_feat_modal {
+    } else if app.builder_ui.show_feat_modal {
         render_feat_modal(app, frame, area);
-    } else if app.builder.show_progression_asi_modal {
+    } else if app.builder_ui.show_progression_asi_modal {
         render_progression_asi_modal(app, frame, area);
-    } else if app.builder.show_progression_wm_modal {
+    } else if app.builder_ui.show_progression_wm_modal {
         render_progression_wm_modal(app, frame, area);
-    } else if app.builder.feature_detail_modal.is_some() {
+    } else if app.builder_ui.feature_detail_modal.is_some() {
         render_feature_detail_modal(app, frame, area);
     }
 
@@ -139,22 +143,22 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     let class_help = step_class::class_step_help(app);
     let help_text: &str = if app.builder.active_grant_picker.is_some() {
         "↑↓ navigate   Space/Enter pick   Type to search   Backspace clear   Esc close"
-    } else if app.builder.show_skill_choice_modal {
+    } else if app.builder_ui.show_skill_choice_modal {
         "↑↓/JK navigate   Type to search   Enter pick   Backspace clear   Esc close"
-    } else if app.builder.show_expertise_modal {
+    } else if app.builder_ui.show_expertise_modal {
         "↑↓/JK navigate   Enter pick   Esc close"
-    } else if app.builder.show_subclass_modal {
+    } else if app.builder_ui.show_subclass_modal {
         "↑↓ select subclass   Enter confirm   Esc close"
-    } else if app.builder.show_origin_asi_modal {
+    } else if app.builder_ui.show_origin_asi_modal {
         "↑↓ select   Enter confirm   Esc back / close"
-    } else if app.builder.show_feat_modal {
+    } else if app.builder_ui.show_feat_modal {
         "↑↓ select feat   Enter confirm   Esc close"
-    } else if app.builder.show_progression_asi_modal {
-        use crate::models::app_state::AsiModalStage;
-        match app.builder.asi_modal_stage {
+    } else if app.builder_ui.show_progression_asi_modal {
+        use crate::app::AsiModalStage;
+        match app.builder_ui.asi_modal_stage {
             AsiModalStage::Mode => "↑↓ select mode   A/B or Enter choose   Esc close",
             AsiModalStage::Stats => {
-                if app.builder.asi_stat_picker_open {
+                if app.builder_ui.asi_stat_picker_open {
                     "↑↓ pick stat   Enter confirm   Esc close picker"
                 } else {
                     "↑↓ switch slot   Space/Enter open picker   D clear   Enter submit   Esc back"
@@ -162,9 +166,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             }
             AsiModalStage::Feat => "↑↓ navigate   Type to search   Enter confirm   Esc back",
         }
-    } else if app.builder.show_progression_wm_modal {
+    } else if app.builder_ui.show_progression_wm_modal {
         "↑↓ select weapon   Enter confirm   Esc close"
-    } else if app.builder.feature_detail_modal.is_some() {
+    } else if app.builder_ui.feature_detail_modal.is_some() {
         "Esc / Enter close modal   ↑↓ scroll"
     } else if edit_mode && is_locked_step(cur_idx) {
         "Enter/Tab next   Esc back   (origin choices are locked in Edit Mode)"
@@ -208,41 +212,41 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         handle_grant_picker_key(app, key);
         return;
     }
-    if app.builder.show_skill_choice_modal {
+    if app.builder_ui.show_skill_choice_modal {
         handle_skill_choice_modal_key(app, key);
         return;
     }
-    if app.builder.show_expertise_modal {
+    if app.builder_ui.show_expertise_modal {
         handle_expertise_modal_key(app, key);
         return;
     }
-    if app.builder.show_subclass_modal {
+    if app.builder_ui.show_subclass_modal {
         handle_subclass_modal_key(app, key);
         return;
     }
-    if app.builder.show_origin_asi_modal {
+    if app.builder_ui.show_origin_asi_modal {
         step_background::handle_origin_asi_modal_key(app, key);
         return;
     }
-    if app.builder.show_feat_modal {
+    if app.builder_ui.show_feat_modal {
         handle_feat_modal_key(app, key);
         return;
     }
-    if app.builder.show_progression_asi_modal {
+    if app.builder_ui.show_progression_asi_modal {
         handle_progression_asi_modal_key(app, key);
         return;
     }
-    if app.builder.show_progression_wm_modal {
+    if app.builder_ui.show_progression_wm_modal {
         handle_progression_wm_modal_key(app, key);
         return;
     }
-    if app.builder.feature_detail_modal.is_some() {
+    if app.builder_ui.feature_detail_modal.is_some() {
         handle_feature_detail_modal_key(app, key);
         return;
     }
 
     // Submission-failure screen: D = delete partial, R = retry from Summary.
-    if app.ui.submission_failure.is_some() {
+    if app.submission_failure.is_some() {
         match key.code {
             KeyCode::Char('d') | KeyCode::Char('D') => {
                 crate::app::events::builder::delete_partial_character(app);
@@ -251,9 +255,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 crate::app::events::builder::retry_from_summary(app);
             }
             KeyCode::Esc => {
-                app.ui.submission_failure = None;
+                app.submission_failure = None;
                 app.builder.step = CharacterCreationStep::Summary;
-                app.builder.focus_index = 0;
+                app.builder_ui.focus_index = 0;
             }
             _ => {}
         }
@@ -355,12 +359,12 @@ fn handle_locked_origin_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Enter | KeyCode::Tab => {
             app.builder.step = step_at_offset(app.builder.step, 1);
-            app.builder.focus_index = 0;
+            app.builder_ui.focus_index = 0;
             app.status_msg.clear();
         }
         KeyCode::Esc => {
             app.builder.step = step_at_offset(app.builder.step, -1);
-            app.builder.focus_index = 0;
+            app.builder_ui.focus_index = 0;
             app.status_msg.clear();
         }
         _ => {}
@@ -423,51 +427,17 @@ fn handle_grant_picker_key(app: &mut App, key: KeyEvent) {
     if key.code == KeyCode::Enter
         && let Some(picker) = app.builder.active_grant_picker.take()
     {
-        commit_grant_picker(app, picker);
-    }
-}
-
-fn commit_grant_picker(app: &mut App, picker: crate::models::grant_picker::GrantPicker) {
-    match picker.grant_key.as_deref() {
-        Some(BG_SKILL_REPLACEMENT_KEY) => {
-            app.builder.background_skill_replacements = picker.selected;
+        let for_class = picker
+            .grant_key
+            .as_deref()
+            .is_some_and(|gk| gk != BG_SKILL_REPLACEMENT_KEY);
+        grants::commit_grant_picker(app, picker);
+        // Point at the next species choice still to be made.
+        if for_class && let Some(next) = app.species_choices().iter().position(|c| !c.is_complete())
+        {
+            app.builder_ui.lineage_choice_index = next;
         }
-        Some(gk) => {
-            let plain = picker
-                .selected
-                .iter()
-                .map(|s| step_class::plain_grant_name(s).to_string())
-                .collect();
-            app.builder.grant_choices.insert(gk.to_string(), plain);
-            app.mirror_tool_pick(gk);
-            if gk == crate::app::species_options::FEAT_KEY {
-                app.sync_species_feat();
-            }
-            // Point at the next species choice still to be made.
-            if let Some(next) = app.species_choices().iter().position(|c| !c.is_complete()) {
-                app.builder.lineage_choice_index = next;
-            }
-            // Swapping one pick can break the prerequisite of another.
-            app.prune_class_options();
-        }
-        None => {}
     }
-    // Keep the legacy fields in step so existing readers (expertise modal,
-    // weapon mastery summary, submission) see grant-driven picks too.
-    app.builder.expertise_choice = app
-        .builder
-        .grant_choices
-        .iter()
-        .find(|(k, _)| k.ends_with(":expertise"))
-        .and_then(|(_, v)| v.first().cloned());
-    app.builder.weapon_mastery_choices = app
-        .builder
-        .grant_choices
-        .iter()
-        .filter(|(k, _)| k.ends_with(":weapon_mastery"))
-        .flat_map(|(_, v)| v.iter().cloned())
-        .collect();
-    app.save_draft();
 }
 
 /// Centered modal listing the picker's filtered options with `[X]` marks.
@@ -501,7 +471,7 @@ fn render_grant_picker_modal(app: &App, frame: &mut Frame, area: Rect) {
         .and_then(|i| filtered.get(i))
         .zip(picker.grant_key.as_deref())
         .and_then(|(name, key)| {
-            if key == crate::app::species_options::FEAT_KEY {
+            if key == adventure_sheet_core::builder::species_options::FEAT_KEY {
                 app.species_feat_description(name)
             } else {
                 app.option_description(key, name)
@@ -552,9 +522,6 @@ fn render_grant_picker_modal(app: &App, frame: &mut Frame, area: Rect) {
     let mut state = ratatui::widgets::ListState::default().with_selected(selected);
     frame.render_stateful_widget(list, popup, &mut state);
 }
-
-/// `grant_key` used by the duplicate-background-skill replacement picker.
-pub const BG_SKILL_REPLACEMENT_KEY: &str = "__bg_skill_replacement__";
 
 fn centered_popup(area: Rect, width_pct: u16, height: u16) -> Rect {
     let popup_w = area.width * width_pct / 100;
@@ -617,52 +584,43 @@ fn render_subclass_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD))
         .highlight_symbol(">> ");
 
-    frame.render_stateful_widget(list, popup_area, &mut app.builder.subclass_list_state);
+    frame.render_stateful_widget(list, popup_area, &mut app.builder_ui.subclass_list_state);
 }
 
 fn handle_subclass_modal_key(app: &mut App, key: KeyEvent) {
     let subclasses = get_available_subclasses(app);
     if subclasses.is_empty() {
-        app.builder.show_subclass_modal = false;
+        app.builder_ui.show_subclass_modal = false;
         return;
     }
     match key.code {
         KeyCode::Esc => {
-            app.builder.show_subclass_modal = false;
+            app.builder_ui.show_subclass_modal = false;
         }
         KeyCode::Up => {
-            let cur = app.builder.subclass_list_state.selected().unwrap_or(0);
+            let cur = app.builder_ui.subclass_list_state.selected().unwrap_or(0);
             let next = if cur > 0 {
                 cur - 1
             } else {
                 subclasses.len() - 1
             };
-            app.builder.subclass_list_state.select(Some(next));
+            app.builder_ui.subclass_list_state.select(Some(next));
         }
         KeyCode::Down => {
-            let cur = app.builder.subclass_list_state.selected().unwrap_or(0);
+            let cur = app.builder_ui.subclass_list_state.selected().unwrap_or(0);
             let next = if cur + 1 < subclasses.len() {
                 cur + 1
             } else {
                 0
             };
-            app.builder.subclass_list_state.select(Some(next));
+            app.builder_ui.subclass_list_state.select(Some(next));
         }
         KeyCode::Enter => {
-            let selected = app.builder.subclass_list_state.selected().unwrap_or(0);
+            let selected = app.builder_ui.subclass_list_state.selected().unwrap_or(0);
             if let Some(sc) = subclasses.get(selected) {
-                let idx = app.builder.active_multiclass_index;
-                if let Some(entry) = app.builder.multiclass_entries.get_mut(idx) {
-                    entry.subclass_id = Some(sc.id);
-                    entry.subclass_short_name = Some(sc.short_name.clone());
-                }
-                if app.builder.multiclass_entries.is_empty() || idx == 0 {
-                    app.builder.subclass_id = Some(sc.id);
-                }
-                app.status_msg = format!("Subclass '{}' selected.", sc.name);
-                step_class::refresh_progression_manifest(app);
+                step_class::choose_subclass(app, sc);
             }
-            app.builder.show_subclass_modal = false;
+            app.builder_ui.show_subclass_modal = false;
         }
         _ => {}
     }
@@ -681,17 +639,21 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Clear, popup_area);
 
     let lvl = app.builder.progression_slot_level.unwrap_or(1);
-    let filtered = get_valid_asi_feats(&app.all_feats, lvl, app.builder.feat_picker_search.value());
+    let filtered = get_valid_asi_feats(
+        &app.core.all_feats,
+        lvl,
+        app.builder_ui.feat_picker_search.value(),
+    );
 
     // Clamp cursor to the filtered result set.
     let len = filtered.len();
     let cursor = app
-        .builder
+        .builder_ui
         .feat_list_state
         .selected()
         .unwrap_or(0)
         .min(len.saturating_sub(1));
-    app.builder
+    app.builder_ui
         .feat_list_state
         .select(if len == 0 { None } else { Some(cursor) });
 
@@ -722,7 +684,7 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
     let title = format!(
         " Choose Origin Feat — {} feat(s) — Search: {} ",
         len,
-        app.builder.feat_picker_search.display_with_cursor()
+        app.builder_ui.feat_picker_search.display_with_cursor()
     );
     let list = List::new(items)
         .block(
@@ -733,52 +695,52 @@ fn render_feat_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         )
         .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD));
 
-    frame.render_stateful_widget(list, popup_area, &mut app.builder.feat_list_state);
+    frame.render_stateful_widget(list, popup_area, &mut app.builder_ui.feat_list_state);
 }
 
 fn handle_feat_modal_key(app: &mut App, key: KeyEvent) {
     let lvl = app.builder.progression_slot_level.unwrap_or(1);
     let feats = get_origin_feats(app);
-    let filtered = get_valid_asi_feats(&feats, lvl, app.builder.feat_picker_search.value());
+    let filtered = get_valid_asi_feats(&feats, lvl, app.builder_ui.feat_picker_search.value());
     let len = filtered.len();
 
     match key.code {
         KeyCode::Esc => {
-            app.builder.show_feat_modal = false;
-            app.builder.feat_picker_search.clear();
-            app.builder.feat_list_state.select(None);
+            app.builder_ui.show_feat_modal = false;
+            app.builder_ui.feat_picker_search.clear();
+            app.builder_ui.feat_list_state.select(None);
         }
         KeyCode::Up => {
-            let cur = app.builder.feat_list_state.selected().unwrap_or(0);
+            let cur = app.builder_ui.feat_list_state.selected().unwrap_or(0);
             let next = if cur > 0 {
                 cur - 1
             } else {
                 len.saturating_sub(1)
             };
-            app.builder.feat_list_state.select(Some(next));
+            app.builder_ui.feat_list_state.select(Some(next));
         }
         KeyCode::Down => {
-            let cur = app.builder.feat_list_state.selected().unwrap_or(0);
+            let cur = app.builder_ui.feat_list_state.selected().unwrap_or(0);
             let next = if cur + 1 < len { cur + 1 } else { 0 };
-            app.builder.feat_list_state.select(Some(next));
+            app.builder_ui.feat_list_state.select(Some(next));
         }
         KeyCode::Enter => {
-            let selected = app.builder.feat_list_state.selected().unwrap_or(0);
+            let selected = app.builder_ui.feat_list_state.selected().unwrap_or(0);
             if let Some(f) = filtered.get(selected.min(len.saturating_sub(1))) {
                 app.builder.background_feat_id = Some(f.id);
                 app.status_msg = format!("Origin Feat '{}' selected.", f.name);
             }
-            app.builder.show_feat_modal = false;
-            app.builder.feat_picker_search.clear();
-            app.builder.feat_list_state.select(None);
+            app.builder_ui.show_feat_modal = false;
+            app.builder_ui.feat_picker_search.clear();
+            app.builder_ui.feat_list_state.select(None);
         }
         KeyCode::Backspace => {
-            app.builder.feat_picker_search.delete_before();
-            app.builder.feat_list_state.select(Some(0));
+            app.builder_ui.feat_picker_search.delete_before();
+            app.builder_ui.feat_list_state.select(Some(0));
         }
         KeyCode::Char(c) => {
-            app.builder.feat_picker_search.insert(c);
-            app.builder.feat_list_state.select(Some(0));
+            app.builder_ui.feat_picker_search.insert(c);
+            app.builder_ui.feat_list_state.select(Some(0));
         }
         _ => {}
     }
@@ -821,7 +783,7 @@ pub(crate) fn taken_skills_for_slot(
 }
 
 fn get_class_skill_options(app: &App) -> (usize, Vec<String>) {
-    let q = app.builder.class_search.value().to_lowercase();
+    let q = app.builder_ui.class_search.value().to_lowercase();
     let filtered: Vec<&crate::models::Class> = app
         .classes
         .iter()
@@ -829,7 +791,7 @@ fn get_class_skill_options(app: &App) -> (usize, Vec<String>) {
         .collect();
     let ids: Vec<i32> = app.classes.iter().map(|c| c.id).collect();
     let highlighted = app
-        .builder
+        .builder_ui
         .list_state
         .selected()
         .and_then(|i| filtered.get(i))
@@ -839,12 +801,12 @@ fn get_class_skill_options(app: &App) -> (usize, Vec<String>) {
             .map(|idx| app.classes[idx].clone());
     match maybe_class {
         None => (0, Vec::new()),
-        Some(class) => step_class::parse_skill_choices_pub(&class),
+        Some(class) => step_class::parse_skill_choices(&class),
     }
 }
 
 fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
-    let slot = app.builder.skill_choice_slot;
+    let slot = app.builder_ui.skill_choice_slot;
     let (choose_count, all_options) = get_class_skill_options(app);
 
     // Skills already committed to *other* slots must be greyed out and
@@ -865,7 +827,7 @@ fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         set
     };
 
-    let search = app.builder.skill_choice_search.value().to_lowercase();
+    let search = app.builder_ui.skill_choice_search.value().to_lowercase();
     let visible: Vec<(String, bool, bool)> = all_options
         .iter()
         .filter(|s| search.is_empty() || s.to_lowercase().contains(&search))
@@ -877,9 +839,12 @@ fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         .collect();
 
     let len = visible.len();
-    let cursor = app.builder.skill_choice_cursor.min(len.saturating_sub(1));
-    app.builder.skill_choice_cursor = cursor;
-    app.builder
+    let cursor = app
+        .builder_ui
+        .skill_choice_cursor
+        .min(len.saturating_sub(1));
+    app.builder_ui.skill_choice_cursor = cursor;
+    app.builder_ui
         .skill_choice_list_state
         .select(if len == 0 { None } else { Some(cursor) });
 
@@ -897,7 +862,7 @@ fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         slot + 1,
         choose_count,
         count_hint,
-        app.builder.skill_choice_search,
+        app.builder_ui.skill_choice_search,
     );
 
     let items: Vec<ListItem> = visible
@@ -951,14 +916,18 @@ fn render_skill_choice_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         )
         .highlight_style(theme::list_highlight());
 
-    frame.render_stateful_widget(list, popup_area, &mut app.builder.skill_choice_list_state);
+    frame.render_stateful_widget(
+        list,
+        popup_area,
+        &mut app.builder_ui.skill_choice_list_state,
+    );
 }
 
 fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
     use crossterm::event::KeyModifiers;
 
     let (_, all_options) = get_class_skill_options(app);
-    let slot = app.builder.skill_choice_slot;
+    let slot = app.builder_ui.skill_choice_slot;
 
     let taken = taken_skills_for_slot(&app.builder.skill_choices, slot);
 
@@ -976,7 +945,7 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
         set
     };
 
-    let search = app.builder.skill_choice_search.value().to_lowercase();
+    let search = app.builder_ui.skill_choice_search.value().to_lowercase();
     let visible: Vec<(String, bool, bool)> = all_options
         .iter()
         .filter(|s| search.is_empty() || s.to_lowercase().contains(&search))
@@ -991,39 +960,42 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
 
     match key.code {
         KeyCode::Esc => {
-            app.builder.show_skill_choice_modal = false;
-            app.builder.skill_choice_search.clear();
-            app.builder.skill_choice_cursor = 0;
+            app.builder_ui.show_skill_choice_modal = false;
+            app.builder_ui.skill_choice_search.clear();
+            app.builder_ui.skill_choice_cursor = 0;
         }
 
         KeyCode::Up | KeyCode::Char('k') | KeyCode::Char('K') => {
             if len > 0 {
-                let cur = app.builder.skill_choice_cursor;
-                app.builder.skill_choice_cursor = if cur == 0 { len - 1 } else { cur - 1 };
+                let cur = app.builder_ui.skill_choice_cursor;
+                app.builder_ui.skill_choice_cursor = if cur == 0 { len - 1 } else { cur - 1 };
             }
         }
 
         KeyCode::Down | KeyCode::Char('j') | KeyCode::Char('J') => {
             if len > 0 {
-                app.builder.skill_choice_cursor = (app.builder.skill_choice_cursor + 1) % len;
+                app.builder_ui.skill_choice_cursor = (app.builder_ui.skill_choice_cursor + 1) % len;
             }
         }
 
         KeyCode::Backspace => {
-            app.builder.skill_choice_search.delete_before();
-            app.builder.skill_choice_cursor = 0;
+            app.builder_ui.skill_choice_search.delete_before();
+            app.builder_ui.skill_choice_cursor = 0;
         }
 
         KeyCode::Char(c)
             if !key.modifiers.contains(KeyModifiers::CONTROL)
                 && !key.modifiers.contains(KeyModifiers::ALT) =>
         {
-            app.builder.skill_choice_search.insert(c);
-            app.builder.skill_choice_cursor = 0;
+            app.builder_ui.skill_choice_search.insert(c);
+            app.builder_ui.skill_choice_cursor = 0;
         }
 
         KeyCode::Enter => {
-            let cursor = app.builder.skill_choice_cursor.min(len.saturating_sub(1));
+            let cursor = app
+                .builder_ui
+                .skill_choice_cursor
+                .min(len.saturating_sub(1));
             if let Some((skill_name, is_taken, is_reserved)) = visible.get(cursor) {
                 if *is_taken {
                     app.status_msg = format!("{} is already chosen in another slot.", skill_name);
@@ -1047,9 +1019,9 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
                     slot + 1
                 );
             }
-            app.builder.show_skill_choice_modal = false;
-            app.builder.skill_choice_search.clear();
-            app.builder.skill_choice_cursor = 0;
+            app.builder_ui.show_skill_choice_modal = false;
+            app.builder_ui.skill_choice_search.clear();
+            app.builder_ui.skill_choice_cursor = 0;
         }
 
         _ => {}
@@ -1058,21 +1030,11 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
 
 // ── Progression ASI Modal (multi-stage) ──────────────────────────────────────
 
-const STAT_NAMES: [&str; 6] = [
-    "Strength",
-    "Dexterity",
-    "Constitution",
-    "Intelligence",
-    "Wisdom",
-    "Charisma",
-];
-const STAT_SHORT: [&str; 6] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
-
 fn render_progression_asi_modal(app: &mut App, frame: &mut Frame, area: Rect) {
-    use crate::models::app_state::AsiModalStage;
+    use crate::app::AsiModalStage;
     let lvl = app.builder.progression_slot_level.unwrap_or(4);
 
-    match app.builder.asi_modal_stage {
+    match app.builder_ui.asi_modal_stage {
         AsiModalStage::Mode => render_asi_mode_stage(app, frame, area, lvl),
         AsiModalStage::Stats => render_asi_stats_stage(app, frame, area, lvl),
         AsiModalStage::Feat => render_asi_feat_stage(app, frame, area, lvl),
@@ -1104,7 +1066,7 @@ fn render_asi_mode_stage(app: &App, frame: &mut Frame, area: Rect, lvl: i32) {
         rows[0],
     );
 
-    let (a_style, b_style) = if app.builder.asi_mode_cursor == 0 {
+    let (a_style, b_style) = if app.builder_ui.asi_mode_cursor == 0 {
         (
             Style::default()
                 .fg(theme::SELECTED_ROW_FG)
@@ -1141,25 +1103,6 @@ fn render_asi_mode_stage(app: &App, frame: &mut Frame, area: Rect, lvl: i32) {
     );
 }
 
-/// Ability scores shown as the reference for an ASI. Edit mode uses the saved
-/// character's scores; Create mode uses the builder values (never the sheet's
-/// `active_character`, which may belong to another character).
-pub fn asi_reference_scores(app: &App) -> [i32; 6] {
-    if let crate::models::app_state::BuilderMode::Edit { baseline, .. } = &app.builder.mode {
-        let c = &baseline.character;
-        return [
-            c.strength,
-            c.dexterity,
-            c.constitution,
-            c.intelligence,
-            c.wisdom,
-            c.charisma,
-        ];
-    }
-    let b = &app.builder;
-    std::array::from_fn(|i| b.abilities[i] + b.bg_ability_bonuses[i])
-}
-
 fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32) {
     let popup_area = centered_popup(area, 60, 20);
     frame.render_widget(Clear, popup_area);
@@ -1175,8 +1118,8 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
     frame.render_widget(block, popup_area);
 
     // Decide total bonus display
-    let slot0 = app.builder.asi_stat_slots[0];
-    let slot1 = app.builder.asi_stat_slots[1];
+    let slot0 = app.builder_ui.asi_stat_slots[0];
+    let slot1 = app.builder_ui.asi_stat_slots[1];
     let bonus_hint = match (slot0, slot1) {
         (Some(a), Some(b)) if a == b => format!("+2 {}", STAT_SHORT[a]),
         (Some(a), Some(b)) => format!("+1 {} / +1 {}", STAT_SHORT[a], STAT_SHORT[b]),
@@ -1211,8 +1154,8 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
     );
 
     for (slot_idx, section) in [(0usize, sections[3]), (1usize, sections[5])] {
-        let is_active = app.builder.asi_active_slot == slot_idx;
-        let label = match app.builder.asi_stat_slots[slot_idx] {
+        let is_active = app.builder_ui.asi_active_slot == slot_idx;
+        let label = match app.builder_ui.asi_stat_slots[slot_idx] {
             Some(s) => format!(
                 "  Slot {}: {} ({}) ",
                 slot_idx + 1,
@@ -1244,13 +1187,13 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
     }
 
     // Inline stat picker when open
-    if app.builder.asi_stat_picker_open {
+    if app.builder_ui.asi_stat_picker_open {
         let picker_area = sections[6];
         let items: Vec<ListItem> = STAT_NAMES
             .iter()
             .enumerate()
             .map(|(i, name)| {
-                let cursor = if i == app.builder.asi_stat_picker_cursor {
+                let cursor = if i == app.builder_ui.asi_stat_picker_cursor {
                     ">> "
                 } else {
                     "   "
@@ -1280,59 +1223,18 @@ fn render_asi_stats_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32
     }
 }
 
-pub fn get_valid_asi_feats<'a>(
-    feats: &'a [crate::models::Feat],
-    lvl: i32,
-    search: &str,
-) -> Vec<&'a crate::models::Feat> {
-    let search = search.to_lowercase();
-    let mut valid_feats: std::collections::HashMap<String, &'a crate::models::Feat> =
-        std::collections::HashMap::new();
-
-    for f in feats.iter() {
-        // Step 1: Minimum level constraint (can only be taken if max requirement <= character level)
-        if f.min_level() > lvl {
-            continue;
-        }
-
-        // Step 2: Pencarian
-        if !search.is_empty() && !f.name.to_lowercase().contains(&search) {
-            continue;
-        }
-
-        // Step 3: De-duplicate by Feat Name
-        // Prioritize the "xphb" source (2024 rules) or the latest edition.
-        let lower_name = f.name.to_lowercase();
-        let current_source = f.source_slug_str().to_lowercase();
-
-        if let Some(existing) = valid_feats.get(&lower_name) {
-            let existing_source = existing.source_slug_str().to_lowercase();
-            // Override/replace the old entry if the new one is XPHB.
-            if current_source == "xphb" && existing_source != "xphb" {
-                valid_feats.insert(lower_name, f);
-            }
-        } else {
-            valid_feats.insert(lower_name, f);
-        }
-    }
-
-    let mut filtered: Vec<&'a crate::models::Feat> = valid_feats.into_values().collect();
-    filtered.sort_by(|a, b| a.name.cmp(&b.name));
-    filtered
-}
-
 fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32) {
     let popup_area = centered_popup(area, 65, 22);
     frame.render_widget(Clear, popup_area);
 
-    let search = app.builder.asi_feat_search.value();
-    let filtered = get_valid_asi_feats(&app.all_feats, lvl, search);
+    let search = app.builder_ui.asi_feat_search.value();
+    let filtered = get_valid_asi_feats(&app.core.all_feats, lvl, search);
 
     let len = filtered.len();
     // Clamp cursor and keep list_state in sync so Ratatui scrolls the viewport.
-    let cursor = app.builder.asi_feat_cursor.min(len.saturating_sub(1));
-    app.builder.asi_feat_cursor = cursor;
-    app.builder
+    let cursor = app.builder_ui.asi_feat_cursor.min(len.saturating_sub(1));
+    app.builder_ui.asi_feat_cursor = cursor;
+    app.builder_ui
         .feat_list_state
         .select(if len == 0 { None } else { Some(cursor) });
 
@@ -1371,7 +1273,7 @@ fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32)
         " Choose Feat — Level {}   {}   Search: {}▌ ",
         lvl,
         count_hint,
-        app.builder.asi_feat_search.value(),
+        app.builder_ui.asi_feat_search.value(),
     );
 
     let list = List::new(items)
@@ -1385,13 +1287,13 @@ fn render_asi_feat_stage(app: &mut App, frame: &mut Frame, area: Rect, lvl: i32)
         // the baked prefix gives a clear visual indicator on top of that.
         .highlight_style(theme::list_highlight());
 
-    frame.render_stateful_widget(list, popup_area, &mut app.builder.feat_list_state);
+    frame.render_stateful_widget(list, popup_area, &mut app.builder_ui.feat_list_state);
 }
 
 fn handle_progression_asi_modal_key(app: &mut App, key: KeyEvent) {
-    use crate::models::app_state::AsiModalStage;
+    use crate::app::AsiModalStage;
 
-    match app.builder.asi_modal_stage {
+    match app.builder_ui.asi_modal_stage {
         AsiModalStage::Mode => handle_asi_mode_key(app, key),
         AsiModalStage::Stats => handle_asi_stats_key(app, key),
         AsiModalStage::Feat => handle_asi_feat_key(app, key),
@@ -1399,39 +1301,39 @@ fn handle_progression_asi_modal_key(app: &mut App, key: KeyEvent) {
 }
 
 fn handle_asi_mode_key(app: &mut App, key: KeyEvent) {
-    use crate::models::app_state::AsiModalStage;
+    use crate::app::AsiModalStage;
     match key.code {
         KeyCode::Esc => {
-            app.builder.show_progression_asi_modal = false;
-            app.builder.asi_modal_stage = AsiModalStage::Mode;
+            app.builder_ui.show_progression_asi_modal = false;
+            app.builder_ui.asi_modal_stage = AsiModalStage::Mode;
         }
         KeyCode::Up | KeyCode::Char('k') => {
-            app.builder.asi_mode_cursor = 0;
+            app.builder_ui.asi_mode_cursor = 0;
         }
         KeyCode::Down | KeyCode::Char('j') => {
-            app.builder.asi_mode_cursor = 1;
+            app.builder_ui.asi_mode_cursor = 1;
         }
         KeyCode::Char('a') | KeyCode::Char('A') => {
-            app.builder.asi_modal_stage = AsiModalStage::Stats;
-            app.builder.asi_stat_slots = [None, None];
-            app.builder.asi_active_slot = 0;
-            app.builder.asi_stat_picker_open = false;
+            app.builder_ui.asi_modal_stage = AsiModalStage::Stats;
+            app.builder_ui.asi_stat_slots = [None, None];
+            app.builder_ui.asi_active_slot = 0;
+            app.builder_ui.asi_stat_picker_open = false;
         }
         KeyCode::Char('b') | KeyCode::Char('B') => {
-            app.builder.asi_modal_stage = AsiModalStage::Feat;
-            app.builder.asi_feat_cursor = 0;
-            app.builder.asi_feat_search.clear();
+            app.builder_ui.asi_modal_stage = AsiModalStage::Feat;
+            app.builder_ui.asi_feat_cursor = 0;
+            app.builder_ui.asi_feat_search.clear();
         }
         KeyCode::Enter => {
-            if app.builder.asi_mode_cursor == 0 {
-                app.builder.asi_modal_stage = AsiModalStage::Stats;
-                app.builder.asi_stat_slots = [None, None];
-                app.builder.asi_active_slot = 0;
-                app.builder.asi_stat_picker_open = false;
+            if app.builder_ui.asi_mode_cursor == 0 {
+                app.builder_ui.asi_modal_stage = AsiModalStage::Stats;
+                app.builder_ui.asi_stat_slots = [None, None];
+                app.builder_ui.asi_active_slot = 0;
+                app.builder_ui.asi_stat_picker_open = false;
             } else {
-                app.builder.asi_modal_stage = AsiModalStage::Feat;
-                app.builder.asi_feat_cursor = 0;
-                app.builder.asi_feat_search.clear();
+                app.builder_ui.asi_modal_stage = AsiModalStage::Feat;
+                app.builder_ui.asi_feat_cursor = 0;
+                app.builder_ui.asi_feat_search.clear();
             }
         }
         _ => {}
@@ -1439,32 +1341,33 @@ fn handle_asi_mode_key(app: &mut App, key: KeyEvent) {
 }
 
 fn handle_asi_stats_key(app: &mut App, key: KeyEvent) {
-    use crate::models::app_state::AsiModalStage;
+    use crate::app::AsiModalStage;
 
-    if app.builder.asi_stat_picker_open {
+    if app.builder_ui.asi_stat_picker_open {
         // ── Stat picker is open: navigate within the 6-stat list ────────────
         match key.code {
             KeyCode::Esc => {
-                app.builder.asi_stat_picker_open = false;
+                app.builder_ui.asi_stat_picker_open = false;
             }
             KeyCode::Up | KeyCode::Char('k') => {
-                if app.builder.asi_stat_picker_cursor > 0 {
-                    app.builder.asi_stat_picker_cursor -= 1;
+                if app.builder_ui.asi_stat_picker_cursor > 0 {
+                    app.builder_ui.asi_stat_picker_cursor -= 1;
                 } else {
-                    app.builder.asi_stat_picker_cursor = 5;
+                    app.builder_ui.asi_stat_picker_cursor = 5;
                 }
             }
             KeyCode::Down | KeyCode::Char('j') => {
-                app.builder.asi_stat_picker_cursor = (app.builder.asi_stat_picker_cursor + 1) % 6;
+                app.builder_ui.asi_stat_picker_cursor =
+                    (app.builder_ui.asi_stat_picker_cursor + 1) % 6;
             }
             KeyCode::Enter => {
-                let chosen = app.builder.asi_stat_picker_cursor;
-                app.builder.asi_stat_slots[app.builder.asi_active_slot] = Some(chosen);
-                app.builder.asi_stat_picker_open = false;
+                let chosen = app.builder_ui.asi_stat_picker_cursor;
+                app.builder_ui.asi_stat_slots[app.builder_ui.asi_active_slot] = Some(chosen);
+                app.builder_ui.asi_stat_picker_open = false;
                 // Auto-advance to the other slot if it is still empty
-                let other = 1 - app.builder.asi_active_slot;
-                if app.builder.asi_stat_slots[other].is_none() {
-                    app.builder.asi_active_slot = other;
+                let other = 1 - app.builder_ui.asi_active_slot;
+                if app.builder_ui.asi_stat_slots[other].is_none() {
+                    app.builder_ui.asi_active_slot = other;
                 }
             }
             _ => {}
@@ -1476,77 +1379,80 @@ fn handle_asi_stats_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => {
             // Step back to mode selection
-            app.builder.asi_modal_stage = AsiModalStage::Mode;
-            app.builder.asi_stat_slots = [None, None];
-            app.builder.asi_stat_picker_open = false;
+            app.builder_ui.asi_modal_stage = AsiModalStage::Mode;
+            app.builder_ui.asi_stat_slots = [None, None];
+            app.builder_ui.asi_stat_picker_open = false;
         }
         KeyCode::Up | KeyCode::Char('k') => {
-            app.builder.asi_active_slot = 0;
+            app.builder_ui.asi_active_slot = 0;
         }
         KeyCode::Down | KeyCode::Char('j') => {
-            app.builder.asi_active_slot = 1;
+            app.builder_ui.asi_active_slot = 1;
         }
         KeyCode::Enter => {
             // If both slots are filled → submit
-            if app.builder.asi_stat_slots[0].is_some() && app.builder.asi_stat_slots[1].is_some() {
+            if app.builder_ui.asi_stat_slots[0].is_some()
+                && app.builder_ui.asi_stat_slots[1].is_some()
+            {
                 submit_asi_stats(app);
             } else {
                 // Open the picker for the active slot
-                app.builder.asi_stat_picker_open = true;
-                app.builder.asi_stat_picker_cursor =
-                    app.builder.asi_stat_slots[app.builder.asi_active_slot].unwrap_or(0);
+                app.builder_ui.asi_stat_picker_open = true;
+                app.builder_ui.asi_stat_picker_cursor =
+                    app.builder_ui.asi_stat_slots[app.builder_ui.asi_active_slot].unwrap_or(0);
             }
         }
         KeyCode::Char(' ') => {
             // Space opens picker for active slot
-            app.builder.asi_stat_picker_open = true;
-            app.builder.asi_stat_picker_cursor =
-                app.builder.asi_stat_slots[app.builder.asi_active_slot].unwrap_or(0);
+            app.builder_ui.asi_stat_picker_open = true;
+            app.builder_ui.asi_stat_picker_cursor =
+                app.builder_ui.asi_stat_slots[app.builder_ui.asi_active_slot].unwrap_or(0);
         }
         KeyCode::Char('d') | KeyCode::Delete => {
             // Clear active slot
-            app.builder.asi_stat_slots[app.builder.asi_active_slot] = None;
+            app.builder_ui.asi_stat_slots[app.builder_ui.asi_active_slot] = None;
         }
         _ => {}
     }
 }
 
 fn handle_asi_feat_key(app: &mut App, key: KeyEvent) {
-    use crate::models::app_state::AsiModalStage;
+    use crate::app::AsiModalStage;
     use crossterm::event::KeyModifiers;
 
     let lvl = app.builder.progression_slot_level.unwrap_or(4);
-    let search = app.builder.asi_feat_search.value();
+    let search = app.builder_ui.asi_feat_search.value();
     let filtered_len = get_valid_asi_feats(&app.all_feats, lvl, search).len();
 
     match key.code {
         KeyCode::Esc => {
             // Step back to mode selection
-            app.builder.asi_modal_stage = AsiModalStage::Mode;
-            app.builder.asi_feat_search.clear();
+            app.builder_ui.asi_modal_stage = AsiModalStage::Mode;
+            app.builder_ui.asi_feat_search.clear();
         }
         KeyCode::Up | KeyCode::Char('k') => {
-            if app.builder.asi_feat_cursor > 0 {
-                app.builder.asi_feat_cursor -= 1;
+            if app.builder_ui.asi_feat_cursor > 0 {
+                app.builder_ui.asi_feat_cursor -= 1;
             } else {
-                app.builder.asi_feat_cursor = filtered_len.saturating_sub(1);
+                app.builder_ui.asi_feat_cursor = filtered_len.saturating_sub(1);
             }
         }
         KeyCode::Down | KeyCode::Char('j') => {
             if filtered_len > 0 {
-                app.builder.asi_feat_cursor = (app.builder.asi_feat_cursor + 1) % filtered_len;
+                app.builder_ui.asi_feat_cursor =
+                    (app.builder_ui.asi_feat_cursor + 1) % filtered_len;
             }
         }
         KeyCode::Backspace => {
-            app.builder.asi_feat_search.delete_before();
-            app.builder.asi_feat_cursor = 0;
+            app.builder_ui.asi_feat_search.delete_before();
+            app.builder_ui.asi_feat_cursor = 0;
         }
         KeyCode::Char(c)
             if !key.modifiers.contains(KeyModifiers::CONTROL)
                 && !key.modifiers.contains(KeyModifiers::ALT) =>
         {
-            app.builder.asi_feat_search.insert(c);
-            app.builder.asi_feat_cursor = 0;
+            app.builder_ui.asi_feat_search.insert(c);
+            app.builder_ui.asi_feat_cursor = 0;
         }
         KeyCode::Enter => {
             submit_asi_feat(app);
@@ -1557,38 +1463,18 @@ fn handle_asi_feat_key(app: &mut App, key: KeyEvent) {
 
 // ── Submit helpers ─────────────────────────────────────────────────────────────
 
-/// Class that owns the ASI/feat slot currently being filled.
-///
-/// Single place to change when multiclass lands: it will switch to the
-/// active multiclass entry. For now it is the primary class.
-fn asi_target_class_id(app: &App) -> Option<i32> {
-    app.builder.active_class_id()
-}
-
-/// Insert or replace the structured choice for `(class_id, level)`.
-fn upsert_structured_asi(app: &mut App, choice: crate::models::app_state::BuilderAsiChoice) {
-    let list = &mut app.builder.structured_asi_choices;
-    match list
-        .iter_mut()
-        .find(|c| c.class_id == choice.class_id && c.level == choice.level)
-    {
-        Some(existing) => *existing = choice,
-        None => list.push(choice),
-    }
-}
-
 /// Build bumps array from the two stat slots and post to the API.
 fn submit_asi_stats(app: &mut App) {
-    use crate::models::app_state::AsiModalStage;
+    use crate::app::AsiModalStage;
 
-    let slot0 = match app.builder.asi_stat_slots[0] {
+    let slot0 = match app.builder_ui.asi_stat_slots[0] {
         Some(s) => s,
         None => {
             app.status_msg = "Please fill both stat slots.".to_string();
             return;
         }
     };
-    let slot1 = match app.builder.asi_stat_slots[1] {
+    let slot1 = match app.builder_ui.asi_stat_slots[1] {
         Some(s) => s,
         None => {
             app.status_msg = "Please fill both stat slots.".to_string();
@@ -1596,67 +1482,24 @@ fn submit_asi_stats(app: &mut App) {
         }
     };
 
-    // Build bumps: same stat twice → +2; different → +1/+1
-    let mut bumps = [0i32; 6];
-    bumps[slot0] += 1;
-    bumps[slot1] += 1;
+    asi::choose_stats(app, slot0, slot1);
 
-    let label = if slot0 == slot1 {
-        format!("+2 {}", STAT_NAMES[slot0])
-    } else {
-        format!("+1 {} / +1 {}", STAT_NAMES[slot0], STAT_NAMES[slot1])
-    };
-
-    let lvl = app.builder.progression_slot_level.unwrap_or(4);
-
-    // Save choice to local builder state
-    app.builder.asi_choices.insert(lvl, label.clone());
-    if let Some(class_id) = asi_target_class_id(app) {
-        upsert_structured_asi(
-            app,
-            crate::models::app_state::BuilderAsiChoice {
-                class_id,
-                level: lvl,
-                bumps,
-                feat_id: None,
-                label: label.clone(),
-            },
-        );
-    }
-
-    // Update local progression manifest if present
-    if let Some(ref mut manifest) = app.builder.progression_manifest
-        && let Some(dp) = manifest
-            .decision_points
-            .iter_mut()
-            .find(|dp| dp.level == lvl && dp.choice_type == "asi")
-    {
-        dp.status = crate::models::DecisionStatus::Complete;
-        dp.current_choices = vec![crate::models::DecisionPointChoice {
-            id: "asi".to_string(),
-            description: label.clone(),
-        }];
-    }
-
-    // The save plan (`build_submission_plan` / `build_edit_plan`) posts the choice.
-    app.status_msg = format!("ASI '{}' chosen.", label);
-
-    app.builder.show_progression_asi_modal = false;
-    app.builder.asi_modal_stage = AsiModalStage::Mode;
-    app.builder.asi_stat_slots = [None, None];
+    app.builder_ui.show_progression_asi_modal = false;
+    app.builder_ui.asi_modal_stage = AsiModalStage::Mode;
+    app.builder_ui.asi_stat_slots = [None, None];
 }
 
 /// Pick the currently highlighted feat and post to the API.
 fn submit_asi_feat(app: &mut App) {
-    use crate::models::app_state::AsiModalStage;
+    use crate::app::AsiModalStage;
 
     let lvl = app.builder.progression_slot_level.unwrap_or(4);
-    let search_val = app.builder.asi_feat_search.value().to_owned();
+    let search_val = app.builder_ui.asi_feat_search.value().to_owned();
     let search = search_val.as_str();
     let filtered = get_valid_asi_feats(&app.all_feats, lvl, search);
 
     let cursor = app
-        .builder
+        .builder_ui
         .asi_feat_cursor
         .min(filtered.len().saturating_sub(1));
     let feat = match filtered.get(cursor) {
@@ -1667,44 +1510,12 @@ fn submit_asi_feat(app: &mut App) {
         }
     };
 
-    let lvl = app.builder.progression_slot_level.unwrap_or(4);
+    asi::choose_feat(app, &feat);
 
-    // Save choice to local builder state
-    app.builder.asi_choices.insert(lvl, feat.name.clone());
-    if let Some(class_id) = asi_target_class_id(app) {
-        upsert_structured_asi(
-            app,
-            crate::models::app_state::BuilderAsiChoice {
-                class_id,
-                level: lvl,
-                bumps: [0; 6],
-                feat_id: Some(feat.id),
-                label: feat.name.clone(),
-            },
-        );
-    }
-
-    // Update local progression manifest if present
-    if let Some(ref mut manifest) = app.builder.progression_manifest
-        && let Some(dp) = manifest
-            .decision_points
-            .iter_mut()
-            .find(|dp| dp.level == lvl && dp.choice_type == "asi")
-    {
-        dp.status = crate::models::DecisionStatus::Complete;
-        dp.current_choices = vec![crate::models::DecisionPointChoice {
-            id: feat.id.to_string(),
-            description: feat.name.clone(),
-        }];
-    }
-
-    // The save plan (`build_submission_plan` / `build_edit_plan`) posts the choice.
-    app.status_msg = format!("Feat '{}' chosen.", feat.name);
-
-    app.builder.show_progression_asi_modal = false;
-    app.builder.asi_modal_stage = AsiModalStage::Mode;
-    app.builder.asi_feat_search.clear();
-    app.builder.asi_feat_cursor = 0;
+    app.builder_ui.show_progression_asi_modal = false;
+    app.builder_ui.asi_modal_stage = AsiModalStage::Mode;
+    app.builder_ui.asi_feat_search.clear();
+    app.builder_ui.asi_feat_cursor = 0;
 }
 
 // ── Weapon Mastery Modal ──
@@ -1743,59 +1554,40 @@ fn render_progression_wm_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         .highlight_style(theme::list_highlight().add_modifier(Modifier::BOLD))
         .highlight_symbol(">> ");
 
-    frame.render_stateful_widget(list, popup_area, &mut app.builder.feat_list_state);
+    frame.render_stateful_widget(list, popup_area, &mut app.builder_ui.feat_list_state);
 }
 
 fn handle_progression_wm_modal_key(app: &mut App, key: KeyEvent) {
     let weapons = app.filtered_mastery_weapons();
     if weapons.is_empty() {
-        app.builder.show_progression_wm_modal = false;
+        app.builder_ui.show_progression_wm_modal = false;
         return;
     }
 
     match key.code {
         KeyCode::Esc => {
-            app.builder.show_progression_wm_modal = false;
+            app.builder_ui.show_progression_wm_modal = false;
         }
         KeyCode::Up => {
-            let cur = app.builder.feat_list_state.selected().unwrap_or(0);
+            let cur = app.builder_ui.feat_list_state.selected().unwrap_or(0);
             let next = if cur > 0 { cur - 1 } else { weapons.len() - 1 };
-            app.builder.feat_list_state.select(Some(next));
+            app.builder_ui.feat_list_state.select(Some(next));
         }
         KeyCode::Down => {
-            let cur = app.builder.feat_list_state.selected().unwrap_or(0);
+            let cur = app.builder_ui.feat_list_state.selected().unwrap_or(0);
             let next = if cur + 1 < weapons.len() { cur + 1 } else { 0 };
-            app.builder.feat_list_state.select(Some(next));
+            app.builder_ui.feat_list_state.select(Some(next));
         }
         KeyCode::Enter => {
-            let selected = app.builder.feat_list_state.selected().unwrap_or(0);
+            let selected = app.builder_ui.feat_list_state.selected().unwrap_or(0);
             let weapon_name = app
                 .filtered_mastery_weapons()
                 .get(selected)
                 .map(|w| w.name.clone());
             if let Some(wname) = weapon_name {
-                if !app.builder.weapon_mastery_choices.contains(&wname) {
-                    app.builder.weapon_mastery_choices.push(wname.clone());
-                }
-                let lvl = app.builder.progression_slot_level.unwrap_or(1);
-                if let Some(ref mut manifest) = app.builder.progression_manifest
-                    && let Some(dp) = manifest
-                        .decision_points
-                        .iter_mut()
-                        .find(|dp| dp.level == lvl && dp.choice_type == "weapon_mastery")
-                {
-                    dp.status = crate::models::DecisionStatus::Complete;
-                    if !dp.current_choices.iter().any(|c| c.description == wname) {
-                        dp.current_choices.push(crate::models::DecisionPointChoice {
-                            id: wname.clone(),
-                            description: wname.clone(),
-                        });
-                    }
-                }
-                app.status_msg = format!("Weapon Mastery '{}' selected.", wname);
-                step_class::refresh_progression_manifest(app);
+                grants::choose_weapon_mastery(app, wname);
             }
-            app.builder.show_progression_wm_modal = false;
+            app.builder_ui.show_progression_wm_modal = false;
         }
         _ => {}
     }
@@ -1804,7 +1596,7 @@ fn handle_progression_wm_modal_key(app: &mut App, key: KeyEvent) {
 // ── Feature Detail Modal (Ctrl+K) ──
 
 fn render_feature_detail_modal(app: &mut App, frame: &mut Frame, area: Rect) {
-    if let Some((title, body)) = &app.builder.feature_detail_modal {
+    if let Some((title, body)) = &app.builder_ui.feature_detail_modal {
         let popup_area = centered_popup(area, 75, 18);
         frame.render_widget(Clear, popup_area);
 
@@ -1816,7 +1608,7 @@ fn render_feature_detail_modal(app: &mut App, frame: &mut Frame, area: Rect) {
                     .border_style(theme::warning_text().add_modifier(Modifier::BOLD)),
             )
             .wrap(Wrap { trim: true })
-            .scroll((app.builder.feature_modal_scroll, 0));
+            .scroll((app.builder_ui.feature_modal_scroll, 0));
 
         frame.render_widget(p, popup_area);
     }
@@ -1825,14 +1617,16 @@ fn render_feature_detail_modal(app: &mut App, frame: &mut Frame, area: Rect) {
 fn handle_feature_detail_modal_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc | KeyCode::Enter => {
-            app.builder.feature_detail_modal = None;
-            app.builder.feature_modal_scroll = 0;
+            app.builder_ui.feature_detail_modal = None;
+            app.builder_ui.feature_modal_scroll = 0;
         }
         KeyCode::Up | KeyCode::Char('k') => {
-            app.builder.feature_modal_scroll = app.builder.feature_modal_scroll.saturating_sub(1);
+            app.builder_ui.feature_modal_scroll =
+                app.builder_ui.feature_modal_scroll.saturating_sub(1);
         }
         KeyCode::Down | KeyCode::Char('j') => {
-            app.builder.feature_modal_scroll = app.builder.feature_modal_scroll.saturating_add(1);
+            app.builder_ui.feature_modal_scroll =
+                app.builder_ui.feature_modal_scroll.saturating_add(1);
         }
         _ => {}
     }
@@ -1840,7 +1634,7 @@ fn handle_feature_detail_modal_key(app: &mut App, key: KeyEvent) {
 
 /// Full-area failure screen shown after a partial submission.
 fn render_submission_failure(app: &App, frame: &mut Frame, area: Rect) {
-    let Some(f) = &app.ui.submission_failure else {
+    let Some(f) = &app.submission_failure else {
         return;
     };
     frame.render_widget(Clear, area);
@@ -1897,29 +1691,17 @@ fn render_submission_failure(app: &App, frame: &mut Frame, area: Rect) {
 
 // ── Expertise modal (Wizard Scholar) ─────────────────────────────────────────
 
-/// Skills offered for expertise: allowed list ∩ already proficient.
-/// Duplicated here rather than exported so the modal stays self-contained;
-/// both call sites use `models::expertise::eligible_skills` as the rule.
+/// Skills offered for expertise, for the same class as the progression tree.
 fn expertise_options(app: &App) -> Vec<String> {
-    // Same class resolution as the tree and the slot status (highlighted row
-    // first, `class_id` fallback) and the same canonical proficient set —
-    // one source of truth for all three (A2 fix).
-    let Some(class) = crate::ui::builder::step_class::viewed_class(app) else {
+    let Some(class) = step_class::viewed_class(app) else {
         return Vec::new();
     };
-    let level = app.builder.active_class_level();
-    let Some(grant) = crate::models::expertise::grant_for(&class.name, level) else {
-        return Vec::new();
-    };
-    crate::models::expertise::eligible_skills(
-        grant,
-        &crate::ui::builder::step_class::proficient_skill_names_pub(app),
-    )
+    step_class::expertise_eligible_at(app, &class, app.builder.active_class_level())
 }
 
 fn render_expertise_modal(app: &mut App, frame: &mut Frame, area: Rect) {
     let all = expertise_options(app);
-    let search = app.builder.expertise_search.value().to_lowercase();
+    let search = app.builder_ui.expertise_search.value().to_lowercase();
     let visible: Vec<String> = all
         .iter()
         .filter(|s| search.is_empty() || s.contains(&search))
@@ -1927,8 +1709,8 @@ fn render_expertise_modal(app: &mut App, frame: &mut Frame, area: Rect) {
         .collect();
 
     let len = visible.len();
-    let cursor = app.builder.expertise_cursor.min(len.saturating_sub(1));
-    app.builder.expertise_cursor = cursor;
+    let cursor = app.builder_ui.expertise_cursor.min(len.saturating_sub(1));
+    app.builder_ui.expertise_cursor = cursor;
 
     let popup_area = centered_popup(area, 60, 18);
     frame.render_widget(Clear, popup_area);
@@ -1981,20 +1763,20 @@ fn handle_expertise_modal_key(app: &mut App, key: KeyEvent) {
     let options = expertise_options(app);
     match key.code {
         KeyCode::Esc => {
-            app.builder.show_expertise_modal = false;
+            app.builder_ui.show_expertise_modal = false;
         }
         KeyCode::Up => {
-            app.builder.expertise_cursor = app.builder.expertise_cursor.saturating_sub(1);
+            app.builder_ui.expertise_cursor = app.builder_ui.expertise_cursor.saturating_sub(1);
         }
         KeyCode::Down => {
-            if app.builder.expertise_cursor + 1 < options.len() {
-                app.builder.expertise_cursor += 1;
+            if app.builder_ui.expertise_cursor + 1 < options.len() {
+                app.builder_ui.expertise_cursor += 1;
             }
         }
         KeyCode::Enter => {
-            if let Some(skill) = options.get(app.builder.expertise_cursor) {
+            if let Some(skill) = options.get(app.builder_ui.expertise_cursor) {
                 app.builder.expertise_choice = Some(skill.clone());
-                app.builder.show_expertise_modal = false;
+                app.builder_ui.show_expertise_modal = false;
                 app.status_msg = format!(
                     "Expertise: {} (upgrades the existing proficiency).",
                     crate::models::compendium::title_case_word(skill)
@@ -2008,81 +1790,6 @@ fn handle_expertise_modal_key(app: &mut App, key: KeyEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    fn make_test_feat(
-        id: i32,
-        name: &str,
-        source_slug: Option<&str>,
-        prereq: Option<serde_json::Value>,
-    ) -> crate::models::Feat {
-        crate::models::Feat {
-            id,
-            name: name.to_string(),
-            source_id: 1,
-            source_slug: source_slug.map(|s| s.to_string()),
-            prerequisite: prereq,
-            ability: None,
-            entries: json!([]),
-            has_uses: false,
-        }
-    }
-
-    #[test]
-    fn test_get_valid_asi_feats_level_filtering() {
-        let feats = vec![
-            make_test_feat(1, "Alert", Some("xphb"), None), // min_level = 1
-            make_test_feat(2, "Actor", Some("xphb"), Some(json!([{"level": 4}]))), // min_level = 4
-            make_test_feat(
-                3,
-                "Boon of Combat Prowess",
-                Some("xphb"),
-                Some(json!([{"level": {"level": 19}}])),
-            ), // min_level = 19
-        ];
-
-        let filtered_lvl4 = get_valid_asi_feats(&feats, 4, "");
-        assert_eq!(filtered_lvl4.len(), 2);
-        assert!(filtered_lvl4.iter().any(|f| f.name == "Alert"));
-        assert!(filtered_lvl4.iter().any(|f| f.name == "Actor"));
-        assert!(
-            !filtered_lvl4
-                .iter()
-                .any(|f| f.name == "Boon of Combat Prowess")
-        );
-
-        let filtered_lvl19 = get_valid_asi_feats(&feats, 19, "");
-        assert_eq!(filtered_lvl19.len(), 3);
-    }
-
-    #[test]
-    fn test_get_valid_asi_feats_deduplication_prefers_xphb() {
-        let feats = vec![
-            make_test_feat(1, "Alert", Some("phb"), None),
-            make_test_feat(2, "Alert", Some("xphb"), None),
-            make_test_feat(3, "Actor", Some("phb"), None),
-        ];
-
-        let filtered = get_valid_asi_feats(&feats, 4, "");
-        assert_eq!(filtered.len(), 2);
-
-        let alert = filtered.iter().find(|f| f.name == "Alert").unwrap();
-        assert_eq!(alert.id, 2);
-        assert_eq!(alert.source_slug.as_deref(), Some("xphb"));
-    }
-
-    #[test]
-    fn test_get_valid_asi_feats_search_filter() {
-        let feats = vec![
-            make_test_feat(1, "Alert", Some("xphb"), None),
-            make_test_feat(2, "Actor", Some("xphb"), None),
-            make_test_feat(3, "Tough", Some("xphb"), None),
-        ];
-
-        let filtered = get_valid_asi_feats(&feats, 4, "act");
-        assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].name, "Actor");
-    }
 
     #[test]
     fn expertise_modal_renders_hover_indicator_on_cursor_row() {
@@ -2110,7 +1817,7 @@ mod tests {
         app.builder.class_id = Some(1);
         app.builder.level = 2;
         app.builder.skill_choices = vec!["Arcana".into(), "History".into()];
-        app.builder.expertise_cursor = 1;
+        app.builder_ui.expertise_cursor = 1;
 
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
@@ -2138,7 +1845,7 @@ mod tests {
     }
 
     fn grant_app() -> App {
-        crate::test_env::ensure();
+        adventure_sheet_core::test_env::ensure();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let _g = rt.enter();
         let mut app = App::new(crate::client::ApiClient::new(), rt.handle().clone());
@@ -2252,7 +1959,7 @@ mod tests {
         app.builder.progression_slot_level = Some(4);
         let base = app.builder.abilities;
 
-        app.builder.asi_stat_slots = [Some(3), Some(3)];
+        app.builder_ui.asi_stat_slots = [Some(3), Some(3)];
         submit_asi_stats(&mut app);
         assert_eq!(app.builder.structured_asi_choices.len(), 1);
         let first = &app.builder.structured_asi_choices[0];
@@ -2261,7 +1968,7 @@ mod tests {
         assert_eq!(first.feat_id, None);
 
         // Same (class, level) again replaces rather than appends.
-        app.builder.asi_stat_slots = [Some(1), Some(4)];
+        app.builder_ui.asi_stat_slots = [Some(1), Some(4)];
         submit_asi_stats(&mut app);
         assert_eq!(app.builder.structured_asi_choices.len(), 1);
         assert_eq!(
@@ -2279,7 +1986,12 @@ mod tests {
         let (mut app, _rt) = asi_test_app();
         app.builder.class_id = Some(7);
         app.builder.progression_slot_level = Some(8);
-        app.all_feats = vec![make_test_feat(42, "Alert", None, None)];
+        app.all_feats = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": 42, "name": "Alert", "source_id": 1, "entries": [], "has_uses": false,
+            }))
+            .unwrap(),
+        ];
         submit_asi_feat(&mut app);
         assert_eq!(app.builder.structured_asi_choices.len(), 1);
         let c = &app.builder.structured_asi_choices[0];
@@ -2291,13 +2003,13 @@ mod tests {
 #[cfg(test)]
 mod edit_mode_tests {
     use super::*;
-    use crate::app::submission::EditBaseline;
-    use crate::models::app_state::BuilderMode;
+    use adventure_sheet_core::builder::state::BuilderMode;
+    use adventure_sheet_core::builder::submission::EditBaseline;
     use crossterm::event::{KeyEvent, KeyModifiers};
     use ratatui::{Terminal, backend::TestBackend};
 
     fn test_app() -> App {
-        crate::test_env::ensure();
+        adventure_sheet_core::test_env::ensure();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let _guard = rt.enter();
         App::new(crate::client::ApiClient::new(), rt.handle().clone())
@@ -2335,7 +2047,7 @@ mod edit_mode_tests {
 
         press(&mut app, KeyCode::Char('z'));
         press(&mut app, KeyCode::Char('q'));
-        assert_eq!(app.builder.bg_picker.search.value(), "");
+        assert_eq!(app.builder_ui.bg_picker.search.value(), "");
         assert_eq!(app.builder.bg_id, Some(7));
         assert_eq!(app.builder.step, CharacterCreationStep::Background);
 
@@ -2369,7 +2081,7 @@ mod edit_mode_tests {
 
     #[test]
     fn edit_mode_class_esc_returns_to_sheet_or_list() {
-        use crate::models::app_state::Screen;
+        use crate::app::ui_state::Screen;
         let mut app = test_app();
         edit_mode(&mut app);
         app.builder.step = CharacterCreationStep::Class;

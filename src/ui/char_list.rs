@@ -187,7 +187,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     }
 
     // Resume-or-discard local draft prompt
-    if let Some(prompt) = &app.ui.draft_resume_prompt {
+    if let Some(prompt) = &app.draft_resume_prompt {
         use crate::app::ui_state::DraftResumePrompt;
         let (title, msg) = match prompt {
             DraftResumePrompt::Found => (
@@ -218,7 +218,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         frame.render_widget(popup, popup_area);
     }
 
-    if let Some(prompt) = &app.ui.import_prompt {
+    if let Some(prompt) = &app.import_prompt {
         render_import_prompt(prompt, frame, area);
     }
 }

@@ -4,8 +4,8 @@ use serde_json::json;
 
 use super::*;
 use crate::app::events::sheet::handle_sheet_key;
+use crate::app::ui_state::{Screen, SheetTab};
 use crate::client::ApiClient;
-use crate::models::app_state::{Screen, SheetTab};
 use crate::models::character::{Character, CharacterSpell};
 
 /// Level 5, proficiency +3, INT +5, DEX +3, CON +2, 10 of 30 HP. The address
@@ -70,26 +70,6 @@ fn screen(app: &mut App, width: u16, height: u16) -> String {
 
 fn request(app: &App) -> &RollRequest {
     &app.dice.as_ref().expect("dice on the table").request
-}
-
-#[test]
-fn damage_text_becomes_dice() {
-    let expr = |text| DamageRoll::from_text(text).map(|d| (d.expr(false), d.kind));
-    let some = |e: &str, k: &str| Some((e.to_string(), k.to_string()));
-    assert_eq!(expr("1d8+3 Slashing"), some("1d8+3", "Slashing"));
-    assert_eq!(expr("8d6 fire"), some("8d6", "fire"));
-    assert_eq!(expr("2x 1d10+5 Force"), some("1d10+5", "Force"));
-    assert_eq!(expr("1d4 - 1 damage"), some("1d4-1", "damage"));
-    assert_eq!(expr("1d6+1d4+2"), some("1d6+1d4+2", ""));
-    assert_eq!(expr("d4"), some("1d4", ""));
-    assert_eq!(expr("4 Bludgeoning"), None);
-    assert_eq!(expr("--"), None);
-}
-
-#[test]
-fn a_critical_hit_doubles_the_dice_only() {
-    let damage = DamageRoll::from_text("2d6+3 Slashing").unwrap();
-    assert_eq!(damage.expr(true), "4d6+3");
 }
 
 #[test]
@@ -166,24 +146,6 @@ fn a_spell_attack_leads_to_its_damage() {
     press(&mut app, "c\n");
     assert_eq!(request(&app).title, "Fire Bolt critical damage");
     assert_eq!(app.dice.as_ref().unwrap().tray.dice.len(), 2);
-}
-
-#[test]
-fn spells_without_an_attack_roll_their_effect() {
-    let save = roll_for("Fireball", "DEX 16", "8d6 fire", 0).unwrap();
-    assert_eq!(save.title, "Fireball damage");
-    assert_eq!(save.note, "Target: DEX save DC 16");
-    let heal = roll_for("Cure Wounds", "", "2d8 healing", 4).unwrap();
-    assert_eq!(heal.label(), "2d8+4 healing");
-    let hold = roll_for("Hold Person", "WIS 16", "", 0).unwrap_err();
-    assert_eq!(hold, "Hold Person: the target rolls a WIS save DC 16.");
-}
-
-#[test]
-fn an_attack_without_damage_dice_names_its_damage() {
-    let punch = roll_for("Unarmed Strike", "+5", "4 Bludgeoning", 0).unwrap();
-    assert_eq!(punch.damage, None);
-    assert_eq!(punch.note, "Damage: 4 Bludgeoning");
 }
 
 #[test]

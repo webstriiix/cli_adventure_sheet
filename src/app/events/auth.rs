@@ -1,8 +1,5 @@
 use crate::app::App;
-use crate::models::{
-    LoginRequest, SignupRequest,
-    app_state::{AuthMode, Screen},
-};
+use crate::app::ui_state::AuthMode;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 pub fn handle_login_key(app: &mut App, key: KeyEvent) {
@@ -66,41 +63,10 @@ pub fn handle_login_key(app: &mut App, key: KeyEvent) {
     }
 
     pub fn submit_auth(app: &mut App) {
-        let rt = app.rt.clone();
-        let result = match app.auth_mode {
-            AuthMode::Login => {
-                let req = LoginRequest {
-                    email: app.auth_fields[0].clone(),
-                    password: app.auth_fields[1].clone(),
-                };
-                rt.block_on(app.client.login(&req))
-            }
-            AuthMode::Signup => {
-                let req = SignupRequest {
-                    username: app.auth_fields[2].clone(),
-                    email: app.auth_fields[0].clone(),
-                    password: app.auth_fields[1].clone(),
-                };
-                rt.block_on(app.client.signup(&req))
-            }
-        };
-
-        match result {
-            Ok(auth) => {
-                app.status_msg = format!("Welcome, {}!", auth.user.username);
-
-                // Save session for persistent login
-                app.storage.save_session(&crate::utils::storage::Session {
-                    token: Some(auth.token.clone()),
-                });
-
-                app.load_compendium();
-                app.fetch_characters();
-                app.screen = Screen::CharacterList;
-            }
-            Err(e) => {
-                app.status_msg = format!("Auth failed: {e}");
-            }
+        let [email, password, username] = app.auth_fields.clone();
+        match app.auth_mode {
+            AuthMode::Login => app.login(email, password),
+            AuthMode::Signup => app.signup(username, email, password),
         }
     }
 }

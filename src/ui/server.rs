@@ -9,7 +9,7 @@ use ratatui::{
 use crate::app::App;
 
 pub fn render(app: &App, frame: &mut Frame) {
-    let popup = crate::utils::centered_rect(70, 70, frame.area());
+    let popup = crate::ui::centered_rect(70, 70, frame.area());
     frame.render_widget(Clear, popup);
 
     let block = Block::default()

@@ -7,28 +7,7 @@ use ratatui::{
 };
 
 use crate::app::App;
-
-// (Skill name, Ability abbreviation, ability index into [STR,DEX,CON,INT,WIS,CHA])
-pub(crate) const SKILLS: [(&str, &str, usize); 18] = [
-    ("Acrobatics", "DEX", 1),
-    ("Animal Handling", "WIS", 4),
-    ("Arcana", "INT", 3),
-    ("Athletics", "STR", 0),
-    ("Deception", "CHA", 5),
-    ("History", "INT", 3),
-    ("Insight", "WIS", 4),
-    ("Intimidation", "CHA", 5),
-    ("Investigation", "INT", 3),
-    ("Medicine", "WIS", 4),
-    ("Nature", "INT", 3),
-    ("Perception", "WIS", 4),
-    ("Performance", "CHA", 5),
-    ("Persuasion", "CHA", 5),
-    ("Religion", "INT", 3),
-    ("Sleight of Hand", "DEX", 1),
-    ("Stealth", "DEX", 1),
-    ("Survival", "WIS", 4),
-];
+use crate::models::rules::SKILLS;
 
 pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     let character = match &app.active_character {

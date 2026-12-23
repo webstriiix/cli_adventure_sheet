@@ -38,7 +38,7 @@ pub fn handle_features_key(app: &mut App, key: KeyEvent) {
             app.remove_selected_feat();
         }
         KeyCode::Char('w') | KeyCode::Char('W') => {
-            app.picker_mode = crate::models::app_state::PickerMode::WeaponMasteryPicker;
+            app.picker_mode = crate::app::ui_state::PickerMode::WeaponMasteryPicker;
             app.picker_search.clear();
             app.picker_selected = 0;
         }

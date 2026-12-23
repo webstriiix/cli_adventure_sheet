@@ -10,7 +10,7 @@ mod skills;
 mod spells;
 
 use crate::app::App;
-use crate::models::app_state::{PickerMode, Screen, SheetTab};
+use crate::app::ui_state::{PickerMode, Screen, SheetTab};
 use crossterm::event::{KeyCode, KeyEvent};
 
 pub use actions::handle_actions_key;
@@ -23,24 +23,6 @@ pub use notes::{handle_notes_edit_key, handle_notes_key};
 pub use picker::handle_picker_key;
 pub use skills::handle_skills_key;
 pub use spells::handle_spells_key;
-
-pub const ALL_CONDITIONS: &[&str] = &[
-    "Blinded",
-    "Charmed",
-    "Deafened",
-    "Exhaustion",
-    "Frightened",
-    "Grappled",
-    "Incapacitated",
-    "Invisible",
-    "Paralyzed",
-    "Petrified",
-    "Poisoned",
-    "Prone",
-    "Restrained",
-    "Stunned",
-    "Unconscious",
-];
 
 pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
     // Handle notes editing mode

@@ -1,8 +1,8 @@
 use crate::app::App;
-use crate::models::app_state::PickerMode;
+use crate::app::ui_state::PickerMode;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::ALL_CONDITIONS;
+use adventure_sheet_core::sheet::combat::ALL_CONDITIONS;
 
 pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
     match key.code {
@@ -25,29 +25,14 @@ pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
             PickerMode::SubclassPicker => app.confirm_subclass_pick(),
             PickerMode::ConditionPicker => {
                 if let Some(&cond) = ALL_CONDITIONS.get(app.picker_selected) {
-                    let cond = cond.to_string();
-                    if let Some(pos) = app.conditions.iter().position(|c| c == &cond) {
-                        app.conditions.remove(pos);
-                        app.status_msg = format!("Removed: {cond}");
-                    } else {
-                        app.conditions.push(cond.clone());
-                        app.status_msg = format!("Added: {cond}");
-                    }
+                    app.toggle_condition(cond);
                 }
             }
             PickerMode::WeaponMasteryPicker => {
                 let weapons = app.filtered_mastery_weapons();
                 if let Some(weapon) = weapons.get(app.picker_selected) {
                     let name = weapon.name.clone();
-                    if let Some(pos) = app.char_weapon_masteries.iter().position(|w| w == &name) {
-                        app.char_weapon_masteries.remove(pos);
-                        app.status_msg = format!("Removed Weapon Mastery: {}", name);
-                    } else if app.char_weapon_masteries.len() < 2 {
-                        app.char_weapon_masteries.push(name.clone());
-                        app.status_msg = format!("Added Weapon Mastery: {}", name);
-                    } else {
-                        app.status_msg = "Maximum 2 Weapon Masteries selected.".to_string();
-                    }
+                    app.toggle_weapon_mastery(name);
                 }
             }
             PickerMode::None => {}
@@ -84,7 +69,7 @@ pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
             let max = match app.picker_mode {
                 PickerMode::ItemPicker => app.filtered_items().len(),
                 PickerMode::SpellPicker => app.filtered_spells().len(),
-                PickerMode::FeatPicker => app.filtered_feats(None, None).len(),
+                PickerMode::FeatPicker => app.filtered_feats(None).len(),
                 PickerMode::ConditionPicker => ALL_CONDITIONS.len(),
                 PickerMode::SubclassPicker => app
                     .class_detail

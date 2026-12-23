@@ -29,7 +29,7 @@ use crate::client::ApiClient;
 /// The API base URL the driver points at.
 ///
 /// Read from `HEADLESS_API_URL` when set, otherwise the compile-time default
-/// (`option_env!("API_URL")`, see `src/client/mod.rs`).
+/// (`option_env!("API_URL")`, see `crates/core/src/client/mod.rs`).
 fn api_base_url() -> String {
     std::env::var("HEADLESS_API_URL").unwrap_or_else(|_| {
         // Same value as DEFAULT_BASE_URL in src/client/mod.rs, but read at
@@ -43,7 +43,7 @@ fn api_base_url() -> String {
 
 // ── TempEnv ──────────────────────────────────────────────────────────────────
 
-// The env lock is `crate::test_env::ENV_LOCK`: the environment is
+// The env lock is `adventure_sheet_core::test_env::ENV_LOCK`: the environment is
 // process-global, so only one `TempEnv` may hold the redirected variables at a time.
 
 /// A guard that redirects the app's storage directories into a temporary
@@ -63,7 +63,7 @@ impl TempEnv {
     /// Create a fresh temporary directory and redirect the storage variables
     /// into it.
     pub fn new() -> Self {
-        let guard = crate::test_env::ENV_LOCK
+        let guard = adventure_sheet_core::test_env::ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
 

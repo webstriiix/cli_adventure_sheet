@@ -7,23 +7,7 @@ pub fn handle_notes_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('q') => app.should_quit = true,
         KeyCode::Char('e') | KeyCode::Enter => {
             // Enter edit mode
-            let raw = app
-                .active_character
-                .as_ref()
-                .and_then(|c| c.notes.clone())
-                .unwrap_or_default();
-            // Strip internal [SKILLS:...] tag from edit buffer
-            app.notes_buffer = if let Some(start) = raw.find("[SKILLS:") {
-                let end = raw[start..]
-                    .find(']')
-                    .map(|e| start + e + 1)
-                    .unwrap_or(raw.len());
-                format!("{}{}", &raw[..start], &raw[end..])
-                    .trim()
-                    .to_string()
-            } else {
-                raw
-            };
+            app.notes_buffer = app.notes_text();
             app.notes_cursor = app.notes_buffer.len();
             app.editing_notes = true;
             app.status_msg.clear();
@@ -39,8 +23,8 @@ pub fn handle_notes_key(app: &mut App, key: KeyEvent) {
 }
 
 pub fn handle_notes_edit_key(app: &mut App, key: KeyEvent) {
-    let buf = &mut app.ui.notes_buffer;
-    let mut cursor = app.ui.notes_cursor;
+    let buf = &mut app.notes_buffer;
+    let mut cursor = app.notes_cursor;
 
     match key.code {
         KeyCode::Esc => {
@@ -128,5 +112,5 @@ pub fn handle_notes_edit_key(app: &mut App, key: KeyEvent) {
         }
         _ => {}
     }
-    app.ui.notes_cursor = cursor;
+    app.notes_cursor = cursor;
 }

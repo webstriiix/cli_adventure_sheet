@@ -26,84 +26,41 @@ The frontend binary (`cli_adventure_sheet v0.5.1`, edition 2024) communicates wi
 
 ```
 cli_adventure_sheet/
-├── Cargo.toml                    # Workspace manifest (v0.5.1, edition 2024)
+├── Cargo.toml                    # The CLI, and the workspace
 ├── PROJECT_CONTEXT.md            # ← This file
 ├── README.md
 ├── API_DOCUMENTATION.md          # Full backend API reference
-└── src/
-    ├── main.rs                   # Entry point: tokio runtime, tracing-appender init
-    ├── models/                   # ★ PURE DOMAIN — zero ratatui imports
-    │   ├── mod.rs                # Re-exports all public domain types
-    │   ├── app_state.rs          # Enums: Screen, CharacterCreationStep, SheetTab,
-    │   │                         #   BuilderState, UiState-adjacent state enums
-    │   ├── character.rs          # Character, CharacterDraft, all request/response DTOs
-    │   ├── compendium.rs         # Class, Race, Spell, Item, Feat, Background, Subrace
-    │   ├── rules.rs              # D&D rule constants and calculations
-    │   ├── features/
-    │   │   ├── mod.rs
-    │   │   ├── feature.rs        # Feature enum (structured feature data)
-    │   │   └── interpreter.rs    # Feature string → Feature parser
-    │   ├── actions.rs
-    │   ├── auth.rs               # AuthResponse, LoginRequest, SignupRequest
-    │   └── error.rs              # ApiErrorResponse
-    ├── app/                      # Application logic & state management
-    │   ├── mod.rs                # App struct, Deref<UiState>, core update loop
-    │   ├── ui_state.rs           # ★ UiState — ALL ratatui widget/cursor state
-    │   ├── character.rs          # Character helper methods & D&D business logic
-    │   ├── levelup.rs            # Level-up prompt queue, LevelUpPrompt, AsiMode
-    │   ├── multiclass.rs         # Multiclass management logic
-    │   ├── spells.rs             # Spell slot tracking helpers
-    │   ├── inventory.rs          # Inventory management helpers
-    │   ├── feats.rs              # Feat selection helpers
-    │   ├── equipment.rs          # Equipment management helpers
-    │   └── events/               # Input event handlers (keyboard dispatch)
-    │       ├── mod.rs
-    │       ├── builder.rs        # Wizard step transitions & API calls
-    │       ├── edit.rs           # EditCharacter screen events
-    │       ├── auth.rs           # Login/signup events
-    │       ├── character_list.rs # Character list events
-    │       └── sheet/            # Per-tab event handlers for the character sheet
-    ├── ui/                       # ★ PURE RENDERING — zero D&D math
-    │   ├── mod.rs
-    │   ├── login.rs              # Auth screen renderer
-    │   ├── char_list.rs          # Character list renderer
-    │   ├── edit_character.rs     # Edit character screen renderer
-    │   ├── builder/              # 5-Step Character Creation Wizard UI
-    │   │   ├── mod.rs            # Step router + stepper header renderer
-    │   │   ├── step_class.rs     # Step 1: Class selection
-    │   │   ├── step_background.rs# Step 2: Background + identity
-    │   │   ├── step_race.rs      # Step 3: Species/lineage selection
-    │   │   ├── step_abilities.rs # Step 4: Ability score entry
-    │   │   └── step_equipment.rs # Step 5: Equipment choice
-    │   └── sheet/                # Character sheet tab renderers
-    │       ├── mod.rs            # Tab router
-    │       ├── core_stats.rs
-    │       ├── skills.rs
-    │       ├── actions.rs
-    │       ├── inventory.rs
-    │       ├── spells.rs
-    │       ├── features.rs
-    │       ├── proficiency.rs
-    │       ├── background_info.rs
-    │       └── notes.rs
-    ├── client/                   # HTTP client (reqwest wrappers)
-    │   ├── mod.rs                # ApiClient struct, auth token management
-    │   ├── auth.rs               # login / signup endpoints
-    │   ├── character.rs          # character CRUD + wizard draft endpoints
-    │   ├── compendium.rs         # compendium fetch endpoints
-    │   └── admin.rs              # admin endpoints
-    └── utils/                    # Standalone utility helpers
-        ├── mod.rs
-        ├── storage.rs            # Local credential/token persistence
-        ├── weapon_properties.rs  # Weapon property string helpers
-        └── weapon_mastery.rs     # Weapon mastery rule helpers
+├── crates/core/src/              # ★ adventure_sheet_core: no terminal, no Bevy.
+│   │                             #   Shared with other apps, such as mobile
+│   ├── state.rs                  # Core: account, open character, compendium
+│   ├── sheet/                    # What a sheet shows and what changes on it:
+│   │                             #   actions, rolls, combat, spells, items, feats,
+│   │                             #   levels, multiclassing, edits
+│   ├── builder/                  # Choices of a new character, and saving them
+│   ├── import.rs                 # Characters from a JSON file
+│   ├── refresh.rs                # Saved copies and updates in the background
+│   ├── models/                   # Server data, rules, feature interpreter
+│   ├── client/                   # HTTP client (reqwest wrappers)
+│   ├── utils/                    # Storage, folders, logs, weapon helpers
+│   └── test_env.rs               # Temporary folders for tests (`test-support`)
+└── src/                          # The CLI
+    ├── main.rs                   # Entry point
+    ├── app/                      # App (derefs to Core) and what is on screen:
+    │   │                         #   cursors, popups, the dice table
+    │   ├── ui_state.rs           # State of the screens
+    │   ├── builder_ui.rs         # Cursors and searches of the builder
+    │   └── events/               # Keyboard handlers
+    ├── dice_scene/               # 3D dice
+    ├── headless/                 # Scenario driver (`headless` feature)
+    ├── ui/                       # Rendering — zero D&D math
+    └── widgets/                  # Reusable terminal widgets
 ```
 
 ---
 
 ## 3. The 5-Step Character Creation Wizard
 
-The wizard is driven by `CharacterCreationStep` (in `models/app_state.rs`) and rendered through `src/ui/builder/`. State lives in `BuilderState` (also in `models/app_state.rs`).
+The wizard is driven by `CharacterCreationStep` and rendered through `src/ui/builder/`. The choices live in `BuilderState` (`crates/core/src/builder/state.rs`), the cursors in `BuilderUi` (`src/app/builder_ui.rs`).
 
 ### Step 1 — Class (`step_class.rs`)
 - Split-pane: class list (left) + Level Progression table (right)
@@ -141,8 +98,11 @@ The wizard is driven by `CharacterCreationStep` (in `models/app_state.rs`) and r
 
 ## 4. Key Data Structures
 
-### `BuilderState` (in `models/app_state.rs`)
-Owns all wizard step data. Lives on `App.builder`. Contains both data fields (selections, ability scores, level) and UI widget state (ListState, TableState, modal flags). This is a deliberate design: builder step state is tightly coupled to its rendering, so UI state lives here rather than in `UiState`.
+### `Core` (in `crates/core/src/state.rs`)
+The account, the open character, the compendium and `builder: BuilderState`. Its methods apply the rules and save to the server. Another app holds one `Core` and draws its own screens.
+
+### `BuilderState` (in `crates/core/src/builder/state.rs`)
+The data of all wizard steps: selections, ability scores, levels. Cursors, searches and popups are in `BuilderUi` on `App.builder_ui`.
 
 ### `UiState` (in `app/ui_state.rs`)
 Owns all post-creation navigation and widget state: sheet tab selection, modal open/close flags, list/table cursors for the character sheet, ASI overlays, picker overlays, and edit-character screen state. Zero D&D calculations here.
@@ -151,7 +111,7 @@ Owns all post-creation navigation and widget state: sheet tab selection, modal o
 Serializable raw character data used for API sync across wizard steps.
 
 ### `App` (in `app/mod.rs`)
-Top-level struct. Implements `Deref<Target = UiState>` (legacy shim from refactor). Holds `builder: BuilderState`, the HTTP client, loaded compendium data, and the active character.
+What is on screen, around `core: Core`. Implements `Deref<Target = Core>`, so `app.active_character` reads the core. A method with the same name on both moves cursors in the app and calls `app.core` for the rest.
 
 ---
 
@@ -173,15 +133,17 @@ ui/      →  Pure rendering and user feedback
 
 ### Law 3: State Separation
 ```
-BuilderState  →  Raw wizard selections + wizard widget state
-UiState       →  Post-creation navigation + sheet widget state
+Core          →  Data and rules, in crates/core. No cursors, popups or screens
+BuilderState  →  Raw wizard selections (part of Core)
+BuilderUi     →  Wizard widget state
+App           →  Post-creation navigation + sheet widget state
               →  Never merge these back into a God Struct
 ```
 
 ### Law 4: Observability
 ```
 Backend   →  tracing::info_span! to stdout (JSON importers, wizard handlers)
-Frontend  →  log files in the user's state folder ONLY (src/utils/logs.rs)
+Frontend  →  log files in the user's state folder ONLY (crates/core/src/utils/logs.rs)
              ✗ NEVER println!() or eprintln!() in TUI code (garbles ratatui)
 ```
 
@@ -196,7 +158,7 @@ Step resume   →  Requires online: GET draft from backend API
 
 ## 6. Testing Safety Net
 
-All tests must pass after every change: `cargo test`
+All tests must pass after every change: `cargo test --workspace`
 
 | Suite | Count | Location |
 |---|---|---|
@@ -211,7 +173,7 @@ All tests must pass after every change: `cargo test`
 ## 7. Development Workflow Rules
 
 1. **Surgical edits only** — Never scan the full workspace or read all `.rs` files. Work on specific modules as needed.
-2. **Verify after changes** — Run `cargo test` after every code modification.
+2. **Verify after changes** — Run `cargo test --workspace` after every code modification.
 3. **Token efficiency** — Read only the files relevant to the current task.
 4. **No God Structs** — The 155-field `App` struct was already split. Do not re-consolidate state.
 5. **Dependency discipline** — New dependencies must use pinned/exact versions in `Cargo.toml`.

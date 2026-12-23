@@ -5,10 +5,11 @@
 //! Save is blocked (with a visible error) while the name is empty.
 
 use crate::app::App;
-use crate::models::app_state::{BuilderState, CharacterCreationStep, Screen};
+use crate::app::ui_state::Screen;
 use crate::models::rules::ABILITY_NAMES;
 use crate::theme;
 use crate::widgets::text_input::{TextInputState, handle_text_input_key};
+use adventure_sheet_core::builder::state::CharacterCreationStep;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
@@ -19,18 +20,18 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph, Wrap},
 };
 
-/// Focus slots on this step (stored in `builder.focus_index`).
+/// Focus slots on this step (stored in `builder_ui.focus_index`).
 const F_NAME: usize = 0;
 const F_PERSONALITY: usize = 1;
 /// HP-method choice row (Average / Auto) — not a text field.
 const F_HP: usize = 2;
 const FOCUS_COUNT: usize = 3;
 
-fn focused_field_mut(builder: &mut BuilderState) -> &mut TextInputState {
-    if builder.focus_index == F_PERSONALITY {
-        &mut builder.trait_text
+fn focused_field_mut(app: &mut App) -> &mut TextInputState {
+    if app.builder_ui.focus_index == F_PERSONALITY {
+        &mut app.builder.trait_text
     } else {
-        &mut builder.name
+        &mut app.builder.name
     }
 }
 
@@ -69,7 +70,7 @@ fn render_identity_inputs(app: &App, frame: &mut Frame, area: Rect) {
     let cols =
         Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).split(area);
 
-    let name_focused = app.builder.focus_index == F_NAME;
+    let name_focused = app.builder_ui.focus_index == F_NAME;
     crate::widgets::text_input::render_text_input(
         frame,
         cols[0],
@@ -79,7 +80,7 @@ fn render_identity_inputs(app: &App, frame: &mut Frame, area: Rect) {
         name_focused,
     );
 
-    let per_focused = app.builder.focus_index == F_PERSONALITY;
+    let per_focused = app.builder_ui.focus_index == F_PERSONALITY;
     crate::widgets::text_input::render_text_input(
         frame,
         cols[1],
@@ -91,8 +92,8 @@ fn render_identity_inputs(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 fn render_hp_choice(app: &App, frame: &mut Frame, area: Rect) {
-    use crate::app::submission::HpMethod;
-    let focused = app.builder.focus_index == F_HP;
+    use adventure_sheet_core::builder::submission::HpMethod;
+    let focused = app.builder_ui.focus_index == F_HP;
     let selected = app.builder.hp_method;
     let avg_style = if selected == HpMethod::Average {
         theme::success_text().add_modifier(Modifier::BOLD)
@@ -227,7 +228,9 @@ fn render_recap(app: &App, frame: &mut Frame, left: Rect, right: Rect) {
             }
         }
         parts.extend(equipment.notes);
-        parts.push(crate::app::equipment::format_money(equipment.copper));
+        parts.push(adventure_sheet_core::builder::equipment::format_money(
+            equipment.copper,
+        ));
         right_lines.push(Line::from(format!("  {}", parts.join(", "))));
     }
 
@@ -252,29 +255,30 @@ fn the_bold() -> ratatui::style::Style {
 pub fn handle_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Tab => {
-            app.builder.focus_index = (app.builder.focus_index + 1) % FOCUS_COUNT;
+            app.builder_ui.focus_index = (app.builder_ui.focus_index + 1) % FOCUS_COUNT;
             app.status_msg.clear();
         }
         KeyCode::BackTab => {
             // Forward cycle is 0->1->2->0; BackTab is the same set, reversed.
-            app.builder.focus_index = (app.builder.focus_index + FOCUS_COUNT - 1) % FOCUS_COUNT;
+            app.builder_ui.focus_index =
+                (app.builder_ui.focus_index + FOCUS_COUNT - 1) % FOCUS_COUNT;
             app.status_msg.clear();
         }
         // HP row: Left/Right (or h/l) toggle Average <-> Auto.
         KeyCode::Left | KeyCode::Char('h') | KeyCode::Char('H')
-            if app.builder.focus_index == F_HP =>
+            if app.builder_ui.focus_index == F_HP =>
         {
-            use crate::app::submission::HpMethod;
+            use adventure_sheet_core::builder::submission::HpMethod;
             app.builder.hp_method = HpMethod::Average;
         }
         KeyCode::Right | KeyCode::Char('l') | KeyCode::Char('L')
-            if app.builder.focus_index == F_HP =>
+            if app.builder_ui.focus_index == F_HP =>
         {
-            use crate::app::submission::HpMethod;
+            use adventure_sheet_core::builder::submission::HpMethod;
             app.builder.hp_method = HpMethod::Auto;
         }
-        KeyCode::Char(' ') if app.builder.focus_index == F_HP => {
-            use crate::app::submission::HpMethod;
+        KeyCode::Char(' ') if app.builder_ui.focus_index == F_HP => {
+            use adventure_sheet_core::builder::submission::HpMethod;
             app.builder.hp_method = match app.builder.hp_method {
                 HpMethod::Average => HpMethod::Auto,
                 HpMethod::Auto => HpMethod::Average,
@@ -293,7 +297,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         {
             // Cancel only when nothing has been typed into the identity fields,
             // so a stray 'q' does not discard a real character.
-            app.builder = BuilderState::default();
+            app.reset_builder();
             app.screen = Screen::CharacterList;
             app.status_msg.clear();
         }
@@ -301,7 +305,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             if app.builder.name.value().trim().is_empty() {
                 app.status_msg =
                     "Character name is required — type it above before saving.".to_string();
-                app.builder.focus_index = F_NAME;
+                app.builder_ui.focus_index = F_NAME;
                 return;
             }
             app.status_msg.clear();
@@ -309,7 +313,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         _ => {
             // Everything else edits the focused field.
-            let field = focused_field_mut(&mut app.builder);
+            let field = focused_field_mut(app);
             handle_text_input_key(field, key);
         }
     }

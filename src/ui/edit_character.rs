@@ -6,8 +6,8 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, Paragraph},
 };
 
+use crate::app::ui_state::{EditSection, MulticlassSection};
 use crate::app::{App, LevelUpPrompt};
-use crate::models::app_state::{EditSection, MulticlassSection};
 
 // Field index constants
 const F_NAME: usize = 0;
@@ -555,7 +555,7 @@ fn render_level_up_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
                 );
 
                 let character = app.active_character.clone();
-                let filtered = app.filtered_feats(character, None);
+                let filtered = app.filtered_feats(character);
                 let items: Vec<ListItem> = filtered
                     .iter()
                     .map(|f| {
