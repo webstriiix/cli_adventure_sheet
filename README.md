@@ -1,63 +1,82 @@
 # CLI Adventure Sheet
 
-A terminal-based D&D 5e character sheet manager built with Rust and [Ratatui](https://github.com/ratatui/ratatui).
+A D&D 5e character sheet for the terminal, built with Rust and
+[Ratatui](https://github.com/ratatui/ratatui). Build a character step by step,
+then play from the keyboard: attacks, spell slots, rests, conditions, and
+inventory.
+
+The app is a client for the
+[Adventure Sheets backend](https://github.com/webstriiix/backend_adventure_sheet),
+which stores your characters and game data. No public server or game data is
+provided, so you need a server of your own, or an account on someone else's.
 
 ## Features
 
-- **Character Creation Wizard** — Step-by-step builder covering race, class, ability scores, background, equipment, and spells
-- **Character Import** — Load a finished character from a JSON file (see below)
-- **Character Sheet** — Organized tabs for stats, skills, features, spells, inventory, background, and notes
-- **Combat Tracking** — Death saves, spell slots, hit dice, conditions, and concentration
-- **Compendium Browser** — Browse classes, races, spells, items, monsters, backgrounds, and feats
-- **Multiclassing** — Full support for multiple classes per character
-- **Inventory & Equipment** — Manage gear, weapons, armor, and items
-- **Level Up** — XP tracking with ASI and feat selection
-- **Authentication** — Account system for syncing characters across devices
+- **Character builder**: a wizard for class, background, species, languages,
+  ability scores, equipment, and spells. An unfinished draft is saved, so you
+  can continue later.
+- **Character sheet**: nine tabs for Core Stats, Skills, Actions, Inventory,
+  Spells, Features & Traits, Prof. & Training, Background, and Notes.
+- **Play tracking**: death saves, hit dice, short and long rests, conditions,
+  inspiration, spell slots, concentration, and limited-use features.
+- **Actions**: attacks with their attack bonus and damage, plus actions, bonus
+  actions, and reactions.
+- **Multiclassing and levelling up**: several classes per character, with
+  subclass, ability score, and feat choices.
+- **Inventory**: equip and attune items, and keep track of coins.
+- **Character import**: create a finished character from a
+  [JSON file](#importing-a-character).
+- **Accounts**: characters are stored on the server, so you can open them from
+  another computer. Spent uses of most class features are kept only on the
+  computer where you marked them.
 
-## Supported Content
+## Supported content
 
-In this version the CLI app primarily supports:
+The app has no fixed list of classes, species, or backgrounds. It offers what
+the compendium on your server contains, including third-party content that you
+import there.
 
-- **Class** — Paladin and Tamer
-- **Background** — Soldier and Sage
-- **Species** — Human
+How much is automated depends on the class. The builder handles Fighting Styles,
+Eldritch Invocations, and Metamagic, and the sheet applies class features such
+as Unarmored Defense, Fast Movement, and Aura of Protection. Some rules are not
+automated yet:
 
-## Requirements
-
-- Rust 1.93.0+ (2024 edition)
-- A running instance of the Adventure Sheets API backend
+- Eldritch Invocations that can be taken more than once
+- the 2014 Pact Boon
+- ability score increases from level 20 class features
+- extra hit points from Tough and Draconic Resilience
+- the choices inside the Skilled and Crafter feats
 
 ## Installing on Arch Linux
 
-The package files are attached to every
-[release](https://github.com/webstriiix/cli_adventure_sheet/releases) as
-`PKGBUILD`. Save `PKGBUILD` in an empty folder and run
-`makepkg -si` there. It installs the finished program, so nothing is compiled.
-
-## Building
+Install [cli-adventure-sheet-bin](https://aur.archlinux.org/packages/cli-adventure-sheet-bin)
+from the AUR (x86_64):
 
 ```bash
-cargo build --release
+yay -S cli-adventure-sheet-bin
 ```
 
-To embed a custom API URL at compile time:
+Then start it. The command has underscores:
+
+```bash
+cli_adventure_sheet
+```
+
+## Building from source
+
+This needs Rust 1.93 or later.
+
+```bash
+git clone https://github.com/webstriiix/cli_adventure_sheet.git
+cd cli_adventure_sheet
+cargo build --release
+./target/release/cli_adventure_sheet
+```
+
+To build a server address into the program:
 
 ```bash
 API_URL="https://your-server.com/api/v1" cargo build --release
-```
-
-Without `API_URL`, the app asks for the server address the first time it starts.
-
-## Usage
-
-```bash
-cargo run
-```
-
-Or run the compiled binary directly:
-
-```bash
-./target/release/cli_adventure_sheet
 ```
 
 ## Choosing a server
@@ -75,11 +94,24 @@ never asks for database credentials.
   `CAD_API_URL=https://test.example.com cli_adventure_sheet`.
 - The address is stored in `~/.config/cli-adventure-sheet/config.json` on Linux.
 
-## Logs
+## Keys
 
-Logs are kept in `~/.local/state/cli-adventure-sheet` on Linux. A log that
-grows past 1 MB is moved to `<name>.old`. Only your user can read them, but they
-contain character data, so look through them before sharing.
+The bottom line of each screen shows its keys. The most useful ones:
+
+| Where | Key | Action |
+|---|---|---|
+| Login | `F2` | Switch between login and signup |
+| Character list | `N` / `I` | Create / import a character |
+| Character list | `Enter` | Open a character or continue a draft |
+| Character list | `e` / `E` | Edit in the builder / edit the raw values |
+| Sheet | `↑` `↓`, `Enter`, `Esc` | Choose a tab, open it, go back |
+| Core Stats | `S` / `L` | Short rest / long rest |
+| Core Stats | `h`, `s` / `d`, `c` | Hit dice, death save success / failure, conditions |
+| Actions | `-` / `+` | Spend / recover a use |
+| Spells | `1`–`9`, `Shift` + `1`–`9` | Spend / recover a spell slot (US keyboard layout) |
+| Spells | `a`, `p`, `z` | Add, prepare, concentrate |
+| Inventory | `a`, `e`, `t` | Add, equip, attune |
+| Actions, Spells, Inventory | `K` | Show details |
 
 ## Importing a character
 
@@ -142,15 +174,23 @@ until you press `Enter` again.
   includes them.
 - If a step fails, the half-created character is deleted again.
 
+## Logs
+
+Logs are kept in `~/.local/state/cli-adventure-sheet` on Linux. A log that
+grows past 1 MB is moved to `<name>.old`. Only your user can read them, but they
+contain character data, so look through them before sharing.
+
 ## License
 
-Business Source License 1.1 — converts to MIT on 2030-01-01. See [LICENSE](LICENSE) for details.
+The source is available under the Business Source License 1.1. Personal,
+educational, and other non-commercial use is free. Commercial use needs
+permission. The license changes to MIT on 2030-01-01. See [LICENSE](LICENSE).
 
 ## Disclaimer
 
 This project is an unofficial fan-made tool and is not affiliated with
 Wizards of the Coast or D&D Beyond.
 
-No copyrighted game content is included in this repository.
-Users must provide their own JSON data files for races, classes,
-spells, and other game data.
+No copyrighted game content is included in this repository. You provide your own
+JSON data files for classes, species, spells, and other game data, and import
+them into your server.
