@@ -3,6 +3,7 @@
 use super::*;
 use adventure_sheet_core::models::character::DecisionStatus;
 use adventure_sheet_core::refresh::COMPENDIUM_FILE;
+use adventure_sheet_core::test_env;
 use adventure_sheet_core::utils::storage::CompendiumCache;
 use crossterm::event::{KeyEvent, KeyModifiers};
 use serde_json::json;
@@ -86,8 +87,16 @@ fn answer(mut stream: std::net::TcpStream, log: &Requests) {
     );
 }
 
+/// An app that keeps its files where the other apps of this test do. The headless
+/// tests move the folders of the whole process for a while.
+fn new_app(url: &str, rt: &tokio::runtime::Runtime) -> App {
+    test_env::ensure();
+    let _guard = test_env::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    App::new(ApiClient::for_server(url.to_string()), rt.handle().clone())
+}
+
 fn app(url: &str, rt: &tokio::runtime::Runtime) -> App {
-    let mut app = App::new(ApiClient::for_server(url.to_string()), rt.handle().clone());
+    let mut app = new_app(url, rt);
     app.classes = (0..CLASSES.len())
         .map(|id| serde_json::from_value(class(id)).unwrap())
         .collect();
@@ -170,9 +179,7 @@ fn the_class_step_does_not_wait_for_the_server() {
 
 /// Like [`app`], but the compendium stays as old as it is.
 fn app_with_saved_rules(url: &str, rt: &tokio::runtime::Runtime) -> App {
-    let compendium = App::new(ApiClient::for_server(url.to_string()), rt.handle().clone())
-        .storage
-        .cache_path(COMPENDIUM_FILE);
+    let compendium = new_app(url, rt).storage.cache_path(COMPENDIUM_FILE);
     let written = std::fs::metadata(&compendium).unwrap().modified().unwrap();
     let app = app(url, rt);
     let file = std::fs::File::options()
