@@ -29,7 +29,7 @@ use crate::client::ApiClient;
 /// The API base URL the driver points at.
 ///
 /// Read from `HEADLESS_API_URL` when set, otherwise the compile-time default
-/// (`option_env!("API_URL")`, see `src/client/mod.rs`).
+/// (`option_env!("API_URL")`, see `crates/core/src/client/mod.rs`).
 fn api_base_url() -> String {
     std::env::var("HEADLESS_API_URL").unwrap_or_else(|_| {
         // Same value as DEFAULT_BASE_URL in src/client/mod.rs, but read at
