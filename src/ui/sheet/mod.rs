@@ -1,12 +1,13 @@
 mod actions;
 pub mod background_info;
 pub(crate) mod core_stats;
+mod dice;
 pub mod features;
 mod info_page;
 pub(crate) mod inventory;
 mod notes;
 pub mod proficiency;
-mod skills;
+pub(crate) mod skills;
 pub(crate) mod spells;
 
 use ratatui::{
@@ -69,6 +70,13 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             frame,
             area,
         );
+    }
+
+    if app.roll_menu.is_some() {
+        dice::render_menu(app, frame, area);
+    }
+    if app.dice.is_some() {
+        dice::render_tray(app, frame, area);
     }
 }
 
@@ -264,6 +272,8 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             Span::raw(" navigate  "),
             Span::styled("Enter/→", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" view  "),
+            Span::styled("R", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" roll  "),
             Span::styled("e", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" edit character  "),
             Span::styled("E", Style::default().add_modifier(Modifier::BOLD)),
@@ -305,6 +315,8 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
                 Span::raw(" quit"),
             ]),
             SheetTab::Spells => Line::from(vec![
+                Span::styled("r/R", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" roll/menu  "),
                 Span::styled("a", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" add  "),
                 Span::styled("d", Style::default().add_modifier(Modifier::BOLD)),
@@ -337,6 +349,8 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
                 Span::raw(" back"),
             ]),
             SheetTab::Actions => Line::from(vec![
+                Span::styled("r/R", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" roll/menu  "),
                 Span::styled("Left/Right", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" filter  "),
                 Span::styled("Up/Down", Style::default().add_modifier(Modifier::BOLD)),
@@ -351,6 +365,8 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
                 Span::raw(" quit  "),
             ]),
             SheetTab::CoreStats => Line::from(vec![
+                Span::styled("r", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" roll  "),
                 Span::styled("i", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" inspiration  "),
                 Span::styled("s/d", Style::default().add_modifier(Modifier::BOLD)),
@@ -363,6 +379,16 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
                 Span::raw(" conditions  "),
                 Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" back"),
+            ]),
+            SheetTab::Skills => Line::from(vec![
+                Span::styled("r/R", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" roll/menu  "),
+                Span::styled("Up/Down", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" select  "),
+                Span::styled("Esc/Left", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" back to menu  "),
+                Span::styled("q", Style::default().add_modifier(Modifier::BOLD)),
+                Span::raw(" quit"),
             ]),
             _ => Line::from(vec![
                 Span::styled("Up/Down", Style::default().add_modifier(Modifier::BOLD)),

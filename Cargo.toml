@@ -24,6 +24,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 tracing = "0.1"
 tracing-subscriber = "0.3"
 tracing-appender = "0.2"
+# Physics and geometry of the 3D dice. It has no renderer: the app draws them.
+tinhorn-core = "0.2"
+glam = "0.33"
 
 [profile.release]
 strip = true

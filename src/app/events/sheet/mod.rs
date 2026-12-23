@@ -1,6 +1,7 @@
 mod actions;
 pub mod common;
 mod core_stats;
+mod dice;
 mod features;
 mod inventory;
 mod notes;
@@ -15,6 +16,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 pub use actions::handle_actions_key;
 pub use common::handle_default_content_key;
 pub use core_stats::handle_core_stats_key;
+pub use dice::{handle_dice_key, handle_roll_menu_key};
 pub use features::handle_features_key;
 pub use inventory::handle_inventory_key;
 pub use notes::{handle_notes_edit_key, handle_notes_key};
@@ -57,6 +59,18 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
     if !app.level_up_queue.is_empty() {
         app.drain_level_up_queue();
         return; // Let the overlay render first before processing other keys
+    }
+
+    if app.dice.is_some() {
+        handle_dice_key(app, key);
+        return;
+    }
+    if app.roll_menu.is_some() {
+        handle_roll_menu_key(app, key);
+        return;
+    }
+    if handle_roll_key(app, key) {
+        return;
     }
 
     // CoreStats global keys — work regardless of sidebar focus
@@ -127,4 +141,23 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
             _ => handle_default_content_key(app, key),
         }
     }
+}
+
+/// `r` rolls what is selected and `R` opens the list of rolls, on every tab.
+/// Features & Traits already uses both for its own counters.
+fn handle_roll_key(app: &mut App, key: KeyEvent) -> bool {
+    let in_popup = app.actions_detail_modal.is_some()
+        || app.spell_detail_modal.is_some()
+        || app.inventory_item_detail_modal.is_some()
+        || app.editing_proficiencies;
+    let taken = app.sheet_tab == SheetTab::Features && !app.sidebar_focused;
+    if in_popup || taken || app.active_character.is_none() {
+        return false;
+    }
+    match key.code {
+        KeyCode::Char('r') if !app.sidebar_focused => app.roll_selected(),
+        KeyCode::Char('r' | 'R') => app.open_roll_menu(),
+        _ => return false,
+    }
+    true
 }

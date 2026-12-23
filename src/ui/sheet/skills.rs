@@ -9,7 +9,7 @@ use ratatui::{
 use crate::app::App;
 
 // (Skill name, Ability abbreviation, ability index into [STR,DEX,CON,INT,WIS,CHA])
-pub(super) const SKILLS: [(&str, &str, usize); 18] = [
+pub(crate) const SKILLS: [(&str, &str, usize); 18] = [
     ("Acrobatics", "DEX", 1),
     ("Animal Handling", "WIS", 4),
     ("Arcana", "INT", 3),
