@@ -10,7 +10,6 @@ use ratatui::{
 
 use crate::app::App;
 use crate::app::dice::{DiceTray, RollKind};
-use crate::ui::dice_arena;
 
 /// Dice listed one by one in the result; more than this only shows the sum.
 const MAX_LISTED: usize = 12;
@@ -53,7 +52,8 @@ fn key(name: &str, what: &str) -> [Span<'static>; 2] {
 }
 
 pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(dice) = &mut app.ui.dice else { return };
+    let ui = &mut app.ui;
+    let Some(dice) = &mut ui.dice else { return };
     let inner = popup(frame, area, 86, 30, &dice.request.title);
     let [arena, result] =
         Layout::vertical([Constraint::Min(0), Constraint::Length(RESULT_LINES)]).areas(inner);
@@ -61,13 +61,7 @@ pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
     // tinhorn places its sparks in cells, so it has to know the size.
     dice.tray.arena_w = arena.width.into();
     dice.tray.arena_h = arena.height.into();
-    dice_arena::render(
-        &dice.tray,
-        dice.finished,
-        dice.zoom,
-        arena,
-        frame.buffer_mut(),
-    );
+    ui.dice_screen.render(dice, arena, frame.buffer_mut());
     frame.render_widget(Paragraph::new(result_lines(dice)).centered(), result);
 }
 

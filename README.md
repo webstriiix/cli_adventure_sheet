@@ -68,7 +68,7 @@ cli_adventure_sheet
 
 ## Building from source
 
-This needs Rust 1.93 or later.
+This needs Rust 1.97.1 or later.
 
 ```bash
 git clone https://github.com/webstriiix/cli_adventure_sheet.git
@@ -140,6 +140,25 @@ A death save rolled at 0 HP is marked on the sheet. A hit die is spent and heals
 right away. Other rolls change nothing: spell slots and limited uses are still
 spent by hand. The dice need a terminal with 24-bit color.
 
+### How the dice are drawn
+
+[Bevy](https://bevy.org) draws the dice on the GPU, which needs a Vulkan driver.
+Without one the app uses a simpler renderer of its own, and nothing else changes.
+In kitty, Ghostty and WezTerm the dice are a real image; other terminals, tmux
+and screen get block characters. The image has a number on every face, and the
+face on top is the roll; a d4 is read at its top corner. Block characters are too
+coarse for that, so they show the rolled value over the die. Set `CAD_DICE` to
+choose yourself:
+
+| `CAD_DICE` | Dice |
+|---|---|
+| `image` | Bevy, as an image |
+| `blocks` | Bevy, as block characters |
+| `simple` | Without Bevy and the GPU |
+
+`image` and `blocks` also accept a Vulkan driver that runs on the CPU, which is
+slow.
+
 ## Importing a character
 
 On the character list, press `I`, type the path of a JSON file, and press
@@ -209,8 +228,8 @@ contain character data, so look through them before sharing.
 
 ## Credits
 
-The dice physics come from [tinhorn](https://github.com/puradox/tinhorn)
-(MIT or Apache-2.0).
+The dice physics come from [tinhorn](https://github.com/puradox/tinhorn), and
+the Bevy scene is adapted from its arena (MIT or Apache-2.0).
 
 ## License
 

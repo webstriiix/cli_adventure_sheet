@@ -4,6 +4,10 @@
 set -euo pipefail
 shopt -s nullglob nocaseglob
 
+printf '==== tinhorn (parts of src/dice_scene and src/ui/dice_image.rs)\n\n'
+cat "$(dirname "$0")/../src/dice_scene/LICENSE-tinhorn"
+echo
+
 declare -A printed
 while IFS=$'\t' read -r name version license manifest; do
   printf '==== %s %s (%s)\n\n' "$name" "$version" "$license"

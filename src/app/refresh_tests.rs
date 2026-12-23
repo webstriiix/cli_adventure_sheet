@@ -287,6 +287,11 @@ fn start_shows_the_saved_list_while_the_server_sleeps() {
         )
     };
 
+    // Other tests move the storage for a while, and both apps need the same one.
+    crate::test_env::ensure();
+    let env = crate::test_env::ENV_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let storage = start().storage.clone();
     storage.save_session(&crate::utils::storage::Session {
         token: Some("t".into()),
@@ -304,6 +309,7 @@ fn start_shows_the_saved_list_while_the_server_sleeps() {
 
     backend.change(|s| s.asleep = true);
     let mut app = start();
+    drop(env);
     assert!(app.screen == Screen::CharacterList);
     assert_eq!(app.characters[0].name, "Tester");
 
