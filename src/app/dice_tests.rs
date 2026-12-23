@@ -224,21 +224,26 @@ fn every_key_of_an_attack_is_readable() {
         damage: adventure_sheet_core::sheet::dice::DamageRoll::from_text("2d10 Fire"),
         ..app.initiative_roll()
     };
-    let over_app = DiceTray::over_app(attack.clone(), surface());
-    for (mut dice, width) in [(over_app, 160), (DiceTray::new(attack), 80)] {
-        dice.finished = true;
-        app.dice = Some(dice);
-        let text = screen(&mut app, width, 45);
-        for key in [
-            "d damage",
-            "c critical",
-            "r again",
-            "a advantage",
-            "s disadvantage",
-            "n normal",
-            "Esc close",
-        ] {
-            assert!(text.contains(key), "{key} is missing:\n{text}");
+    let hit: &[&str] = &["d damage", "c critical"];
+    // A natural 20 only offers critical damage.
+    for (rolled, damage) in [(10, hit), (20, &["d critical damage"])] {
+        let over_app = DiceTray::over_app(attack.clone(), surface());
+        let popup = DiceTray::new(attack.clone());
+        for (mut dice, width) in [(over_app, 160), (popup, 80)] {
+            dice.tray.dice[0].final_value = rolled;
+            dice.finished = true;
+            app.dice = Some(dice);
+            let text = screen(&mut app, width, 45);
+            let others = [
+                "r again",
+                "a advantage",
+                "s disadvantage",
+                "n normal",
+                "Esc close",
+            ];
+            for key in damage.iter().chain(&others) {
+                assert!(text.contains(key), "{key} is missing:\n{text}");
+            }
         }
     }
 }
