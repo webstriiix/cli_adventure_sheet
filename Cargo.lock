@@ -1459,6 +1459,7 @@ dependencies = [
  "glam 0.33.12",
  "image",
  "once_cell",
+ "rapier3d",
  "ratatui",
  "reqwest",
  "serde",

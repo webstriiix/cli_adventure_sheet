@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use crossterm::{QueueableCommand, cursor};
 use flate2::{Compression, write::ZlibEncoder};
-use ratatui::layout::Rect;
+use ratatui::layout::{Rect, Size};
+
+use crate::dice_scene::Piece;
 
 /// Wider images take too long to send for every frame.
 const MAX_WIDTH: u32 = 1600;
@@ -84,6 +86,59 @@ pub fn scale(cols: u32) -> u32 {
     (cell / 2).clamp(4, 16).min(MAX_WIDTH / cols.max(1)).max(1)
 }
 
+/// Show pieces of a transparent image on top of the text, in place of the last
+/// image. `cells` is the size of the screen and `cell` that of a cell in pixels.
+pub fn show_pieces(
+    out: &mut impl Write,
+    rgba: &[u8],
+    size: (u32, u32),
+    pieces: &[Piece],
+    (cells, cell): (Size, (u32, u32)),
+    files: Option<&mut SharedFiles>,
+) -> io::Result<()> {
+    // The terminal shows it all at once, not dice by dice.
+    out.write_all(b"\x1b[?2026h")?;
+    out.queue(cursor::SavePosition)?;
+    let control = format!("a=t,f=32,i={ID},q=2,s={},v={}", size.0, size.1);
+    send(out, control, rgba, files)?;
+    let screen = (
+        u32::from(cells.width) * cell.0,
+        u32::from(cells.height) * cell.1,
+    );
+    for (i, piece) in pieces.iter().enumerate() {
+        // What sticks out on the left or top is cut off, else it would move.
+        let cut = |to: i32| to.min(0).unsigned_abs();
+        let (left, top) = (cut(piece.to.0), cut(piece.to.1));
+        let at = |to: i32| to.max(0).unsigned_abs();
+        let (x, y) = (at(piece.to.0), at(piece.to.1));
+        let width = piece
+            .size
+            .saturating_sub(left)
+            .min(screen.0.saturating_sub(x));
+        let height = piece
+            .size
+            .saturating_sub(top)
+            .min(screen.1.saturating_sub(y));
+        if width == 0 || height == 0 {
+            continue;
+        }
+        out.queue(cursor::MoveTo((x / cell.0) as u16, (y / cell.1) as u16))?;
+        write!(
+            out,
+            "\x1b_Ga=p,i={ID},p={},q=2,C=1,z={},x={},y={},w={width},h={height},X={},Y={};\x1b\\",
+            i + 1,
+            piece.layer.max(1),
+            piece.from.0 + left,
+            piece.from.1 + top,
+            x % cell.0,
+            y % cell.1,
+        )?;
+    }
+    out.queue(cursor::RestorePosition)?;
+    out.write_all(b"\x1b[?2026l")?;
+    out.flush()
+}
+
 /// Show an image over `area`, in place of the last one. It lies below the text.
 pub fn show(
     out: &mut impl Write,
@@ -92,11 +147,24 @@ pub fn show(
     area: Rect,
     files: Option<&mut SharedFiles>,
 ) -> io::Result<()> {
-    let mut control = format!(
+    let control = format!(
         "a=T,f=24,i={ID},p=1,z=-1073741825,C=1,q=2,s={},v={},c={},r={}",
         size.0, size.1, area.width, area.height
     );
-    let data = match files.map(|files| files.write(rgb)) {
+    out.queue(cursor::SavePosition)?;
+    out.queue(cursor::MoveTo(area.x, area.y))?;
+    send(out, control, rgb, files)?;
+    out.queue(cursor::RestorePosition)?;
+    out.flush()
+}
+
+fn send(
+    out: &mut impl Write,
+    mut control: String,
+    pixels: &[u8],
+    files: Option<&mut SharedFiles>,
+) -> io::Result<()> {
+    let data = match files.map(|files| files.write(pixels)) {
         Some(Ok(file)) => {
             control += ",t=f";
             file.to_string_lossy().into_owned().into_bytes()
@@ -104,12 +172,10 @@ pub fn show(
         _ => {
             control += ",o=z";
             let mut zlib = ZlibEncoder::new(Vec::new(), Compression::fast());
-            zlib.write_all(rgb)?;
+            zlib.write_all(pixels)?;
             zlib.finish()?
         }
     };
-    out.queue(cursor::SavePosition)?;
-    out.queue(cursor::MoveTo(area.x, area.y))?;
     let text = BASE64_STANDARD.encode(data);
     let mut chunks = text.as_bytes().chunks(CHUNK).peekable();
     while let Some(chunk) = chunks.next() {
@@ -119,8 +185,7 @@ pub fn show(
         out.write_all(b"\x1b\\")?;
         control.clear();
     }
-    out.queue(cursor::RestorePosition)?;
-    out.flush()
+    Ok(())
 }
 
 fn separator(control: &str) -> &'static str {

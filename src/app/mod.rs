@@ -27,6 +27,7 @@ pub mod class_passives;
 mod class_passives_tests;
 pub mod creature_size;
 pub mod dice;
+pub mod dice_table;
 pub mod draft;
 pub mod equipment;
 pub mod events;

@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use glam::{Quat, Vec3};
 use shape::Kind;
+use tinhorn_core::physics::DIE_R;
 use tinhorn_core::view_math::{Camera, arena_camera};
 
 /// Name of the thread, which the panic hook looks for.
@@ -32,6 +33,8 @@ const QUIT: Duration = Duration::from_secs(3);
 pub struct DieView {
     pub position: Vec3,
     pub rotation: Quat,
+    /// Radius in the scene.
+    pub radius: f32,
     pub kind: Kind,
     /// sRGB, 0 to 1.
     pub color: Vec3,
@@ -48,6 +51,20 @@ pub struct View {
     pub height: u32,
     /// Whether the faces have numbers.
     pub numbers: bool,
+    /// The dice are side by side, to be put on the screen one by one. The picture
+    /// is transparent around them.
+    pub pieces: Vec<Piece>,
+}
+
+/// A square of a picture and where it goes on the screen, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Piece {
+    pub from: (u32, u32),
+    /// Can be partly off the screen.
+    pub to: (i32, i32),
+    pub size: u32,
+    /// Pieces with a higher number are on top.
+    pub layer: i32,
 }
 
 impl PartialEq for View {
@@ -57,6 +74,7 @@ impl PartialEq for View {
             && self.camera.target == other.camera.target
             && self.flash == other.flash
             && self.numbers == other.numbers
+            && self.pieces == other.pieces
             && (self.width, self.height) == (other.width, other.height)
     }
 }
@@ -64,8 +82,9 @@ impl PartialEq for View {
 pub struct Picture {
     pub width: u32,
     pub height: u32,
-    /// Three bytes per pixel, row by row from the top.
+    /// Three bytes per pixel, row by row from the top, or four with `pieces`.
     pub rgb: Vec<u8>,
+    pub pieces: Vec<Piece>,
     /// The camera it was drawn with, to place what goes on top.
     pub camera: Camera,
     /// Counts up, so a picture that was already shown can be skipped.
@@ -81,6 +100,7 @@ impl Picture {
             width,
             height,
             rgb,
+            pieces: Vec::new(),
             camera,
             serial: 1,
             view: 1,
@@ -229,6 +249,7 @@ fn warm_up() -> View {
         dice: vec![DieView {
             position: Vec3::ZERO,
             rotation: Quat::IDENTITY,
+            radius: DIE_R,
             kind: Kind::new(20, 20),
             color: Vec3::ONE,
         }],
@@ -237,6 +258,7 @@ fn warm_up() -> View {
         width: 64,
         height: 64,
         numbers: true,
+        pieces: Vec::new(),
     }
 }
 

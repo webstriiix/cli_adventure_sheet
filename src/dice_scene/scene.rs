@@ -20,12 +20,13 @@ use bevy::render::render_resource::{
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::{Backends, MemoryHints, PowerPreference, WgpuSettings};
 use bevy::window::{ExitCondition, WindowPlugin};
-use tinhorn_core::physics::{DIE_R, HY};
+use tinhorn_core::physics::HY;
 
 use super::shape::{Kind, Shape};
-use super::{DieView, Picture, View};
+use super::{DieView, Picture, Piece, View};
 
 const KEY_LIGHT: f32 = 2_300_000.0;
+const EVEN_LIGHT: f32 = 9_000.0;
 
 /// Marks the picture that a readback belongs to.
 #[derive(Component, Clone)]
@@ -42,6 +43,7 @@ struct Drawn {
     camera: tinhorn_core::view_math::Camera,
     width: u32,
     height: u32,
+    pieces: Vec<Piece>,
 }
 
 /// Pictures that came back from the GPU during an update.
@@ -55,6 +57,8 @@ pub struct Scene {
     requested: Option<Entity>,
     camera: Entity,
     key_light: Entity,
+    /// Lights dice that lie side by side all the same.
+    even_light: Entity,
     target: Handle<Image>,
     dice: Vec<(DieView, Entity)>,
     looks: HashMap<(Kind, [u32; 3], bool), Look>,
@@ -92,7 +96,7 @@ impl Scene {
                     ..default()
                 }),
         )
-        .insert_resource(ClearColor(Color::BLACK))
+        .insert_resource(ClearColor(Color::NONE))
         .init_resource::<Finished>()
         .add_observer(collect);
 
@@ -144,6 +148,16 @@ impl Scene {
                 Transform::from_xyz(-2.4, -HY + 5.5, 1.0),
             ))
             .id();
+        let even_light = world
+            .spawn((
+                DirectionalLight {
+                    color: Color::srgb(1.0, 0.92, 0.80),
+                    illuminance: 0.0,
+                    ..default()
+                },
+                Transform::from_xyz(-2.0, 4.0, -2.0).looking_at(Vec3::ZERO, Vec3::Y),
+            ))
+            .id();
         world.spawn((
             DirectionalLight {
                 color: Color::srgb(0.60, 0.70, 1.0),
@@ -159,6 +173,7 @@ impl Scene {
             requested: None,
             camera,
             key_light,
+            even_light,
             target,
             dice: Vec::new(),
             looks: HashMap::new(),
@@ -196,7 +211,18 @@ impl Scene {
             }),
         ));
         if let Some(mut light) = world.get_mut::<PointLight>(self.key_light) {
-            light.intensity = KEY_LIGHT * (1.0 + 1.2 * view.flash);
+            light.intensity = if view.pieces.is_empty() {
+                KEY_LIGHT * (1.0 + 1.2 * view.flash)
+            } else {
+                0.0
+            };
+        }
+        if let Some(mut light) = world.get_mut::<DirectionalLight>(self.even_light) {
+            light.illuminance = if view.pieces.is_empty() {
+                0.0
+            } else {
+                EVEN_LIGHT
+            };
         }
 
         while self.dice.len() > view.dice.len() {
@@ -206,7 +232,7 @@ impl Scene {
         for (i, die) in view.dice.iter().enumerate() {
             let place = Transform::from_translation(die.position)
                 .with_rotation(die.rotation)
-                .with_scale(Vec3::splat(DIE_R));
+                .with_scale(Vec3::splat(die.radius));
             match self.dice.get_mut(i) {
                 Some((old, entity)) if (old.kind, old.color) == (die.kind, die.color) => {
                     if old != die {
@@ -252,6 +278,7 @@ impl Scene {
                 camera: view.camera.clone(),
                 width: view.width.max(1),
                 height: view.height.max(1),
+                pieces: view.pieces.clone(),
             },
         ));
         self.requested = Some(picture.id());
@@ -294,21 +321,40 @@ fn collect(
     if event.data.len() < stride * (height - 1) + width * 4 {
         return;
     }
-    let mut rgb = Vec::with_capacity(width * height * 3);
+    let transparent = !drawn.pieces.is_empty();
+    let mut rgb = Vec::with_capacity(width * height * if transparent { 4 } else { 3 });
     for row in event.data.chunks(stride).take(height) {
         for pixel in row[..width * 4].chunks_exact(4) {
-            rgb.extend_from_slice(&pixel[..3]);
+            if transparent {
+                rgb.extend_from_slice(&unmixed(pixel));
+            } else {
+                rgb.extend_from_slice(&pixel[..3]);
+            }
         }
     }
     finished.0.push(Picture {
         width: drawn.width,
         height: drawn.height,
         rgb,
+        pieces: drawn.pieces.clone(),
         camera: drawn.camera.clone(),
         serial: drawn.request.serial,
         view: drawn.request.view,
         last: drawn.request.last,
     });
+}
+
+/// The color of a pixel at the edge of a die, which is mixed with the black around
+/// it. The terminal mixes it with what is behind.
+fn unmixed(pixel: &[u8]) -> [u8; 4] {
+    let alpha = pixel[3];
+    if alpha == 0 || alpha == 255 {
+        return [pixel[0], pixel[1], pixel[2], alpha];
+    }
+    let cover = f32::from(alpha) / 255.0;
+    // Mixed as light, of which the stored number is about the 2.2th root.
+    let full = |c: u8| (f32::from(c) / cover.powf(1.0 / 2.2)).min(255.0) as u8;
+    [full(pixel[0]), full(pixel[1]), full(pixel[2]), alpha]
 }
 
 /// An image that the camera draws into.

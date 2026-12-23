@@ -10,6 +10,7 @@ use tinhorn_core::parse;
 
 use crate::app::App;
 use crate::app::actions_view::{ActionRow, AttackRow, FeatureRow};
+use crate::app::dice_table::{Surface, Throw};
 use crate::dice_scene::shape::{Kind, Shape};
 use crate::models::UpdateCharacterRequest;
 use crate::models::rules::{ABILITY_NAMES, format_modifier};
@@ -242,6 +243,9 @@ pub struct DiceTray {
     pub finished: bool,
     /// What the roll changed on the sheet.
     pub effect: String,
+    /// The dice roll over the whole app instead of in a popup. `tray` then only
+    /// has the values.
+    pub throw: Option<Throw>,
 }
 
 impl DiceTray {
@@ -262,6 +266,27 @@ impl DiceTray {
             zoom: 0.0,
             finished: false,
             effect: String::new(),
+            throw: None,
+        }
+    }
+
+    /// A roll over the whole app.
+    pub fn over_app(request: RollRequest, surface: Surface) -> Self {
+        let seed = uuid::Uuid::new_v4().as_u64_pair().0;
+        let mut tray = Tray::with_seed(request.expr(), seed);
+        let thrown = tray.dice.len();
+        settle(&mut tray);
+        tray.take_sounds();
+        tray.particles.clear();
+        let throw = Throw::new(&tray.dice, thrown, surface, seed);
+        Self {
+            tray,
+            turns: Vec::new(),
+            request,
+            zoom: 1.0,
+            finished: false,
+            effect: String::new(),
+            throw: Some(throw),
         }
     }
 
@@ -448,7 +473,10 @@ impl App {
         }
         self.status_msg.clear();
         self.roll_menu = None;
-        self.dice = Some(DiceTray::new(request));
+        self.dice = Some(match self.dice_screen.surface() {
+            Some(surface) => DiceTray::over_app(request, surface),
+            None => DiceTray::new(request),
+        });
     }
 
     /// Throw the same dice again. A death save or hit die counts again too.
@@ -491,6 +519,13 @@ impl App {
     /// Move the dice on by `dt` seconds.
     pub fn tick_dice(&mut self, dt: f32) {
         let Some(dice) = &mut self.dice else { return };
+        if let Some(throw) = &mut dice.throw {
+            throw.advance(dt);
+            if !dice.finished && throw.finished() {
+                self.finish_roll();
+            }
+            return;
+        }
         dice.tray.update(dt);
         dice.tray.take_sounds();
         if dice.finished {
@@ -503,6 +538,9 @@ impl App {
     /// Skip the rest of the animation.
     pub fn skip_dice(&mut self) {
         let Some(dice) = &mut self.dice else { return };
+        if let Some(throw) = &mut dice.throw {
+            throw.skip();
+        }
         settle(&mut dice.tray);
         dice.tray.particles.clear();
         dice.zoom = 1.0;

@@ -60,6 +60,32 @@ fn a_file_is_not_used_over_ssh() {
 }
 
 #[test]
+fn dice_at_the_edge_of_the_screen_are_cut_off() {
+    let piece = |to, from| Piece {
+        from,
+        to,
+        size: 50,
+        layer: 7,
+    };
+    let pieces = [
+        piece((-20, 35), (0, 0)),
+        piece((790, 580), (50, 0)),
+        piece((900, 0), (0, 50)),
+    ];
+    let cells = (Size::new(80, 30), (10, 20));
+    let mut out = Vec::new();
+    let pixels = [0; 100 * 100 * 4];
+    dice_image::show_pieces(&mut out, &pixels, (100, 100), &pieces, cells, None).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    // Ten pixels to the right and below are left of the second one.
+    assert!(out.contains("\x1b[2;1H\x1b_Ga=p,i=7320,p=1,q=2,C=1,z=7,x=20,y=0,w=30,h=50,X=0,Y=15;"));
+    assert!(
+        out.contains("\x1b[30;80H\x1b_Ga=p,i=7320,p=2,q=2,C=1,z=7,x=50,y=0,w=10,h=20,X=0,Y=0;")
+    );
+    assert!(!out.contains("p=3"), "the third one is off the screen");
+}
+
+#[test]
 fn an_image_is_sent_in_chunks() {
     let mut out = Vec::new();
     // Noise, so that it stays large when compressed.

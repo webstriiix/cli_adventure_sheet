@@ -364,7 +364,23 @@ impl Shape {
         mask
     }
 
-    #[cfg(test)]
+    /// `rotation` turned a little further, until a face (or the corner of a d4)
+    /// points straight up.
+    pub fn flat(&self, rotation: Quat) -> Quat {
+        let tops: Vec<Vec3> = if self.kind.sides == 4 {
+            self.d4_corners().into()
+        } else {
+            self.faces.iter().map(|f| f.normal).collect()
+        };
+        let top = tops
+            .into_iter()
+            .map(|top| rotation * top.normalize())
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("a die has faces");
+        Quat::from_rotation_arc(top, Vec3::Y) * rotation
+    }
+
+    /// The number on top, and the height of its direction: 1 is straight up.
     pub fn on_top(&self, rotation: Quat) -> (u32, f32) {
         let height = |v: Vec3| (rotation * v.normalize()).y;
         if self.kind.sides == 4 {
