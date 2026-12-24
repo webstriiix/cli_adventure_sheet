@@ -25,8 +25,9 @@
   --sheet-corner: 0;
   --chip-corner: 0;
 
-  --slab: polygon(0 5%, 100% 0, 98% 100%, 1% 95%);
-  --slab-two: polygon(1% 0, 98.5% 5%, 100% 95%, 0 100%);
+  /* The slant is in pixels at most: in percent, it would cut off the text of a high piece. */
+  --slab: polygon(0 min(5%, 4px), 100% 0, 98% 100%, 1% calc(100% - min(5%, 4px)));
+  --slab-two: polygon(1% 0, 98.5% min(5%, 4px), 100% calc(100% - min(5%, 4px)), 0 100%);
   --hop: cubic-bezier(.15, 1.35, .4, 1);
 }
 
@@ -185,7 +186,7 @@ section h2, .sheet .group {
   background: #fff;
   color: #000;
   font: 400 21px/1.35 Anton, sans-serif;
-  clip-path: polygon(0 0, 100% 12%, 95% 100%, 3% 92%);
+  clip-path: polygon(0 0, 100% min(12%, 8px), 95% 100%, 3% calc(100% - min(8%, 6px)));
   rotate: -2deg;
 }
 section h3 { color: #fff; font-size: 17px; font-weight: 600; }
@@ -207,13 +208,18 @@ section h3 { color: #fff; font-size: 17px; font-weight: 600; }
 details.card { padding: 0; }
 summary { padding-left: 18px; }
 details > .rules, details > p, details > .chips.wrap { padding-inline: 18px; }
+/* Long texts need more air than labels do. */
+.rules { padding-bottom: 6px; line-height: 1.5; letter-spacing: .015em; }
+.rules p + p { margin-top: 12px; }
+.rules .rules-title { margin-top: 18px; font: 400 19px/1.3 Anton, sans-serif; }
+.rules .rules-title + p { margin-top: 4px; }
 
 /* A number that can be rolled is white, and turns to the class color. */
 .bonus-roll, button.row-numbers, .roll-wide {
   background: #fff;
   color: #000;
   font: italic 900 23px/1 "Barlow Condensed", sans-serif;
-  clip-path: polygon(8% 0, 100% 6%, 92% 100%, 0 94%);
+  clip-path: polygon(8% 0, 100% min(6%, 4px), 92% 100%, 0 calc(100% - min(6%, 4px)));
 }
 .bonus-roll:active, button.row-numbers:active, .roll-wide:active { background: var(--accent); color: #fff; }
 .row-numbers strong { color: inherit; font-size: 25px; }
@@ -240,7 +246,7 @@ textarea { border: 0; }
 
 .primary, .dice-buttons button, .dice-result .wide {
   font: 400 21px/1 Anton, sans-serif;
-  clip-path: polygon(2% 0, 100% 8%, 98% 100%, 0 92%);
+  clip-path: polygon(2% 0, 100% min(8%, 6px), 98% 100%, 0 calc(100% - min(8%, 6px)));
 }
 /* On the page itself the class color would not stand out. */
 main .primary { background: #fff; color: #000; }
@@ -308,7 +314,7 @@ input[type="checkbox"] { flex: none; accent-color: #000; }
   background: #fff;
   color: #000;
   text-align: left;
-  clip-path: polygon(0 0, 100% 8%, 90% 100%, 4% 92%);
+  clip-path: polygon(0 0, 100% min(8%, 6px), 90% 100%, 4% calc(100% - min(8%, 6px)));
   rotate: -3deg;
 }
 .hero .stats > div:nth-child(even) { margin-left: 8px; background: #000; color: #fff; rotate: 2deg; }
@@ -323,15 +329,15 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
 .stats dd { font: 400 26px/1.2 Anton, sans-serif; }
 
 .abilities { gap: 8px; }
-.abilities li { padding: 8px 4px; background: #000; clip-path: polygon(0 5%, 94% 0, 100% 94%, 7% 100%); }
-.abilities li:nth-child(even) { clip-path: polygon(7% 0, 100% 6%, 93% 100%, 0 93%); }
+.abilities li { padding: 8px 4px; background: #000; clip-path: polygon(0 min(5%, 4px), 94% 0, 100% calc(100% - min(6%, 4px)), 7% 100%); }
+.abilities li:nth-child(even) { clip-path: polygon(7% 0, 100% min(6%, 4px), 93% 100%, 0 calc(100% - min(7%, 5px))); }
 .abilities .bonus-roll { background: none; color: #fff; font: 400 36px/1.1 Anton, sans-serif; clip-path: none; }
 .abilities li:active { background: #fff; }
 .abilities li:active * { color: #000; }
 
 /* The list of characters */
-.characters button { min-height: 92px; padding: 18px 26px 18px 18px; background: #000; clip-path: polygon(0 6%, 100% 0, 97% 92%, 1% 100%); }
-.characters li:nth-child(even) button { clip-path: polygon(1.5% 0, 97% 7%, 100% 100%, 0 94%); }
+.characters button { min-height: 92px; padding: 18px 26px 18px 18px; background: #000; clip-path: polygon(0 min(6%, 4px), 100% 0, 97% calc(100% - min(8%, 6px)), 1% 100%); }
+.characters li:nth-child(even) button { clip-path: polygon(1.5% 0, 97% min(7%, 5px), 100% 100%, 0 calc(100% - min(6%, 4px))); }
 .character-name { font-size: 23px; line-height: 1.35; }
 .character-hp { font: italic 900 25px/1 "Barlow Condensed", sans-serif; }
 .centered h1 { font-size: 34px; rotate: -4deg; }
@@ -423,7 +429,7 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
   color: #000;
   font: 400 clamp(22px, 3.7vh, 32px)/1.15 Anton, sans-serif;
   text-align: left;
-  clip-path: polygon(0 0, 100% 10%, 96% 100%, 2% 90%);
+  clip-path: polygon(0 0, 100% min(10%, 7px), 96% 100%, 2% calc(100% - min(10%, 7px)));
   rotate: -4deg;
 }
 .app:not(.calm) .rolling h2 { animation: poster-label .3s .09s var(--hop) backwards; }
@@ -442,7 +448,7 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
   background: #000;
   color: #fff;
   font: italic 900 clamp(20px, 3.4vh, 30px)/1.2 "Barlow Condensed", sans-serif;
-  clip-path: polygon(2% 0, 100% 8%, 98% 100%, 0 92%);
+  clip-path: polygon(2% 0, 100% min(8%, 6px), 98% 100%, 0 calc(100% - min(8%, 6px)));
 }
 .dice-sum strong { color: inherit; font: inherit; }
 .dice-sum small { color: #ccc; font-size: .75em; }

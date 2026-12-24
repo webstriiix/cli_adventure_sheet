@@ -524,7 +524,7 @@ pub fn FeaturesTab(groups: Vec<FeatureGroup>) -> Element {
                             span { class: "row-facts",
                                 "{feature.note}"
                                 if let Some(temp_hp) = &feature.temp_hp {
-                                    b { class: "good", " {temp_hp}" }
+                                    b { class: "good", if feature.note.is_empty() { "{temp_hp}" } else { " · {temp_hp}" } }
                                 }
                             }
                         }

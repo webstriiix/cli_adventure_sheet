@@ -936,6 +936,10 @@ details > .rules {
   margin-top: 8px;
 }
 
+.rules-title {
+  font-weight: 600;
+}
+
 .facts > div {
   display: grid;
   grid-template-columns: 112px 1fr;

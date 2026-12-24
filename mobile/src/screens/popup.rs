@@ -150,10 +150,16 @@ pub fn Paragraphs(text: String) -> Element {
     rsx! {
         div { class: "rules",
             for (i, line) in text.lines().filter(|line| !line.trim().is_empty()).enumerate() {
-                p { key: "{i}", "{line}" }
+                p { key: "{i}", class: if is_title(line) { "rules-title" }, "{line}" }
             }
         }
     }
+}
+
+/// Whether a line is the title of what follows, such as "Cantrips:".
+fn is_title(line: &str) -> bool {
+    let line = line.trim();
+    line.ends_with(':') && line.split_whitespace().count() <= 5 && !line.contains(". ")
 }
 
 /// A field for a whole number, with the number typed in it.
