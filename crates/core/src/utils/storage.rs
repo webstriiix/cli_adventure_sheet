@@ -185,6 +185,14 @@ pub fn adopt_data_without_server(server_url: &str) {
     });
 }
 
+/// Notes that wait on this device until the server can be reached.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UnsentNotes {
+    pub text: String,
+    /// What the server had when they were typed.
+    pub before: String,
+}
+
 /// Local data of one server. Tokens, characters and drafts hold ids that mean
 /// nothing, or something else, on another server.
 #[derive(Clone)]
@@ -275,6 +283,31 @@ impl StorageManager {
         if let Ok(content) = serde_json::to_string_pretty(spent) {
             let _ = fs::write(self.spent_uses_path(character_id), content);
         }
+    }
+
+    // ── Notes that did not reach the server ──
+
+    fn unsent_notes_path(&self, character_id: uuid::Uuid) -> PathBuf {
+        self.config_dir
+            .join(format!("unsent_notes_{character_id}.json"))
+    }
+
+    pub fn load_unsent_notes(&self, character_id: uuid::Uuid) -> Option<UnsentNotes> {
+        let content = fs::read_to_string(self.unsent_notes_path(character_id)).ok()?;
+        serde_json::from_str(&content).ok()
+    }
+
+    pub fn save_unsent_notes(
+        &self,
+        character_id: uuid::Uuid,
+        notes: &UnsentNotes,
+    ) -> io::Result<()> {
+        let content = serde_json::to_string_pretty(notes)?;
+        fs::write(self.unsent_notes_path(character_id), content)
+    }
+
+    pub fn clear_unsent_notes(&self, character_id: uuid::Uuid) {
+        let _ = fs::remove_file(self.unsent_notes_path(character_id));
     }
 
     // ── Cache (Characters & Compendium) ──

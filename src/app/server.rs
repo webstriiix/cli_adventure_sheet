@@ -89,8 +89,10 @@ impl App {
     pub fn connect_to_typed_server(&mut self) {
         self.server_error.clear();
         let rt = self.rt.clone();
-        let found = server::candidates(self.server_input.value())
-            .and_then(|urls| rt.block_on(ApiClient::find_server(&urls)));
+        let found = server::candidates(self.server_input.value()).and_then(|urls| {
+            rt.block_on(ApiClient::find_server(&urls))
+                .map_err(|e| e.to_string())
+        });
         let url = match found {
             Ok(url) => url,
             Err(e) => {

@@ -130,24 +130,30 @@ impl Core {
 
     /// Mark one more successful death save; past the third, none.
     pub fn cycle_death_save_successes(&mut self) {
+        let before = self.death_saves_success;
         if self.death_saves_success < 3 {
             self.death_saves_success += 1;
         } else {
             self.death_saves_success = 0;
         }
-        self.persist_death_saves();
         self.status_msg = format!("Death successes: {}", self.death_saves_success);
+        if !self.persist_death_saves() {
+            self.death_saves_success = before;
+        }
     }
 
     /// Mark one more failed death save; past the third, none.
     pub fn cycle_death_save_failures(&mut self) {
+        let before = self.death_saves_fail;
         if self.death_saves_fail < 3 {
             self.death_saves_fail += 1;
         } else {
             self.death_saves_fail = 0;
         }
-        self.persist_death_saves();
         self.status_msg = format!("Death fails: {}", self.death_saves_fail);
+        if !self.persist_death_saves() {
+            self.death_saves_fail = before;
+        }
     }
 
     /// Spend one of the selected hit dice; past the last one, all are back.
@@ -160,9 +166,11 @@ impl Core {
             return;
         };
         let used = if used < total { used + 1 } else { 0 };
-        self.hit_dice_used[idx] = used as u8;
+        let before = std::mem::replace(&mut self.hit_dice_used[idx], used as u8);
         self.status_msg = format!("Hit dice left: {}/{total} d{size}", total - used);
-        self.persist_hit_dice(size, used);
+        if !self.persist_hit_dice(size, used) {
+            self.hit_dice_used[idx] = before;
+        }
     }
 
     /// Select the next hit die type of a multiclass character.
@@ -190,8 +198,8 @@ impl Core {
             return;
         }
         if uses.on_server {
-            self.change_server_uses(&uses.counter, new_val);
             self.status_msg = format!("{}: {}/{}", feature.name, new_val, uses.max);
+            self.change_server_uses(&uses.counter, new_val);
             return;
         }
 
@@ -225,38 +233,48 @@ impl Core {
         else {
             return;
         };
-        item.current_uses = Some(new_val);
-        let resource_name = item.name.clone();
-        let client = self.client.clone();
-        self.rt.spawn(async move {
-            let _ = client
-                .patch_resource_uses(char_id, &resource_name, new_val)
-                .await;
-        });
+        let request = self
+            .client
+            .patch_resource_uses(char_id, &item.name, new_val);
+        match self.rt.block_on(request) {
+            Ok(_) => item.current_uses = Some(new_val),
+            Err(e) => self.status_msg = format!("{counter} not saved: {e}"),
+        }
     }
 
-    fn persist_death_saves(&mut self) {
+    /// Returns whether they were saved.
+    fn persist_death_saves(&mut self) -> bool {
         let id = match self.active_character.as_ref().map(|c| c.id) {
             Some(id) => id,
-            None => return,
+            None => return true,
         };
         let rt = self.rt.clone();
         let s = self.death_saves_success as i32;
         let f = self.death_saves_fail as i32;
-        if let Ok(updated) = rt.block_on(self.client.patch_death_saves(id, s, f)) {
-            self.active_character = Some(updated);
+        match rt.block_on(self.client.patch_death_saves(id, s, f)) {
+            Ok(updated) => {
+                self.active_character = Some(updated);
+                true
+            }
+            Err(e) => {
+                self.status_msg = format!("Death saves not saved: {e}");
+                false
+            }
         }
     }
 
-    fn persist_hit_dice(&mut self, size: i32, expended: i32) {
+    /// Returns whether they were saved.
+    fn persist_hit_dice(&mut self, size: i32, expended: i32) -> bool {
         let id = match self.active_character.as_ref().map(|c| c.id) {
             Some(id) => id,
-            None => return,
+            None => return true,
         };
         let rt = self.rt.clone();
         if let Err(e) = rt.block_on(self.client.patch_hit_dice(id, size, expended)) {
             self.status_msg = format!("Hit dice not saved: {e}");
+            return false;
         }
+        true
     }
 
     pub fn long_rest(&mut self) {
@@ -295,16 +313,15 @@ impl Core {
         }
     }
 
-    fn persist_spell_slot(&mut self, slot_idx: usize) {
+    fn save_spell_slots(&mut self, slot_idx: usize, used: u8) {
         let id = match self.active_character.as_ref().map(|c| c.id) {
             Some(id) => id,
             None => return,
         };
         let rt = self.rt.clone();
         let level = (slot_idx + 1) as i32;
-        let expended = self.spell_slots_used[slot_idx] as i32;
-        match rt.block_on(self.client.patch_spell_slot(id, level, expended)) {
-            Ok(_) => {}
+        match rt.block_on(self.client.patch_spell_slot(id, level, used.into())) {
+            Ok(_) => self.spell_slots_used[slot_idx] = used,
             Err(e) => {
                 self.status_msg = format!("Failed to save spell slot: {e}");
             }
@@ -336,8 +353,7 @@ impl Core {
         let max = self.spell_slots_max_for_slot(slot_idx);
 
         if max > 0 && self.spell_slots_used[slot_idx] < max {
-            self.spell_slots_used[slot_idx] += 1;
-            self.persist_spell_slot(slot_idx);
+            self.save_spell_slots(slot_idx, self.spell_slots_used[slot_idx] + 1);
         } else {
             self.change_pact_slots(slot_idx, 1);
         }
@@ -348,8 +364,7 @@ impl Core {
         let max = self.spell_slots_max_for_slot(slot_idx);
 
         if max > 0 && self.spell_slots_used[slot_idx] > 0 {
-            self.spell_slots_used[slot_idx] -= 1;
-            self.persist_spell_slot(slot_idx);
+            self.save_spell_slots(slot_idx, self.spell_slots_used[slot_idx] - 1);
         } else {
             self.change_pact_slots(slot_idx, -1);
         }
@@ -396,7 +411,9 @@ impl Core {
     /// 3 = silver, 4 = copper.
     pub fn adjust_currency(&mut self, currency_idx: usize, delta: i32) {
         let currency_name = ["PP", "GP", "EP", "SP", "CP"][currency_idx];
-        if let Some(ref mut ch) = self.active_character {
+        // Changed in a copy, so a failed request leaves the coins as they were.
+        if let Some(mut character) = self.active_character.clone() {
+            let ch = &mut character;
             let field = match currency_idx {
                 0 => &mut ch.pp,
                 1 => &mut ch.gp,
@@ -409,7 +426,6 @@ impl Core {
             let new_val = *field;
 
             // Persist via API
-            let character = ch.clone();
             let req = UpdateCharacterRequest {
                 pp: Some(character.pp),
                 gp: Some(character.gp),

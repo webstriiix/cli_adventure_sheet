@@ -5,7 +5,7 @@ use crate::Core;
 use crate::models::character::{Character, CharacterClass};
 use crate::models::compendium::{ClassDetailResponse, ClassFeature, SubclassFeature};
 use crate::refresh::{fetch_sheet, sheet_file};
-use crate::utils::storage::FullCharacterCache;
+use crate::utils::storage::{FullCharacterCache, UnsentNotes};
 
 impl Core {
     /// Get the classes of `character` from the server, and the subclasses of the
@@ -69,6 +69,7 @@ impl Core {
                 self.apply_character_data(sheet);
                 self.is_offline = false;
                 self.status_msg = "Character sheet loaded.".into();
+                self.send_unsent_notes();
                 true
             }
             (Err(_), Some(saved)) => {
@@ -526,8 +527,10 @@ impl Core {
         }
     }
 
-    /// Save the notes of the open character.
+    /// Save the notes of the open character. Notes that cannot be sent stay on
+    /// this device until the server answers.
     pub fn save_notes(&mut self, text: &str) {
+        let before = self.notes_text();
         let (character_id, final_notes) = {
             let c = match &self.active_character {
                 Some(c) => c,
@@ -567,6 +570,14 @@ impl Core {
             self.status_msg = "No active character to save notes".into();
             return;
         };
+        if self.sheet_unconfirmed() {
+            let reason = match self.client.trouble() {
+                Some(trouble) => trouble.to_string(),
+                None => "the server has not answered yet".into(),
+            };
+            self.keep_unsent_notes(character_id, text, before, &reason);
+            return;
+        }
         let update = crate::models::character::UpdateCharacterRequest {
             notes: Some(final_notes),
             ..crate::models::character::UpdateCharacterRequest::from_character(character_ref)
@@ -575,6 +586,7 @@ impl Core {
         let rt = self.rt.clone();
         match rt.block_on(self.client.update_character(character_id, &update)) {
             Ok(updated) => {
+                self.storage.clear_unsent_notes(character_id);
                 self.active_character = Some(updated.clone());
                 // Cache updated version
                 let filename = format!("char_{}.json", character_id);
@@ -584,18 +596,49 @@ impl Core {
                 }
                 self.status_msg = "Notes saved.".into();
             }
-            Err(e) => {
-                self.status_msg = format!("Offline: Saved notes locally. (Error: {e})");
-                // In offline mode, we still save to disk
-                let filename = format!("char_{}.json", character_id);
-                if let Some(mut cache) = self.storage.load_cache::<FullCharacterCache>(&filename)
-                    && let Some(active) = &self.active_character
-                {
-                    cache.character = active.clone();
-                    self.storage.save_cache(&filename, &cache);
-                }
-            }
+            Err(e) => self.keep_unsent_notes(character_id, text, before, &e.to_string()),
         }
+    }
+
+    /// Keep notes that could not be sent, and show them in the saved copy.
+    fn keep_unsent_notes(&mut self, id: Uuid, text: &str, before: String, reason: &str) {
+        let before = match self.storage.load_unsent_notes(id) {
+            Some(unsent) => unsent.before,
+            None => before,
+        };
+        let unsent = UnsentNotes {
+            text: text.into(),
+            before,
+        };
+        self.status_msg = match self.storage.save_unsent_notes(id, &unsent) {
+            Ok(()) => format!("Notes kept on this device, and sent later: {reason}."),
+            Err(e) => format!("Notes not saved: {reason}, and this device cannot keep them: {e}"),
+        };
+        let file = sheet_file(id);
+        if let Some(mut saved) = self.storage.load_cache::<FullCharacterCache>(&file)
+            && let Some(active) = &self.active_character
+        {
+            saved.character.notes = active.notes.clone();
+            self.storage.save_cache(&file, &saved);
+        }
+    }
+
+    /// Send the notes that were kept, once the server's data is on the sheet.
+    pub(crate) fn send_unsent_notes(&mut self) {
+        let Some(id) = self.active_character.as_ref().map(|c| c.id) else {
+            return;
+        };
+        let Some(unsent) = self.storage.load_unsent_notes(id) else {
+            return;
+        };
+        let on_server = self.notes_text();
+        // Changed elsewhere in the meantime: keep both.
+        let text = if on_server == unsent.before || on_server == unsent.text {
+            unsent.text
+        } else {
+            format!("{on_server}\n\n{}", unsent.text)
+        };
+        self.save_notes(&text);
     }
 }
 

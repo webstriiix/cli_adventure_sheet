@@ -31,6 +31,9 @@ FT={"Wizard":[feat(1,"Wizard","Page Turner",1,"As a Bonus Action, you turn a pag
 INV=[dict(id=i,character_id=cid(1),item_id=i,quantity=q,is_equipped=e,is_attuned=False,notes=None) for i,q,e in((1,1,True),(2,1,False),(3,5,False))]
 KN=[dict(id=i,character_id=cid(1),spell_id=i,is_prepared=i!=6,source_type="class",source_class_id=1) for i in range(1,7)]
 MIRA=cid(1); SLOTS={}; HD={}
+# GET /sleep makes the server answer like a host that stopped it, until a browser opens the health check.
+ASLEEP=False
+CHALLENGE='<!DOCTYPE html><html><head><script src="https://challenges.cloudflare.com/x"></script></head></html>'
 class H(BaseHTTPRequestHandler):
     protocol_version="HTTP/1.1"
     def out(s,code,body,raw=False):
@@ -39,6 +42,10 @@ class H(BaseHTTPRequestHandler):
     def go(s):
         n=int(s.headers.get("content-length") or 0); body=json.loads(s.rfile.read(n) or b"{}") if n else {}
         p=s.path.split("?")[0].removeprefix("/api/v1"); print(s.command,p,flush=True); time.sleep(DELAY)
+        global ASLEEP
+        if p=="/sleep": ASLEEP=True; return s.out(200,"Good night",True)
+        if ASLEEP and "Mozilla" in s.headers.get("user-agent",""): ASLEEP=False
+        if ASLEEP: return s.out(429,CHALLENGE,True)
         if p=="/check_health": return s.out(200,"Server Good",True)
         if p=="/login":
             if body.get("password")!="secret": return s.out(401,{"error":"Wrong email or password"})
