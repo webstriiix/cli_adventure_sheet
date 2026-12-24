@@ -4,7 +4,7 @@
 use adventure_sheet_core::sheet::dice::RollRequest;
 use dioxus::prelude::*;
 
-use super::look::{Lettering, Pips, use_look};
+use super::look::{Lettering, use_look};
 use super::moment::{Curtain, Moment, use_play, wait};
 use super::popup::{Popup, PopupLayer};
 use super::tabs::{ActionsTab, FeaturesTab, InventoryTab, MoreTab, SpellsTab};
@@ -233,6 +233,7 @@ fn StatsTab(sheet: Sheet, locked: bool) -> Element {
         if hp.current <= 0 {
             section { class: "death",
                 h2 { "Death saves" }
+                p { class: "quiet source", "Roll, or tap a mark to set it yourself." }
                 DeathSaves { name: "Successes", marked: sheet.death_saves.0, success: true, locked }
                 DeathSaves { name: "Failures", marked: sheet.death_saves.1, success: false, locked }
                 button {
@@ -376,17 +377,31 @@ fn Stat(
     }
 }
 
+/// Three marks to tap. The last one that is set can be tapped to take it back.
 #[component]
 fn DeathSaves(name: &'static str, marked: u8, success: bool, locked: bool) -> Element {
     let send = use_send();
     rsx! {
-        button {
+        div {
             class: if success { "marks good" } else { "marks low" },
+            role: "group",
             aria_label: "{name}: {marked} of 3",
-            disabled: locked,
-            onclick: move |_| send(Command::MarkDeathSave { success }),
-            "{name}"
-            Pips { on: marked.into(), of: 3 }
+            span { "{name}" }
+            span { class: "pips",
+                for mark in 1..=3 {
+                    button {
+                        key: "{mark}",
+                        aria_label: "{name} {mark}",
+                        aria_pressed: marked >= mark,
+                        disabled: locked,
+                        onclick: move |_| {
+                            let marks = if marked == mark { mark - 1 } else { mark };
+                            send(Command::MarkDeathSaves { success, marks });
+                        },
+                        i { class: if marked >= mark { "pip on" } else { "pip" } }
+                    }
+                }
+            }
         }
     }
 }

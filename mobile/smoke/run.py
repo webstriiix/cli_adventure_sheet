@@ -236,6 +236,16 @@ def play(picture):
     shell("input", "keyevent", "BACK")
     wait_for("Tobin")
 
+    print("Death saves can be marked by hand")
+    tap(wait_for("Tobin"))
+    tap(wait_for("^Successes 2$"))
+    wait_for("Death successes: 2", passing=True)
+    tap(wait_for("^Failures 1$"))
+    wait_for("Death fails: 1", passing=True)
+    picture("death-saves")
+    shell("input", "keyevent", "BACK")
+    wait_for("Mira")
+
     print("Leaving with the back button and coming back")
     shell("input", "keyevent", "BACK")
     time.sleep(3)
