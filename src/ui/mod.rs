@@ -6,6 +6,7 @@ pub mod dice_arena;
 pub mod dice_image;
 pub mod dice_screen;
 pub mod edit_character;
+pub mod fx;
 pub mod login;
 pub mod server;
 pub mod sheet;

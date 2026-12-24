@@ -23,7 +23,77 @@ pub const ALL_CONDITIONS: &[&str] = &[
     "Unconscious",
 ];
 
+/// What happens to the hit points of the open character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HpChange {
+    Damage(i32),
+    Heal(i32),
+    /// Set the temporary hit points, which replace the old ones.
+    Temporary(i32),
+}
+
+impl HpChange {
+    /// Current and temporary hit points after the change.
+    pub fn apply(self, current: i32, max: i32, temporary: i32) -> (i32, i32) {
+        match self {
+            Self::Damage(damage) => {
+                let absorbed = damage.min(temporary);
+                ((current - (damage - absorbed)).max(0), temporary - absorbed)
+            }
+            // A maximum that was lowered by hand can be below the current HP.
+            Self::Heal(healing) => ((current + healing).min(max.max(current)), temporary),
+            Self::Temporary(amount) => (current, amount),
+        }
+    }
+}
+
 impl Core {
+    /// Deal damage, heal, or set temporary hit points, and save it. Nothing
+    /// changes when the server cannot be reached.
+    pub fn change_hp(&mut self, change: HpChange) {
+        let Some(character) = self.active_character.clone() else {
+            return;
+        };
+        let (old, old_temp) = (character.current_hp, character.temp_hp);
+        let (hp, temp) = change.apply(old, character.max_hp, old_temp);
+        if (hp, temp) == (old, old_temp) {
+            self.status_msg = match change {
+                HpChange::Damage(_) => "Already at 0 HP.".into(),
+                HpChange::Heal(_) => "HP is already full.".into(),
+                HpChange::Temporary(_) => format!("Temporary HP: {temp}"),
+            };
+            return;
+        }
+        let request = UpdateCharacterRequest {
+            current_hp: Some(hp),
+            temp_hp: Some(temp),
+            ..UpdateCharacterRequest::from_character(&character)
+        };
+        let rt = self.rt.clone();
+        match rt.block_on(self.client.update_character(character.id, &request)) {
+            Ok(updated) => self.active_character = Some(updated),
+            Err(e) => {
+                self.status_msg = format!("HP not saved: {e}");
+                return;
+            }
+        }
+        let max = character.max_hp;
+        self.status_msg = match change {
+            HpChange::Damage(damage) if self.concentrating_on.is_some() && hp > 0 => {
+                let dc = (damage / 2).clamp(10, 30);
+                format!("Took {damage}: {hp}/{max} HP. Concentration: CON save DC {dc}.")
+            }
+            HpChange::Damage(damage) => format!("Took {damage}: {hp}/{max} HP."),
+            HpChange::Heal(_) => format!("Healed {}: {hp}/{max} HP.", hp - old),
+            HpChange::Temporary(_) => format!("Temporary HP: {temp}"),
+        };
+        // Whoever regains HP stops dying.
+        if old == 0 && hp > 0 && (self.death_saves_success, self.death_saves_fail) != (0, 0) {
+            (self.death_saves_success, self.death_saves_fail) = (0, 0);
+            self.persist_death_saves();
+        }
+    }
+
     /// Give or spend Heroic Inspiration.
     pub fn toggle_inspiration(&mut self) {
         if let Some(ref mut ch) = self.active_character {
@@ -347,6 +417,32 @@ impl Core {
                     self.status_msg = format!("Failed to update currency: {e}");
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HpChange::{Damage, Heal, Temporary};
+
+    #[test]
+    fn hp_stays_between_zero_and_the_maximum() {
+        // Current, maximum and temporary HP before; current and temporary after.
+        for (change, (current, max, temporary), expected) in [
+            (Damage(7), (20, 30, 0), (13, 0)),
+            (Damage(7), (20, 30, 5), (18, 0)),
+            (Damage(3), (20, 30, 5), (20, 2)),
+            (Damage(99), (20, 30, 5), (0, 0)),
+            (Heal(7), (20, 30, 5), (27, 5)),
+            (Heal(99), (20, 30, 0), (30, 0)),
+            (Heal(5), (35, 30, 0), (35, 0)),
+            (Temporary(8), (20, 30, 5), (20, 8)),
+        ] {
+            assert_eq!(
+                change.apply(current, max, temporary),
+                expected,
+                "{change:?} at {current}/{max} +{temporary}"
+            );
         }
     }
 }

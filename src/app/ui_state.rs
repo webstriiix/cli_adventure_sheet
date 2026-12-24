@@ -2,6 +2,7 @@
 
 use crate::widgets::text_input::TextInputState;
 use adventure_sheet_core::import::PreparedImport;
+use adventure_sheet_core::sheet::combat::HpChange;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Screen {
@@ -125,4 +126,40 @@ pub enum ImportPrompt {
     /// The file was read and every reference was found: waiting for the
     /// player to confirm before anything is created.
     Review(Box<PreparedImport>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HpKind {
+    Damage,
+    Heal,
+    Temporary,
+}
+
+impl HpKind {
+    pub const ALL: [HpKind; 3] = [HpKind::Damage, HpKind::Heal, HpKind::Temporary];
+
+    pub fn next(self) -> Self {
+        match self {
+            HpKind::Damage => HpKind::Heal,
+            HpKind::Heal => HpKind::Temporary,
+            HpKind::Temporary => HpKind::Damage,
+        }
+    }
+}
+
+/// The popup that asks how much damage or healing there was.
+#[derive(Debug, Clone, Copy)]
+pub struct HpPrompt {
+    pub kind: HpKind,
+    pub amount: i32,
+}
+
+impl HpPrompt {
+    pub fn change(self) -> HpChange {
+        match self.kind {
+            HpKind::Damage => HpChange::Damage(self.amount),
+            HpKind::Heal => HpChange::Heal(self.amount),
+            HpKind::Temporary => HpChange::Temporary(self.amount),
+        }
+    }
 }

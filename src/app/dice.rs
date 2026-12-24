@@ -132,7 +132,7 @@ impl App {
     // ── Building requests ──────────────────────────────────────────────────
 
     /// The roll of whatever is selected on the open tab.
-    fn selected_roll(&self) -> Result<Option<RollRequest>, String> {
+    pub(super) fn selected_roll(&self) -> Result<Option<RollRequest>, String> {
         use crate::app::ui_state::SheetTab;
         match self.sheet_tab {
             SheetTab::Skills => Ok(self.skill_roll(self.selected_list_index)),

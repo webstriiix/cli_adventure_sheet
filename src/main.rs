@@ -11,6 +11,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use crossterm::{
+    event::{DisableMouseCapture, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -20,9 +21,13 @@ use adventure_sheet_core::{client, models, utils};
 use app::App;
 use app::ui_state::Screen;
 use ui::dice_screen::DiceScreen;
+use ui::fx::Fx;
 
 /// How often to look for data that is loading in the background.
 const REFRESH_POLL: Duration = Duration::from_millis(100);
+
+/// How long a key press may wait for the next frame.
+const ANSWER: Duration = Duration::from_millis(16);
 
 const HELP: &str = "\
 Character sheets for fifth edition games, in the terminal.
@@ -97,10 +102,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Setup terminal
     enable_raw_mode()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
+    restore_terminal_on_panic();
+    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
     app.dice_screen = DiceScreen::from_env();
+    app.fx = Fx::from_settings();
 
     // Run loop
     let result = run_loop(&mut terminal, &mut app);
@@ -108,7 +115,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Restore terminal
     app.dice_screen.close(terminal.backend_mut())?;
     disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    execute!(
+        terminal.backend_mut(),
+        DisableMouseCapture,
+        LeaveAlternateScreen
+    )?;
     terminal.show_cursor()?;
 
     if let Err(e) = result {
@@ -118,12 +129,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// A crash of the app would otherwise leave a shell that shows no typed text
+/// and prints codes for every mouse movement. Other threads can fail without
+/// ending the app.
+fn restore_terminal_on_panic() {
+    let main = std::thread::current().id();
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().id() == main {
+            let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
+            let _ = disable_raw_mode();
+        }
+        report(info);
+    }));
+}
+
 fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut last_frame = Instant::now();
-    loop {
+    while !app.should_quit {
         app.poll_refreshes();
         if app.screen == Screen::CharacterSheet {
             // Takes a moment, so it is ready before the first roll.
@@ -132,39 +158,50 @@ fn run_loop(
         terminal.draw(|frame| app.render(frame))?;
         app.dice_screen.flush(terminal.backend_mut())?;
 
-        // Dice on the table move between key presses; anything else waits.
+        // When to draw again even without a key press or mouse event.
         let moving = app.dice_animating();
-        let frame = app.dice_screen.frame();
-        if moving || app.dice_screen.pending() {
-            if !crossterm::event::poll(frame.saturating_sub(last_frame.elapsed()))? {
-                if moving {
-                    app.tick_dice(last_frame.elapsed().as_secs_f32());
-                }
-                last_frame = Instant::now();
-                continue;
-            }
-        } else {
+        let dice = (moving || app.dice_screen.pending()).then(|| app.dice_screen.frame());
+        let refresh = app.refreshing().then_some(REFRESH_POLL);
+        let Some(wait) = [dice, app.fx.wait(), refresh].into_iter().flatten().min() else {
+            app.handle_event(crossterm::event::read()?);
+            let now = Instant::now();
+            handle_waiting_events(app, now, now)?;
+            // The time spent waiting is not part of an animation.
             last_frame = Instant::now();
-            if app.refreshing() && !crossterm::event::poll(REFRESH_POLL)? {
-                continue;
-            }
-        }
+            continue;
+        };
 
-        let event = crossterm::event::read()?;
-        app.handle_event(event);
-
-        if app.should_quit {
-            // Leaving the app mid-wizard keeps the local draft so the user
-            // can resume next launch.
-            match app.screen {
-                Screen::CharacterBuilder => {
-                    let _ = app.save_draft();
-                }
-                Screen::CharacterSheet => app.save_open_sheet(),
-                _ => {}
-            }
-            break;
+        // Events in between must not hold up the next frame: a moving mouse
+        // sends them all the time.
+        handle_waiting_events(app, last_frame + wait, last_frame + ANSWER)?;
+        let passed = last_frame.elapsed();
+        last_frame = Instant::now();
+        if moving {
+            app.tick_dice(passed.as_secs_f32());
         }
+        app.fx.tick(passed.as_secs_f32());
+    }
+
+    // Leaving the app mid-wizard keeps the local draft so the user can resume
+    // next launch.
+    match app.screen {
+        Screen::CharacterBuilder => {
+            let _ = app.save_draft();
+        }
+        Screen::CharacterSheet => app.save_open_sheet(),
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Handle all events until `deadline`, and those that came before it. Once there
+/// is one, its effect is shown by `answer`.
+fn handle_waiting_events(app: &mut App, mut deadline: Instant, answer: Instant) -> io::Result<()> {
+    while !app.should_quit
+        && crossterm::event::poll(deadline.saturating_duration_since(Instant::now()))?
+    {
+        app.handle_event(crossterm::event::read()?);
+        deadline = deadline.min(answer);
     }
     Ok(())
 }

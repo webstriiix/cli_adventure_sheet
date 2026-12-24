@@ -58,10 +58,16 @@ pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
         // Short rest: Ctrl+S
         KeyCode::Char('S') => {
             app.short_rest();
+            if app.status_msg.starts_with("Short rest complete") {
+                app.fx.short_rest();
+            }
         }
         // Long rest: Ctrl+L
         KeyCode::Char('L') => {
             app.long_rest();
+            if app.status_msg.starts_with("Long rest complete") {
+                app.fx.long_rest();
+            }
         }
         // Condition picker
         KeyCode::Char('c') => {

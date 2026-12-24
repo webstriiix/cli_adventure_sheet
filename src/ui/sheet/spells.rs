@@ -1,4 +1,4 @@
-use crate::app::App;
+use crate::app::{App, Click};
 use crate::models::compendium::Spell;
 use crate::utils::spell_info::{SpellCheck, spell_check, spell_effect};
 use ratatui::{
@@ -176,6 +176,7 @@ fn render_slots(app: &App, frame: &mut Frame, area: Rect, _caster_prog: &str, _l
             .add_modifier(Modifier::BOLD),
     )];
 
+    let mut spots = vec![(spans[0].width(), None)];
     for slot_idx in 0..9 {
         let max = app.spell_slots_max_for_slot(slot_idx);
         if max == 0 {
@@ -192,6 +193,8 @@ fn render_slots(app: &App, frame: &mut Frame, area: Rect, _caster_prog: &str, _l
             spans.push(Span::styled("●", avail_style));
         }
         spans.push(Span::raw("  "));
+        let width = 3 + usize::from(max);
+        spots.extend([(width, Some(Click::Slots(slot_idx))), (2, None)]);
     }
 
     if let Some(pact) = app.pact_magic() {
@@ -205,9 +208,13 @@ fn render_slots(app: &App, frame: &mut Frame, area: Rect, _caster_prog: &str, _l
             "●".repeat(pact.max.max(0) as usize - used),
             avail_style,
         ));
+        let width = 8 + pact.max.max(0) as usize;
+        let slot_idx = (pact.slot_level - 1).clamp(0, 8) as usize;
+        spots.push((width, Some(Click::Slots(slot_idx))));
     }
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    app.mouse.add_line(area, spots);
 }
 
 /// What the character casts through, grouped by spellcasting ability:
@@ -262,7 +269,10 @@ fn render_level_tabs(app: &App, frame: &mut Frame, area: Rect) {
     let max_tab = std::cmp::min((max_spell_level + 1) as usize + 1, LEVEL_TABS.len());
     let max_tab = std::cmp::max(max_tab, 2); // Always show at least "All" and "- 0 -"
 
+    let mut spots = vec![(2, None)];
     for (i, label) in LEVEL_TABS.iter().enumerate().take(max_tab) {
+        let width = label.len() + 2;
+        spots.extend([(width, Some(Click::SpellLevel(i))), (1, None)]);
         if i == active_tab {
             spans.push(Span::styled(
                 format!(" {} ", label),
@@ -286,6 +296,7 @@ fn render_level_tabs(app: &App, frame: &mut Frame, area: Rect) {
     ));
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    app.mouse.add_line(area, spots);
 }
 
 // ── Spell list with level grouping ─────────────────────────────────────────
@@ -452,6 +463,21 @@ fn render_spell_list(app: &mut App, frame: &mut Frame, area: Rect) {
         .unwrap_or(0);
     app.sheet_table_state.select(Some(table_row));
     frame.render_stateful_widget(table, area, &mut app.sheet_table_state);
+
+    let offset = app.sheet_table_state.offset();
+    for (i, row) in spell_index_to_table_row.iter().enumerate() {
+        let Some(y) = row.checked_sub(offset).map(|y| area.y + y as u16) else {
+            continue;
+        };
+        if y >= area.bottom() {
+            break;
+        }
+        let line = Rect::new(area.x, y, area.width, 1);
+        app.mouse.add(line, Click::Row(i));
+        if !app.sidebar_focused && i == app.selected_list_index {
+            app.mouse.cursor.set(Some(line));
+        }
+    }
 }
 
 // ── Helper: level group header label ───────────────────────────────────────

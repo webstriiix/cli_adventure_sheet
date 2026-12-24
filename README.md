@@ -2,8 +2,8 @@
 
 A D&D 5e character sheet for the terminal, built with Rust and
 [Ratatui](https://github.com/ratatui/ratatui). Build a character step by step,
-then play from the keyboard: attacks, spell slots, rests, conditions, and
-inventory.
+then play from the keyboard or with the mouse: attacks, spell slots, rests,
+conditions, and inventory.
 
 The app is a client for the
 [Adventure Sheets backend](https://github.com/webstriiix/backend_adventure_sheet),
@@ -17,8 +17,9 @@ provided, so you need a server of your own, or an account on someone else's.
   can continue later.
 - **Character sheet**: nine tabs for Core Stats, Skills, Actions, Inventory,
   Spells, Features & Traits, Prof. & Training, Background, and Notes.
-- **Play tracking**: death saves, hit dice, short and long rests, conditions,
-  inspiration, spell slots, concentration, and limited-use features.
+- **Play tracking**: damage and healing, death saves, hit dice, short and
+  long rests, conditions, inspiration, spell slots, concentration, and limited-use
+  features. What happens is animated, and `m` switches that off.
 - **Actions**: attacks with their attack bonus and damage, plus actions, bonus
   actions, and reactions.
 - **3D dice**: roll initiative, skills, saves, attacks, damage, spells, hit dice,
@@ -173,6 +174,8 @@ The bottom line of each screen shows its keys. The most useful ones:
 | Character list | `e` / `E` | Edit in the builder / edit the raw values |
 | Sheet | `↑` `↓`, `Enter`, `Esc` | Choose a tab, open it, go back |
 | Sheet | `R` | Open the list of rolls, or type dice such as `2d6+3` |
+| Menu, Core Stats | `-` / `+` | Take damage / heal, or set temporary HP |
+| Sheet | `m` | Switch the animations off or on; the right end of the bottom line shows which |
 | Skills, Actions, Spells | `r` | Roll the selected row |
 | Dice | `Enter`, `Esc` | Skip the animation, close |
 | Dice | `r`, `a` / `s` / `n` | Roll again, with advantage / disadvantage / neither |
@@ -191,6 +194,20 @@ pressing `R`.
 A death save rolled at 0 HP is marked on the sheet. A hit die is spent and heals
 right away. Other rolls change nothing: spell slots and limited uses are still
 spent by hand. The dice need a terminal with 24-bit color.
+
+### Mouse
+
+Everything on the sheet and the character list can be clicked too:
+
+- A tab opens it, and a skill, attack, spell, ability, save or the initiative rolls it.
+- The right button shows the details of a row. On a spell slot it recovers one,
+  and the left button spends one.
+- HP asks for damage or healing. Hit dice open a list, because rolling one spends it.
+- The keys in the bottom line work as buttons, and a click beside a popup closes it.
+- The wheel moves through lists, also in the character builder.
+
+The terminal no longer selects text by itself while the app runs. Most terminals
+still do with `Shift` held down.
 
 ### How the dice are drawn
 

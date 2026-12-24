@@ -5,7 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::widgets::ListState;
 
 /// Switch sub-tab and put the cursor back on the first row.
-fn select_sub_tab(app: &mut App, tab: ActionsSubTab) {
+pub fn select_sub_tab(app: &mut App, tab: ActionsSubTab) {
     app.actions_sub_tab = tab;
     app.content_scroll = 0;
     app.actions_list_state = ListState::default().with_selected(Some(0));

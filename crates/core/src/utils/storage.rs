@@ -127,6 +127,35 @@ pub fn save_config(config: &Config) -> io::Result<()> {
     fs::write(path, serde_json::to_string_pretty(config)?)
 }
 
+/// How the app looks. The `theme` belongs to the Android app; it is kept as it is.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Look {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    /// Without animations.
+    #[serde(default)]
+    pub calm: bool,
+}
+
+fn look_path() -> Option<PathBuf> {
+    Some(Folders::get()?.config.join("look.json"))
+}
+
+pub fn load_look() -> Look {
+    look_path()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|content| serde_json::from_str(&content).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_look(look: &Look) -> io::Result<()> {
+    let path = look_path().ok_or(io::ErrorKind::NotFound)?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, serde_json::to_string_pretty(look)?)
+}
+
 /// Older versions knew one server and kept its data directly in the app's
 /// folders. Move that data to the folders of `server_url`, the only server it
 /// can be from, and keep using that server.

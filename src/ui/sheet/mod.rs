@@ -3,6 +3,7 @@ pub mod background_info;
 pub(crate) mod core_stats;
 mod dice;
 pub mod features;
+mod hp;
 mod info_page;
 pub(crate) mod inventory;
 mod notes;
@@ -12,14 +13,16 @@ pub(crate) mod spells;
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap},
 };
 
-use crate::app::App;
+use crossterm::event::KeyCode;
+
 use crate::app::ui_state::{PickerMode, SheetTab};
+use crate::app::{App, Click};
 
 pub fn render(app: &mut App, frame: &mut Frame) {
     // Only sync spells when dirty (e.g. after character load, subclass change, level up)
@@ -53,16 +56,19 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     // Render action detail modal if open
     if let Some((ref name, ref description)) = app.actions_detail_modal {
+        note_modal(app, frame, area);
         render_action_detail_modal(name, description, app.content_scroll as u16, frame, area);
     }
 
     // Render spell detail modal if open
     if let Some((ref name, ref description)) = app.spell_detail_modal {
+        note_modal(app, frame, area);
         render_action_detail_modal(name, description, app.content_scroll as u16, frame, area);
     }
 
     // Render inventory item detail modal if open
     if let Some((ref name, ref description)) = app.inventory_item_detail_modal {
+        note_modal(app, frame, area);
         render_inventory_item_detail_modal(
             name,
             description,
@@ -72,12 +78,31 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         );
     }
 
+    if app.hp_prompt.is_some() {
+        hp::render(app, frame, area);
+    }
     if app.roll_menu.is_some() {
         dice::render_menu(app, frame, area);
     }
     if app.dice.is_some() {
         dice::render_tray(app, frame, area);
     }
+}
+
+/// The place of a detail popup, for the mouse and the animations. Any click
+/// beside it closes it.
+fn note_modal(app: &App, frame: &mut Frame, area: Rect) {
+    let popup = modal_area(area);
+    app.mouse
+        .open_popup(frame.buffer_mut(), popup, Click::Key(KeyCode::Esc));
+}
+
+fn modal_area(area: Rect) -> Rect {
+    let popup_width = 90.min(area.width.saturating_sub(4));
+    let popup_height = (area.height.saturating_sub(4)).max(15);
+    let x = (area.width.saturating_sub(popup_width)) / 2;
+    let y = (area.height.saturating_sub(popup_height)) / 2;
+    Rect::new(x, y, popup_width, popup_height)
 }
 
 fn render_top_bar(app: &App, frame: &mut Frame, area: Rect) {
@@ -171,6 +196,16 @@ fn render_top_bar(app: &App, frame: &mut Frame, area: Rect) {
         },
     ]);
 
+    // "HP 12/30 (+5)" can be clicked.
+    let widths: Vec<usize> = line.spans.iter().map(Span::width).collect();
+    let before = widths[..4].iter().sum();
+    let hp = widths[4..7].iter().sum();
+    let inside = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 1);
+    app.mouse.add_line(
+        inside.intersection(area),
+        [(before, None), (hp, Some(Click::Hp))],
+    );
+
     let mut block = Block::default()
         .borders(Borders::ALL)
         .title(" Character Sheet ")
@@ -219,6 +254,10 @@ fn render_sidebar(app: &App, frame: &mut Frame, area: Rect) {
             .border_style(Style::default().fg(border_color)),
     );
     frame.render_widget(list, area);
+    let rows = area.inner(Margin::new(1, 1));
+    let selected = app.sidebar_focused.then_some(app.sheet_tab_index);
+    app.mouse
+        .add_rows(rows, 0, SheetTab::ALL.len(), selected, Click::Tab);
 }
 
 fn render_content(app: &mut App, frame: &mut Frame, area: Rect) {
@@ -236,6 +275,7 @@ fn render_content(app: &mut App, frame: &mut Frame, area: Rect) {
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    app.mouse.content.set(inner);
 
     match app.sheet_tab {
         SheetTab::CoreStats => core_stats::render(app, frame, inner),
@@ -250,7 +290,33 @@ fn render_content(app: &mut App, frame: &mut Frame, area: Rect) {
     }
 }
 
+/// "m animations on" at the right end, where a long line of keys cannot push
+/// it off the screen. Returns what is left of `area`.
+fn render_animation_switch(app: &App, frame: &mut Frame, area: Rect) -> Rect {
+    // There the key does something else, or nothing.
+    if app.popup_open() || app.editing_notes {
+        return area;
+    }
+    let (state, color) = match app.fx.is_on() {
+        true => ("on", Color::Green),
+        false => ("off", Color::Red),
+    };
+    let line = Line::from(vec![
+        Span::styled(" | ", Style::default().fg(Color::DarkGray)),
+        Span::styled("m", Style::default().add_modifier(Modifier::BOLD)),
+        Span::styled(" animations ", Style::default().fg(Color::DarkGray)),
+        Span::styled(state, Style::default().fg(color)),
+    ]);
+    let [rest, switch] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(line.width() as u16)])
+            .areas(area);
+    frame.render_widget(Paragraph::new(line), switch);
+    app.mouse.add_hints(frame.buffer_mut(), switch);
+    rest
+}
+
 fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
+    let area = render_animation_switch(app, frame, area);
     let help = if app.editing_notes {
         Line::from(vec![
             Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
@@ -279,6 +345,8 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             Span::raw(" view  "),
             Span::styled("R", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" roll  "),
+            Span::styled("-/+", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" damage/heal  "),
             Span::styled("e", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" edit character  "),
             Span::styled("E", Style::default().add_modifier(Modifier::BOLD)),
@@ -421,6 +489,7 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
         Paragraph::new(help).style(Style::default().fg(Color::DarkGray))
     };
     frame.render_widget(bar, area);
+    app.mouse.add_hints(frame.buffer_mut(), area);
 }
 
 fn render_picker_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
@@ -436,6 +505,8 @@ fn render_picker_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
     let y = (area.height.saturating_sub(popup_height)) / 2;
 
     let popup_area = Rect::new(x, y, popup_width, popup_height);
+    app.mouse
+        .open_popup(frame.buffer_mut(), popup_area, Click::Key(KeyCode::Esc));
 
     frame.render_widget(Clear, popup_area);
 
@@ -462,6 +533,11 @@ fn render_picker_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
 
     let inner = block.inner(popup_area);
     frame.render_widget(block, popup_area);
+    let title_line = Rect {
+        height: 1,
+        ..popup_area
+    };
+    app.mouse.add_brackets(frame.buffer_mut(), title_line);
 
     match app.picker_mode {
         PickerMode::FeatPicker => render_feat_picker(app, frame, inner),
@@ -517,12 +593,14 @@ fn render_weapon_mastery_choice(app: &mut App, frame: &mut Frame, area: Rect) {
         ])));
     }
 
+    let count = items.len();
     let list = ratatui::widgets::List::new(items)
         .highlight_style(Style::default().add_modifier(Modifier::BOLD))
         .highlight_symbol("> ");
 
     let mut state = ratatui::widgets::ListState::default().with_selected(Some(app.picker_selected));
     frame.render_stateful_widget(list, chunks[1], &mut state);
+    note_picker_rows(app, chunks[1], state.offset(), count);
 }
 
 fn render_feat_picker(app: &mut App, frame: &mut Frame, area: Rect) {
@@ -562,6 +640,7 @@ fn render_feat_picker(app: &mut App, frame: &mut Frame, area: Rect) {
             chunks[3],
         );
     } else {
+        let count = feats.len();
         let list = List::new(feats)
             .highlight_style(
                 Style::default()
@@ -572,6 +651,7 @@ fn render_feat_picker(app: &mut App, frame: &mut Frame, area: Rect) {
         let idx = app.picker_selected;
         app.picker_list_state.select(Some(idx));
         frame.render_stateful_widget(list, chunks[3], &mut app.picker_list_state);
+        note_picker_rows(app, chunks[3], app.picker_list_state.offset(), count);
     }
 }
 
@@ -606,6 +686,7 @@ fn render_asi_choice(app: &App, frame: &mut Frame, area: Rect) {
 
     let para = Paragraph::new(lines).wrap(Wrap { trim: true });
     frame.render_widget(para, area);
+    app.mouse.add_brackets(frame.buffer_mut(), area);
 }
 
 fn render_condition_picker(app: &App, frame: &mut Frame, area: Rect) {
@@ -641,6 +722,14 @@ fn render_condition_picker(app: &App, frame: &mut Frame, area: Rect) {
 
     let mut state = ListState::default().with_selected(Some(app.picker_selected));
     frame.render_stateful_widget(list, area, &mut state);
+    note_picker_rows(app, area, state.offset(), ALL_CONDITIONS.len());
+}
+
+/// The rows of a picker can be clicked.
+fn note_picker_rows(app: &App, area: Rect, offset: usize, count: usize) {
+    let selected = Some(app.picker_selected);
+    app.mouse
+        .add_rows(area, offset, count, selected, Click::PickerRow);
 }
 
 fn render_subclass_picker(app: &mut App, frame: &mut Frame, area: Rect) {
@@ -710,6 +799,7 @@ fn render_subclass_picker(app: &mut App, frame: &mut Frame, area: Rect) {
             .highlight_symbol(" > ");
         let mut state = ListState::default().with_selected(Some(app.picker_selected));
         frame.render_stateful_widget(list, chunks[1], &mut state);
+        note_picker_rows(app, chunks[1], state.offset(), detail.subclasses.len());
     }
 }
 
@@ -769,6 +859,7 @@ fn render_list_picker(app: &mut App, frame: &mut Frame, area: Rect, is_items: bo
             Paragraph::new("   No results found").style(Style::default().fg(Color::DarkGray));
         frame.render_widget(no_results, chunks[3]);
     } else {
+        let count = list_items.len();
         let list = List::new(list_items)
             .highlight_style(
                 Style::default()
@@ -779,6 +870,7 @@ fn render_list_picker(app: &mut App, frame: &mut Frame, area: Rect, is_items: bo
         let idx = app.picker_selected;
         app.picker_list_state.select(Some(idx));
         frame.render_stateful_widget(list, chunks[3], &mut app.picker_list_state);
+        note_picker_rows(app, chunks[3], app.picker_list_state.offset(), count);
     }
 
     // Detail panel
@@ -953,11 +1045,7 @@ fn render_action_detail_modal(
     frame: &mut Frame,
     area: Rect,
 ) {
-    let popup_width = 90.min(area.width.saturating_sub(4));
-    let popup_height = (area.height.saturating_sub(4)).max(15);
-    let x = (area.width.saturating_sub(popup_width)) / 2;
-    let y = (area.height.saturating_sub(popup_height)) / 2;
-    let popup_area = Rect::new(x, y, popup_width, popup_height);
+    let popup_area = modal_area(area);
 
     frame.render_widget(Clear, popup_area);
 
@@ -1013,11 +1101,7 @@ fn render_inventory_item_detail_modal(
     frame: &mut Frame,
     area: Rect,
 ) {
-    let popup_width = 90.min(area.width.saturating_sub(4));
-    let popup_height = (area.height.saturating_sub(4)).max(15);
-    let x = (area.width.saturating_sub(popup_width)) / 2;
-    let y = (area.height.saturating_sub(popup_height)) / 2;
-    let popup_area = Rect::new(x, y, popup_width, popup_height);
+    let popup_area = modal_area(area);
 
     frame.render_widget(Clear, popup_area);
 

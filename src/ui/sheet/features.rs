@@ -6,8 +6,8 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::app::App;
 use crate::app::ui_state::FeaturesSubTab;
+use crate::app::{App, Click};
 use crate::models::features::Feature;
 use adventure_sheet_core::ClassFeatureSection;
 
@@ -43,7 +43,9 @@ fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
     let mut line = Vec::new();
     line.push(Span::raw("   ")); // padding
 
+    let mut spots = vec![(3, None)];
     for (idx, (tab, label)) in tabs.into_iter().enumerate() {
+        spots.extend([(label.len(), Some(Click::FeaturesTab(tab))), (3, None)]);
         let style = if app.features_sub_tab == tab {
             Style::default()
                 .bg(Color::White)
@@ -60,6 +62,7 @@ fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
 
     let p = Paragraph::new(Line::from(line));
     frame.render_widget(p, area);
+    app.mouse.add_line(area, spots);
 }
 
 /// Per-class sections to render. Falls back to the legacy single-class lists

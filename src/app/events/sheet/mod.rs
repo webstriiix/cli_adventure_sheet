@@ -3,6 +3,7 @@ pub mod common;
 mod core_stats;
 mod dice;
 mod features;
+mod hp;
 mod inventory;
 mod notes;
 mod picker;
@@ -13,11 +14,12 @@ use crate::app::App;
 use crate::app::ui_state::{PickerMode, Screen, SheetTab};
 use crossterm::event::{KeyCode, KeyEvent};
 
-pub use actions::handle_actions_key;
+pub use actions::{handle_actions_key, select_sub_tab};
 pub use common::handle_default_content_key;
 pub use core_stats::handle_core_stats_key;
 pub use dice::{handle_dice_key, handle_roll_menu_key};
 pub use features::handle_features_key;
+pub use hp::handle_hp_key;
 pub use inventory::handle_inventory_key;
 pub use notes::{handle_notes_edit_key, handle_notes_key};
 pub use picker::handle_picker_key;
@@ -43,6 +45,10 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
         return; // Let the overlay render first before processing other keys
     }
 
+    if app.hp_prompt.is_some() {
+        handle_hp_key(app, key);
+        return;
+    }
     if app.dice.is_some() {
         handle_dice_key(app, key);
         return;
@@ -52,6 +58,9 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
         return;
     }
     if handle_roll_key(app, key) {
+        return;
+    }
+    if handle_global_key(app, key) {
         return;
     }
     if !only_reads(app, key) && app.refuse_while_sheet_refreshes() {
@@ -95,18 +104,12 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
             }
             KeyCode::Up | KeyCode::Char('k') => {
                 if app.sheet_tab_index > 0 {
-                    app.sheet_tab_index -= 1;
-                    app.sheet_tab = SheetTab::ALL[app.sheet_tab_index];
-                    app.content_scroll = 0;
-                    app.selected_list_index = 0;
+                    app.open_sheet_tab(app.sheet_tab_index - 1);
                 }
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 if app.sheet_tab_index + 1 < SheetTab::ALL.len() {
-                    app.sheet_tab_index += 1;
-                    app.sheet_tab = SheetTab::ALL[app.sheet_tab_index];
-                    app.content_scroll = 0;
-                    app.selected_list_index = 0;
+                    app.open_sheet_tab(app.sheet_tab_index + 1);
                 }
             }
             KeyCode::Enter | KeyCode::Right => {
@@ -146,6 +149,25 @@ fn only_reads(app: &App, key: KeyEvent) -> bool {
         KeyCode::Backspace | KeyCode::Delete => false,
         _ => true,
     }
+}
+
+/// `-` and `+` change the HP where they have no other use, and `m` switches the
+/// animations off and on.
+fn handle_global_key(app: &mut App, key: KeyEvent) -> bool {
+    let in_popup = app.actions_detail_modal.is_some()
+        || app.spell_detail_modal.is_some()
+        || app.inventory_item_detail_modal.is_some();
+    if in_popup {
+        return false;
+    }
+    let free = app.sidebar_focused || app.sheet_tab == SheetTab::CoreStats;
+    match key.code {
+        KeyCode::Char('-') if free => app.open_hp_prompt(false),
+        KeyCode::Char('+' | '=') if free => app.open_hp_prompt(true),
+        KeyCode::Char('m') => app.status_msg = app.fx.switch(),
+        _ => return false,
+    }
+    true
 }
 
 /// `r` rolls what is selected and `R` opens the list of rolls, on every tab.

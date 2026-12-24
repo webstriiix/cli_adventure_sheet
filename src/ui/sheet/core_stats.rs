@@ -1,3 +1,4 @@
+use crossterm::event::KeyCode;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -6,7 +7,8 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph},
 };
 
-use crate::app::App;
+use crate::app::{App, Click};
+use crate::ui::fx::hp_bar;
 
 pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     let character = match &app.active_character {
@@ -90,6 +92,8 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         ]);
         frame.render_widget(para, inner);
     }
+    app.mouse.add(combat_cols[1], Click::Initiative);
+    app.mouse.add(combat_cols[3], Click::HitDice);
 
     // ── HP + Inspiration + Death Saves ───────────────────────────────────────
     let hp_row = Layout::horizontal([
@@ -117,7 +121,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     };
     let hp_block = Block::default()
         .borders(Borders::ALL)
-        .title(Span::styled(" HP ", label_style))
+        .title(Span::styled(" HP [-/+] ", label_style))
         .border_style(Style::default().fg(Color::DarkGray));
     let hp_inner = hp_block.inner(hp_row[0]);
     frame.render_widget(hp_block, hp_row[0]);
@@ -128,6 +132,13 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         )),
         hp_inner,
     );
+    if hp_inner.height > 1 && hp_inner.width > 4 {
+        let bar = Rect::new(hp_inner.x + 2, hp_inner.y + 1, hp_inner.width - 4, 1);
+        let part = character.current_hp as f32 / character.max_hp.max(1) as f32;
+        hp_bar(frame.buffer_mut(), bar, part.clamp(0.0, 1.0), hp_color);
+        app.mouse.hp_bar.set(Some(bar));
+    }
+    app.mouse.add(hp_row[0], Click::Hp);
 
     // Inspiration block
     let insp_color = if character.inspiration {
@@ -153,6 +164,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         )),
         insp_inner,
     );
+    app.mouse.add(hp_row[1], Click::Key(KeyCode::Char('i')));
 
     // Death saves block — 6 dots: ● ● ● (green saves)  ● ● ● (red fails)
     let dead = character.current_hp == 0;
@@ -193,6 +205,8 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         Paragraph::new(vec![Line::from(dot_spans), label_line]),
         ds_inner,
     );
+    app.mouse.add(hp_row[2], Click::DeathSave);
+    app.mouse.add_brackets(frame.buffer_mut(), ds_inner);
 
     // ── Abilities ────────────────────────────────────────────────────────────
     let abilities_header = Paragraph::new(Span::styled(
@@ -242,6 +256,9 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
             })
             .collect();
         frame.render_widget(Paragraph::new(lines), ability_cols[col]);
+        app.mouse.add_rows(ability_cols[col], 0, 3, None, |i| {
+            Click::Ability(col * 3 + i)
+        });
     }
 
     // ── Saving Throws ────────────────────────────────────────────────────────
@@ -260,6 +277,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
             .add_modifier(Modifier::BOLD),
     ));
     frame.render_widget(saves_header, chunks[4]);
+    app.mouse.add(chunks[4], Click::Key(KeyCode::Char('p')));
 
     let save_spans: Vec<Span> = scores
         .iter()
@@ -301,6 +319,12 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
+    let spots: Vec<_> = save_spans
+        .iter()
+        .enumerate()
+        .map(|(i, span)| (span.width(), Some(Click::Save(i))))
+        .collect();
+    app.mouse.add_line(chunks[5], spots);
     let saves_line = Paragraph::new(Line::from(save_spans));
     frame.render_widget(saves_line, chunks[5]);
 
@@ -397,4 +421,8 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         Paragraph::new(Line::from(spans))
     };
     frame.render_widget(cond_text, chunks[9]);
+    for area in [chunks[8], chunks[9]] {
+        let first_line = Rect { height: 1, ..area }.intersection(area);
+        app.mouse.add(first_line, Click::Key(KeyCode::Char('c')));
+    }
 }
