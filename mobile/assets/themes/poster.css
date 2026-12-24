@@ -504,14 +504,28 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
 
 /* ── How a screen comes in ────────────────────────────────────────────── */
 
-.app:not(.calm) .sheet > *, .app:not(.calm) .characters > li, .app:not(.calm) .sheet > section > .card {
-  animation: poster-slam .32s var(--hop) backwards;
+/* One after another, and only what fits on the screen: every piece that moves costs
+   the phone a layer of its own. */
+.app:not(.calm) :is(.sheet > :not(section), .sheet > section:nth-of-type(-n + 2) > *, .characters > li):nth-child(-n + 10) {
+  animation: poster-slam .34s var(--hop) backwards;
 }
-.app:not(.calm) .sheet > :nth-child(2), .app:not(.calm) :is(.characters, section) > :nth-child(2) { animation-delay: 30ms; }
-.app:not(.calm) .sheet > :nth-child(3), .app:not(.calm) :is(.characters, section) > :nth-child(3) { animation-delay: 60ms; }
-.app:not(.calm) .sheet > :nth-child(4), .app:not(.calm) :is(.characters, section) > :nth-child(4) { animation-delay: 90ms; }
-.app:not(.calm) .sheet > :nth-child(5), .app:not(.calm) :is(.characters, section) > :nth-child(5) { animation-delay: 120ms; }
-.app:not(.calm) .sheet > :nth-child(n + 6), .app:not(.calm) :is(.characters, section) > :nth-child(n + 6) { animation-delay: 150ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(2) { animation-delay: 32ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(3) { animation-delay: 64ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(4) { animation-delay: 96ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(5) { animation-delay: 128ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(6) { animation-delay: 160ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(7) { animation-delay: 192ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(8) { animation-delay: 224ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(9) { animation-delay: 256ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(10) { animation-delay: 288ms; }
+.app:not(.calm) .tab-title .cut i { animation: poster-pop-up .3s .06s cubic-bezier(.2, 1.8, .4, 1) backwards; }
+.app:not(.calm) .tab-title .cut i:nth-child(3n + 2) { animation-delay: .1s; }
+.app:not(.calm) .tab-title .cut i:nth-child(3n) { animation-delay: .14s; }
+.app:not(.calm) .tab-title .cut i:nth-child(n + 4) { animation-delay: .19s; }
+.app:not(.calm) .tab-title .cut i:nth-child(n + 7) { animation-delay: .25s; }
+@keyframes poster-pop-up { from { opacity: 0; scale: 0; } }
+/* A long list is laid out and drawn as it scrolls in. */
+.sheet .card { content-visibility: auto; contain-intrinsic-size: auto 72px; }
 @keyframes poster-slam { from { transform: translateX(110%) rotate(6deg); } }
 
 /* ── Moments ──────────────────────────────────────────────────────────── */
@@ -536,14 +550,14 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
   clip-path: polygon(16% 0, 100% 0, 95% 18%, 99% 30%, 90% 52%, 94% 66%, 84% 100%, 0 100%, 5% 78%, 1% 64%, 10% 44%, 6% 30%);
   transform: translateX(160%);
 }
-.turn b { animation: poster-sweep .46s backwards; }
+.turn b { animation: poster-sweep .47s backwards; }
 .back-turn { transform: scaleX(-1); }
-.turn b:nth-child(2) { background: var(--deep); animation-delay: 30ms; }
-.turn b:nth-child(3) { background: #000; animation-delay: 60ms; }
+.turn b:nth-child(2) { background: var(--deep); animation-delay: 45ms; }
+.turn b:nth-child(3) { background: #000; animation-delay: 90ms; }
 .turn b:nth-child(4), .curtain b:nth-child(4) { display: none; }
 @keyframes poster-sweep {
   0% { transform: translateX(-160%); animation-timing-function: cubic-bezier(.2, .7, .3, 1); }
-  30%, 48% { transform: none; animation-timing-function: cubic-bezier(.7, 0, .8, .3); }
+  45%, 56% { transform: none; animation-timing-function: cubic-bezier(.7, 0, .8, .3); }
   100% { transform: translateX(160%); }
 }
 .curtain b { animation: poster-uncover .34s cubic-bezier(.6, 0, .8, .4) backwards; }

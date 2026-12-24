@@ -86,7 +86,7 @@ pub static THEMES: [Theme; 2] = [
         ],
         cut_titles: true,
         figure: true,
-        turn: 190,
+        turn: 285,
         dice: DiceShow::Stage,
     },
     Theme {

@@ -128,7 +128,7 @@ const PAPER = {
 // The colors go after a natural 1.
 const GREY = { bright: [0.47, 0.47, 0.47], deep: [0.2, 0.2, 0.2] };
 const OUTLINE = 1.025; // Size of the line around a die of paper.
-const TILE = 409; // Pixels per number on a die of paper.
+const TILE = [409, 256]; // Pixels for a number on a die of paper.
 
 function bytes(text) {
   return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
@@ -192,9 +192,11 @@ class Table {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     if (labels) {
+      const page = this.written(labels, tiles);
+      // As plain bytes: the canvas itself stayed black in the WebView of the emulator.
       gl.texImage2D(
-        gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE,
-        this.written(labels, tiles),
+        gl.TEXTURE_2D, 0, gl.RGBA, page.width, page.height, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+        new Uint8Array(page.data.buffer),
       );
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -216,10 +218,10 @@ class Table {
   written(labels, [columns, rows]) {
     const page = document.createElement("canvas");
     // Powers of two, which WebGL needs to draw it smaller without flicker.
-    const pixels = (tiles) => 2 ** Math.ceil(Math.log2(tiles * TILE));
-    page.width = pixels(columns);
-    page.height = pixels(rows);
-    const pen = page.getContext("2d");
+    const pixels = (tiles, size) => 2 ** Math.ceil(Math.log2(tiles * size));
+    page.width = pixels(columns, TILE[0]);
+    page.height = pixels(rows, TILE[1]);
+    const pen = page.getContext("2d", { willReadFrequently: true });
     pen.fillStyle = "#000";
     pen.fillRect(0, 0, page.width, page.height);
     pen.fillStyle = "#fff";
@@ -236,7 +238,7 @@ class Table {
         pen.measureText(text);
       pen.fillText(text, 0, (above - below) / 2);
     }
-    return page;
+    return pen.getImageData(0, 0, page.width, page.height);
   }
 
   style(name, other) {
