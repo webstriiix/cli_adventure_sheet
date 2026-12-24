@@ -1,0 +1,29 @@
+# A workspace of its own: the CLI does not build it, and it can move to its own
+# repository as it is.
+[workspace]
+members = ["crates/table"]
+
+[package]
+name = "adventure_vtt"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+rust-version = "1.97.1"
+description = "A 3D virtual tabletop for Adventure Sheets"
+publish = false
+
+[dependencies]
+# The rules of the fight and the map, without any graphics.
+adventure_table = { path = "crates/table" }
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
+
+[profile.dev]
+opt-level = 1
+
+# Bevy is unusably slow without this, and its debug info takes several GB.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+strip = true
