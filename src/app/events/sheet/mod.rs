@@ -141,6 +141,10 @@ fn only_reads(app: &App, key: KeyEvent) -> bool {
         || app.inventory_item_detail_modal.is_some();
     match key.code {
         _ if in_popup => true,
+        // A use that is only counted on this computer
+        KeyCode::Char('-' | '_' | '+' | '=') if app.sheet_tab == SheetTab::Actions => {
+            !app.sidebar_focused && actions::counts_here(app)
+        }
         KeyCode::Enter => app.sidebar_focused,
         // Conditions, or which currency is selected
         KeyCode::Char('c') => true,

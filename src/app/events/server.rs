@@ -6,7 +6,10 @@ pub fn handle_server_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Enter => app.connect_to_typed_server(),
         KeyCode::Esc => match app.server_back.take() {
-            Some(screen) => app.screen = screen,
+            Some(screen) => {
+                app.core.forget_not_found();
+                app.screen = screen;
+            }
             None => app.should_quit = true,
         },
         KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {

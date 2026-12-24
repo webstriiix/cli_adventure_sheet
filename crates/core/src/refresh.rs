@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use crate::Core;
+use crate::client::trouble::Trouble;
 use crate::client::{ApiClient, ApiError};
 use crate::models::character::{
     Character, CharacterClass, CharacterClassResponse, CharacterHitDice, CharacterSpellSlot,
@@ -41,6 +42,8 @@ pub fn sheet_file(character_id: Uuid) -> String {
     format!("char_{character_id}.json")
 }
 
+const REFUSED_OFFLINE: &str = "Not changed: this is a saved copy. Trying the server again.";
+
 /// A request that runs while the app stays usable. Dropping it cancels it.
 pub(crate) struct Job<T> {
     result: Receiver<Result<T, String>>,
@@ -53,9 +56,17 @@ impl<T: Send + 'static> Job<T> {
         rt: &tokio::runtime::Handle,
         work: impl Future<Output = Result<T, String>> + Send + 'static,
     ) -> Self {
+        Self::start_within(REFRESH_TIMEOUT, rt, work)
+    }
+
+    pub(crate) fn start_within(
+        limit: Duration,
+        rt: &tokio::runtime::Handle,
+        work: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> Self {
         let (tx, result) = channel();
         let task = rt.spawn(async move {
-            let done = tokio::time::timeout(REFRESH_TIMEOUT, work)
+            let done = tokio::time::timeout(limit, work)
                 .await
                 .unwrap_or_else(|_| Err("the server did not answer".into()));
             let _ = tx.send(done);
@@ -89,6 +100,8 @@ pub struct Refreshes {
     list: Option<Job<CharacterListCache>>,
     sheet: Option<(Uuid, Job<FullCharacterCache>)>,
     compendium: Option<Job<CompendiumCache>>,
+    /// Waits for a server that sleeps.
+    pub(crate) waking: Option<Job<()>>,
     /// Download the compendium again even if the saved copy is recent.
     compendium_wanted: bool,
 }
@@ -108,6 +121,8 @@ pub struct Refreshed {
     pub character_list: bool,
     /// The inventory, spells or feats of the open sheet have other rows now.
     pub sheet_rows: bool,
+    /// The server that the player woke up answers now.
+    pub awake: bool,
 }
 
 impl Core {
@@ -118,6 +133,7 @@ impl Core {
         self.refreshes.list.is_some()
             || self.refreshes.sheet.is_some()
             || self.refreshes.compendium.is_some()
+            || self.refreshes.waking.is_some()
             || self.reference.loading()
     }
 
@@ -144,6 +160,13 @@ impl Core {
                 Some("saved copy, waiting for the server to wake up")
             }
             Some(_) => Some("saved copy, updating"),
+            None if self.refreshes.waking.is_some() => {
+                Some("saved copy, waiting for the server to wake up")
+            }
+            None if self.client.trouble() == Some(Trouble::Asleep) => {
+                Some("server asleep, saved copy")
+            }
+            None if self.client.trouble().is_some() => Some("server not running, saved copy"),
             None if self.is_offline => Some("offline, saved copy"),
             None => None,
         }
@@ -158,17 +181,29 @@ impl Core {
         refuse
     }
 
-    /// Refuse a change to the open sheet while it may be out of date.
+    /// Whether the last answer of the server is missing, so that the sheet can
+    /// be older than what the server has, and cannot be saved.
+    pub fn sheet_unconfirmed(&self) -> bool {
+        self.sheet_refreshing() || self.is_offline || self.client.trouble().is_some()
+    }
+
+    /// Refuse a change to the open sheet while it may be out of date. When
+    /// there was no connection, this tries again to get one.
     pub fn refuse_while_sheet_refreshes(&mut self) -> bool {
-        let refuse = self.sheet_refreshing();
-        if refuse {
+        if self.sheet_refreshing() {
             self.status_msg = REFUSED.into();
+            return true;
+        }
+        let refuse = self.sheet_unconfirmed();
+        if refuse {
+            self.refresh_sheet();
+            self.status_msg = REFUSED_OFFLINE.into();
         }
         refuse
     }
 
     fn clear_refused_message(&mut self) {
-        if self.status_msg == REFUSED {
+        if [REFUSED, REFUSED_OFFLINE].contains(&self.status_msg.as_str()) {
             self.status_msg.clear();
         }
     }
@@ -274,19 +309,31 @@ impl Core {
         self.level_up_queue.truncate(queued);
         self.is_offline = false;
         self.status_msg.clear();
-
-        let running = |(id, _): &(Uuid, _)| *id == character_id;
-        if !self.refreshes.sheet.as_ref().is_some_and(running) {
-            let client = self.client.clone();
-            let classes = self.class_refs();
-            let job = Job::start(&self.rt, async move {
-                fetch_sheet(&client, character_id, &classes, Some(saved))
-                    .await
-                    .map_err(describe)
-            });
-            self.refreshes.sheet = Some((character_id, job));
-        }
+        self.refresh_sheet_from(character_id, Some(saved));
         true
+    }
+
+    /// Update the open sheet in the background.
+    pub fn refresh_sheet(&mut self) {
+        if let Some(id) = self.active_character.as_ref().map(|c| c.id) {
+            let saved = self.storage.load_cache(&sheet_file(id));
+            self.refresh_sheet_from(id, saved);
+        }
+    }
+
+    fn refresh_sheet_from(&mut self, character_id: Uuid, saved: Option<FullCharacterCache>) {
+        let running = |(id, _): &(Uuid, _)| *id == character_id;
+        if self.refreshes.sheet.as_ref().is_some_and(running) {
+            return;
+        }
+        let client = self.client.clone();
+        let classes = self.class_refs();
+        let job = Job::start(&self.rt, async move {
+            fetch_sheet(&client, character_id, &classes, saved)
+                .await
+                .map_err(describe)
+        });
+        self.refreshes.sheet = Some((character_id, job));
     }
 
     /// `(id, name, source)` of every class, to ask for class details.
@@ -302,7 +349,10 @@ impl Core {
     /// Take over what has arrived since the last call.
     pub fn poll_refreshes(&mut self, showing: Showing) -> Refreshed {
         self.poll_reference();
-        let mut refreshed = Refreshed::default();
+        let mut refreshed = Refreshed {
+            awake: self.poll_waking(showing),
+            ..Refreshed::default()
+        };
         if let Some(done) = self.refreshes.list.as_ref().and_then(Job::poll) {
             self.refreshes.list = None;
             self.clear_refused_message();
@@ -376,7 +426,9 @@ impl Core {
         self.apply_character_data(sheet);
         self.hit_die_selected = hit_die;
         self.is_offline = false;
-        self.row_ids() != rows
+        let changed = self.row_ids() != rows;
+        self.send_unsent_notes();
+        changed
     }
 
     /// What the rows of the inventory, spell and feat lists stand for.
@@ -480,6 +532,7 @@ impl Core {
             let done = self.poll_refreshes(showing);
             refreshed.character_list |= done.character_list;
             refreshed.sheet_rows |= done.sheet_rows;
+            refreshed.awake |= done.awake;
             std::thread::sleep(Duration::from_millis(2));
         }
         refreshed
@@ -494,6 +547,7 @@ fn describe(error: ApiError) -> String {
         ApiError::Request(e) if e.is_connect() || e.is_timeout() => {
             "the server cannot be reached.".into()
         }
+        ApiError::Unavailable(trouble) => format!("{trouble}."),
         other => other.to_string(),
     }
 }

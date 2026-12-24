@@ -25,6 +25,8 @@ mod state;
 pub mod test_env;
 pub mod text_input;
 pub mod utils;
+mod wake;
 
 pub use refresh::{Refreshed, Showing};
 pub use state::{ClassFeatureSection, Core, LevelUpPrompt, hit_die_index};
+pub use wake::Wake;

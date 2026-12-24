@@ -21,9 +21,10 @@ struct Backend {
 struct State {
     asleep: bool,
     character: Character,
-    /// Answer everything with this status instead.
-    broken: Option<u16>,
+    /// Answer everything with this status and text instead.
+    broken: Option<(u16, &'static str)>,
     writes: Vec<String>,
+    bodies: Vec<String>,
 }
 
 impl Backend {
@@ -35,6 +36,7 @@ impl Backend {
             character,
             broken: None,
             writes: Vec::new(),
+            bodies: Vec::new(),
         };
         let backend = Self {
             state: Arc::new((Mutex::new(state), Condvar::new())),
@@ -59,6 +61,10 @@ impl Backend {
         self.state.0.lock().unwrap().writes.len()
     }
 
+    fn bodies(&self) -> Vec<String> {
+        self.state.0.lock().unwrap().bodies.clone()
+    }
+
     fn answer(&self, mut stream: std::net::TcpStream) {
         let mut buf = [0u8; 16384];
         let n = stream.read(&mut buf).unwrap_or(0);
@@ -70,11 +76,14 @@ impl Backend {
         let mut state = self.state.1.wait_while(guard, |s| s.asleep).unwrap();
         if method != "GET" {
             state.writes.push(format!("{method} {path}"));
+            state.bodies.push(request.clone());
         }
         let one = serde_json::to_string(&state.character).unwrap();
         let path = path.trim_start_matches("/api/v1");
-        let (status, body) = if let Some(status) = state.broken {
-            (status, String::new())
+        let (status, body) = if let Some((status, body)) = state.broken {
+            (status, body.into())
+        } else if path == "/check_health" {
+            (200, "Server Good".into())
         } else if path == "/characters" {
             (200, format!("[{one}]"))
         } else if path == format!("/characters/{}", state.character.id) {
@@ -110,6 +119,12 @@ fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Runtime::new().unwrap()
 }
 
+/// The page of a host whose server sleeps.
+const ASLEEP: (u16, &str) = (
+    429,
+    "<!DOCTYPE html><script src=\"https://challenges.cloudflare.com\"></script>",
+);
+
 /// An app on the character list with a saved copy of `saved`.
 fn app_with_copy(backend: &Backend, saved: &Character, rt: &tokio::runtime::Runtime) -> App {
     let client = ApiClient::for_server(backend.url.clone());
@@ -117,6 +132,7 @@ fn app_with_copy(backend: &Backend, saved: &Character, rt: &tokio::runtime::Runt
     save_copy(&app, saved);
     app.characters = vec![saved.clone()];
     app.screen = Screen::CharacterList;
+    app.open_page = |_| Ok(());
     app
 }
 
@@ -201,12 +217,12 @@ fn failed_requests_do_not_empty_the_copy() {
     assert_eq!(copy.weapon_masteries, ["Longsword"]);
     assert_eq!(copy.spell_sources, [(7, "Spellbook".to_string())]);
 
-    backend.change(|s| s.broken = Some(503));
+    backend.change(|s| s.broken = Some((503, "")));
     app.open_character(old.id);
     app.wait_for_refreshes();
     assert!(app.screen == Screen::CharacterSheet);
     assert_eq!(hp(&app), 5);
-    assert_eq!(app.refresh_label(), Some("offline, saved copy"));
+    assert_eq!(app.refresh_label(), Some("server not running, saved copy"));
 }
 
 #[test]
@@ -324,4 +340,148 @@ fn start_shows_the_saved_list_while_the_server_sleeps() {
     app.wait_for_refreshes();
     assert_eq!(app.characters[0].name, "Renamed");
     assert!(!app.refreshing(), "the copy is recent");
+}
+
+/// Wait until the app has asked the server again, for at most 20 seconds.
+fn wait_until_awake(app: &mut App) {
+    let started = Instant::now();
+    while app.wake().is_some() || app.refreshing() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        app.poll_refreshes();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_sleeping_server_can_be_woken_from_the_sheet() {
+    let rt = runtime();
+    let old = character(30);
+    let backend = Backend::start(Character {
+        current_hp: 12,
+        ..old.clone()
+    });
+    let mut app = app_with_copy(&backend, &old, &rt);
+    backend.change(|s| s.broken = Some(ASLEEP));
+
+    app.open_character(old.id);
+    app.wait_for_refreshes();
+    assert_eq!(hp(&app), 30);
+    assert_eq!(
+        app.status_msg,
+        "Could not update this character: the server is asleep."
+    );
+    assert_eq!(app.refresh_label(), Some("server asleep, saved copy"));
+
+    press(&mut app, KeyCode::Char('i'));
+    assert!(app.status_msg.starts_with("Not changed"));
+    assert_eq!(backend.writes(), 0);
+    app.wait_for_refreshes();
+
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|frame| app.render(frame)).unwrap();
+    let top: String = (0..100)
+        .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
+        .collect();
+    assert!(top.ends_with(" The server is asleep. F5 wake it up in the browser "));
+
+    press(&mut app, KeyCode::F(5));
+    assert!(app.wake().unwrap().waiting);
+    assert!(app.status_msg.contains("/api/v1/check_health"));
+    backend.change(|s| s.broken = None);
+    wait_until_awake(&mut app);
+    assert_eq!(hp(&app), 12, "loaded again without a key press");
+    assert_eq!(app.refresh_label(), None);
+    press(&mut app, KeyCode::Char('i'));
+    assert_eq!(backend.writes(), 1);
+}
+
+#[test]
+fn what_the_server_did_not_save_is_not_shown_as_changed() {
+    let rt = runtime();
+    let ours = character(30);
+    let backend = Backend::start(ours.clone());
+    let mut app = app_with_copy(&backend, &ours, &rt);
+    app.open_character(ours.id);
+    app.wait_for_refreshes();
+
+    // The server falls asleep during play. Each change finds out by itself.
+    let changes: [fn(&mut App); 4] = [
+        |app| {
+            app.core
+                .change_hp(adventure_sheet_core::sheet::combat::HpChange::Damage(5))
+        },
+        |app| app.core.cycle_death_save_failures(),
+        |app| app.core.adjust_currency(1, 10),
+        |app| app.core.toggle_inspiration(),
+    ];
+    for change in changes {
+        backend.change(|s| s.broken = Some(ASLEEP));
+        app.status_msg.clear();
+        change(&mut app);
+        assert!(
+            app.status_msg.contains("the server is asleep"),
+            "{}",
+            app.status_msg
+        );
+        assert!(!app.status_msg.contains('<'));
+        let shown = app.active_character.as_ref().unwrap();
+        assert_eq!((shown.current_hp, shown.gp), (30, 0));
+        assert_eq!(app.death_saves_fail, 0);
+        backend.change(|s| s.broken = None);
+        app.refresh_sheet();
+        app.wait_for_refreshes();
+    }
+}
+
+#[test]
+fn notes_typed_while_the_server_sleeps_are_sent_later() {
+    let rt = runtime();
+    let ours = Character {
+        notes: Some("Old".into()),
+        ..character(30)
+    };
+    let backend = Backend::start(ours.clone());
+    let mut app = app_with_copy(&backend, &ours, &rt);
+    app.open_character(ours.id);
+    app.wait_for_refreshes();
+
+    backend.change(|s| s.broken = Some(ASLEEP));
+    app.core.save_notes("New");
+    assert!(app.status_msg.starts_with("Notes kept on this device"));
+    app.core.save_notes("Newer");
+    assert_eq!(app.notes_text(), "Newer");
+
+    // Changed on another device in the meantime.
+    backend.change(|s| {
+        s.broken = None;
+        s.character.notes = Some("Theirs".into());
+    });
+    app.open_character(ours.id);
+    app.wait_for_refreshes();
+    let sent = backend.bodies();
+    assert!(sent.last().unwrap().contains(r"Theirs\n\nNewer"));
+    assert!(app.storage.load_unsent_notes(ours.id).is_none());
+}
+
+#[test]
+fn a_typed_address_connects_once_the_server_is_up() {
+    let rt = runtime();
+    let backend = Backend::start(character(30));
+    let mut app = App::start(crate::app::server::StartServer::Ask, rt.handle().clone());
+    app.open_page = |_| Ok(());
+    backend.change(|s| s.broken = Some((502, "Bad Gateway")));
+    let address = crate::utils::server::display(&backend.url).to_string();
+    app.server_input.set_value(&address);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.screen == Screen::Server);
+    assert_eq!(
+        app.server_error,
+        "Not connected: the server is not running (HTTP 502)."
+    );
+    assert!(app.wake().unwrap().page.starts_with(&address));
+
+    press(&mut app, KeyCode::F(5));
+    backend.change(|s| s.broken = None);
+    wait_until_awake(&mut app);
+    assert!(app.screen == Screen::Login);
 }

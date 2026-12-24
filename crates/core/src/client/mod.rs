@@ -3,11 +3,15 @@ mod auth;
 mod character;
 mod compendium;
 pub mod image_cache;
+pub mod trouble;
 
 use crate::client::image_cache::ImageCache;
 use crate::models::ApiErrorResponse;
 use crate::utils::logs;
 use image::DynamicImage;
+use std::sync::{Arc, Mutex};
+
+use trouble::{NotFound, Trouble};
 
 /// The server address compiled in with `API_URL`, if any.
 pub const BUILT_IN_BASE_URL: Option<&str> = option_env!("API_URL");
@@ -35,6 +39,10 @@ pub enum ApiError {
     #[error("API error ({status}): {message}")]
     Api { status: u16, message: String },
 
+    /// The host answered instead of the backend.
+    #[error("{0}")]
+    Unavailable(Trouble),
+
     #[error("Parse error: {0}")]
     Parse(String),
 }
@@ -43,6 +51,8 @@ pub struct ApiClient {
     http: reqwest::Client,
     base_url: String,
     token: Option<String>,
+    /// What the last answer said about the server, shared by all clones.
+    trouble: Arc<Mutex<Option<Trouble>>>,
     #[allow(dead_code)] // reserved for future image rendering
     pub image_cache: ImageCache,
 }
@@ -77,6 +87,7 @@ impl ApiClient {
             http,
             base_url,
             token: None,
+            trouble: Arc::default(),
             image_cache: ImageCache::new(),
         }
     }
@@ -104,6 +115,7 @@ impl ApiClient {
             http,
             base_url,
             token: None,
+            trouble: Arc::default(),
             image_cache: ImageCache::new(),
         }
     }
@@ -114,13 +126,14 @@ impl ApiClient {
 
     /// The first of `base_urls` where a backend answers, after redirects.
     /// The error is ready to show to the player.
-    pub async fn find_server(base_urls: &[String]) -> Result<String, String> {
+    pub async fn find_server(base_urls: &[String]) -> Result<String, NotFound> {
         let http = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(WAKE_TIMEOUT)
             .build()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| NotFound::Other(e.to_string()))?;
         let mut answered = false;
+        let mut unavailable = None;
         for base_url in base_urls {
             let Ok(response) = http.get(format!("{base_url}/check_health")).send().await else {
                 continue;
@@ -133,19 +146,27 @@ impl ApiClient {
                 .as_str()
                 .strip_suffix("/check_health")
                 .map(str::to_string);
-            if response.status().is_success()
-                && response.text().await.is_ok_and(|b| b.trim() == HEALTHY)
+            let (status, headers) = (response.status(), response.headers().clone());
+            let body = response.text().await.unwrap_or_default();
+            if status.is_success()
+                && body.trim() == HEALTHY
                 && let Some(found) = found
             {
                 return Ok(found);
             }
+            if let Some(trouble) = Trouble::of(status.as_u16(), &headers, &body) {
+                unavailable.get_or_insert((base_url.clone(), trouble));
+            }
+        }
+        if let Some((base_url, trouble)) = unavailable {
+            return Err(NotFound::Unavailable { base_url, trouble });
         }
         let shown = crate::utils::server::display(base_urls.last().map_or("", String::as_str));
-        Err(if answered {
+        Err(NotFound::Other(if answered {
             format!("{shown} answered, but it is not an Adventure Sheet server.")
         } else {
             format!("Could not reach {shown}. Check the address and that the server is running.")
-        })
+        }))
     }
 
     pub fn set_token(&mut self, token: String) {
@@ -239,6 +260,7 @@ impl ApiClient {
         let status = response.status();
         let url = response.url().to_string();
         if status.is_success() {
+            self.set_trouble(None);
             let body = response.text().await?;
             logs::append(
                 "api_debug.log",
@@ -268,6 +290,7 @@ impl ApiClient {
                 }
             }
         } else {
+            let headers = response.headers().clone();
             // Read body text for diagnostics and log it.
             let body_text = response.text().await.unwrap_or_default();
             // Log to api_error.log for debugging server validation errors
@@ -281,14 +304,7 @@ impl ApiClient {
                 ),
             );
 
-            let message = match serde_json::from_str::<ApiErrorResponse>(&body_text) {
-                Ok(err) => err.error,
-                Err(_) => format!("HTTP {}: {}", status.as_u16(), body_text),
-            };
-            Err(ApiError::Api {
-                status: status.as_u16(),
-                message,
-            })
+            Err(self.failure(status.as_u16(), &headers, &body_text))
         }
     }
 
@@ -296,8 +312,10 @@ impl ApiClient {
         let status = response.status();
         let url = response.url().to_string();
         if status.is_success() {
+            self.set_trouble(None);
             Ok(())
         } else {
+            let headers = response.headers().clone();
             // Read body text and log for diagnostics
             let body_text = response.text().await.unwrap_or_default();
             logs::append(
@@ -309,14 +327,7 @@ impl ApiClient {
                     log_preview(&body_text, 1000, true)
                 ),
             );
-            let message = match serde_json::from_str::<ApiErrorResponse>(&body_text) {
-                Ok(err) => err.error,
-                Err(_) => format!("HTTP {}: {}", status.as_u16(), body_text),
-            };
-            Err(ApiError::Api {
-                status: status.as_u16(),
-                message,
-            })
+            Err(self.failure(status.as_u16(), &headers, &body_text))
         }
     }
 
@@ -333,12 +344,57 @@ impl ApiClient {
         Ok(img)
     }
 
+    /// Whether the backend itself answers, and not its host.
     pub async fn check_health(&self) -> bool {
-        let url = self.url("/check_health");
-        match self.http.get(&url).send().await {
-            Ok(resp) => resp.status().is_success(),
-            Err(_) => false,
+        let request = self.http.get(self.health_url()).timeout(WAKE_TIMEOUT);
+        let healthy = match request.send().await {
+            Ok(response) if response.status().is_success() => {
+                response.text().await.is_ok_and(|b| b.trim() == HEALTHY)
+            }
+            _ => false,
+        };
+        if healthy {
+            self.set_trouble(None);
         }
+        healthy
+    }
+
+    /// The page that says "Server Good" in a browser.
+    pub fn health_url(&self) -> String {
+        self.url("/check_health")
+    }
+
+    /// Why the server cannot be used right now, if its host said so.
+    pub fn trouble(&self) -> Option<Trouble> {
+        *self.trouble.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set_trouble(&self, trouble: Option<Trouble>) {
+        *self.trouble.lock().unwrap_or_else(|e| e.into_inner()) = trouble;
+    }
+
+    /// Remember whether an answer that is not a success came from the host.
+    pub(crate) fn note_failure(
+        &self,
+        status: u16,
+        headers: &reqwest::header::HeaderMap,
+        body: &str,
+    ) -> Option<Trouble> {
+        let trouble = Trouble::of(status, headers, body);
+        self.set_trouble(trouble);
+        trouble
+    }
+
+    /// The error for an answer that is not a success. Never quotes a web page.
+    fn failure(&self, status: u16, headers: &reqwest::header::HeaderMap, body: &str) -> ApiError {
+        if let Some(trouble) = self.note_failure(status, headers, body) {
+            return ApiError::Unavailable(trouble);
+        }
+        let message = match serde_json::from_str::<ApiErrorResponse>(body) {
+            Ok(err) => err.error,
+            Err(_) => trouble::short_text(body),
+        };
+        ApiError::Api { status, message }
     }
 }
 

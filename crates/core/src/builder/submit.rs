@@ -42,12 +42,28 @@ impl PlanExecutor for ApiPlanExecutor<'_> {
             }
         };
         let status = resp.status();
+        let headers = resp.headers().clone();
         let body = self.rt.block_on(resp.text()).unwrap_or_default();
         if status.is_success() {
             Ok(serde_json::from_str(&body).unwrap_or_else(|_| json!({})))
         } else {
-            Err(map_error(status.as_u16(), &body))
+            Err(plan_error(self.client, status.as_u16(), &headers, &body))
         }
+    }
+}
+
+fn plan_error(
+    client: &crate::client::ApiClient,
+    status: u16,
+    headers: &reqwest::header::HeaderMap,
+    body: &str,
+) -> PlanError {
+    match client.note_failure(status, headers, body) {
+        Some(trouble) => PlanError {
+            status,
+            message: trouble.to_string(),
+        },
+        None => map_error(status, body),
     }
 }
 
@@ -284,8 +300,10 @@ impl Core {
             }
             Ok(resp) => {
                 let status = resp.status().as_u16();
+                let headers = resp.headers().clone();
                 let text = rt.block_on(resp.text()).unwrap_or_default();
-                self.status_msg = map_error(status, &text).display("delete partial character");
+                self.status_msg = plan_error(&self.client, status, &headers, &text)
+                    .display("delete partial character");
                 false
             }
             Err(e) => {
