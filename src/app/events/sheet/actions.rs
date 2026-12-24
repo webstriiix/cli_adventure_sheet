@@ -113,3 +113,12 @@ pub fn change_limited_use(app: &mut App, delta: i32) {
         app.core.change_limited_use(feature, delta);
     }
 }
+
+/// Whether the uses of the selected feature are counted on this computer only.
+pub fn counts_here(app: &App) -> bool {
+    let Some(ActionRow::Feature(feature)) = app.selected_action_row() else {
+        return false;
+    };
+    let uses = feature.uses.or(feature.shares.map(|s| s.uses));
+    uses.is_some_and(|uses| !uses.on_server)
+}

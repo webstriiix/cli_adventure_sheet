@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::builder::state::{BuilderState, CharacterCreationStep};
+use crate::client::trouble::Trouble;
 use crate::client::{ApiClient, ApiError};
 use crate::models::{
     AuthResponse, LoginRequest, SignupRequest,
@@ -45,6 +46,8 @@ pub struct Core {
     pub storage: StorageManager,
     pub is_offline: bool,
     pub(crate) refreshes: refresh::Refreshes,
+    /// A server that the player typed and that was not up, and why.
+    pub(crate) not_connected: Option<(ApiClient, Trouble)>,
     /// Rules that the builder asks the server for.
     pub(crate) reference: crate::builder::reference::Reference,
     /// The server comes from the environment and cannot be changed here.
@@ -181,6 +184,7 @@ impl Core {
             storage,
             is_offline,
             refreshes: refresh::Refreshes::default(),
+            not_connected: None,
             reference: Default::default(),
             server_fixed: false,
 
@@ -330,6 +334,10 @@ impl Core {
                 // Name the failing endpoints, then fall back to a VERSIONED
                 // cache (old/corrupt caches are ignored).
                 let failed = failed.join(", ");
+                let failed = match self.client.trouble() {
+                    Some(trouble) => trouble.to_string(),
+                    None => failed,
+                };
                 self.status_msg = format!("Compendium load failed ({failed}). Check the server.");
                 self.is_offline = true;
                 // Persistent, visible indicator (not just status_msg).
@@ -375,11 +383,13 @@ impl Core {
                 self.set_characters(list);
                 self.is_offline = false;
             }
-            Err(_) => {
-                if self.show_saved_characters() {
-                    self.is_offline = true;
-                    self.status_msg = "Loaded characters from cache (Offline).".into();
-                }
+            Err(e) => {
+                self.is_offline = true;
+                self.status_msg = if self.show_saved_characters() {
+                    "Loaded characters from cache (Offline).".into()
+                } else {
+                    format!("Could not load the characters: {e}")
+                };
             }
         }
     }

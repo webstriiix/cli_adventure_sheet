@@ -158,6 +158,8 @@ while the app gets the latest data from the server. The title says
 `saved copy, updating` for that time. You can read and roll dice, but keys that
 change the character wait until the server has answered, so an old copy never
 overwrites newer data. A free server that was asleep can take a minute.
+When it says that the server is asleep, press `F5`: this opens the server's page
+in your browser, which wakes it, and the app loads again once the server is up.
 
 The compendium is downloaded again when its copy is a day old. Press `R` on the
 character list to update it now, for example after importing new content.

@@ -70,6 +70,10 @@ impl App {
         let refreshed = self.core.poll_refreshes(showing);
         self.follow_refresh(refreshed, selected);
         self.show_arrived_class();
+        // Go on with what the sleeping server kept the player from.
+        if refreshed.awake && self.screen == Screen::Server {
+            self.connect_to_typed_server();
+        }
     }
 
     /// Wait for the running refreshes, for drivers that look at the screen

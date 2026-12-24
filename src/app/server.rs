@@ -2,6 +2,7 @@
 
 use super::App;
 use crate::app::ui_state::Screen;
+use crate::client::trouble::NotFound;
 use crate::client::{ApiClient, BUILT_IN_BASE_URL, DEFAULT_BASE_URL};
 use crate::utils::{server, storage};
 
@@ -90,14 +91,17 @@ impl App {
         self.server_error.clear();
         let rt = self.rt.clone();
         let found = server::candidates(self.server_input.value())
+            .map_err(NotFound::Other)
             .and_then(|urls| rt.block_on(ApiClient::find_server(&urls)));
         let url = match found {
             Ok(url) => url,
             Err(e) => {
-                self.server_error = e;
+                self.core.note_not_found(&e);
+                self.server_error = e.to_string();
                 return;
             }
         };
+        self.core.forget_not_found();
 
         let config = storage::Config {
             server_url: Some(url.clone()),
@@ -119,6 +123,7 @@ impl App {
         let old = std::mem::replace(self, new);
         self.dice_screen = old.dice_screen;
         self.fx = old.fx;
+        self.open_page = old.open_page;
     }
 }
 

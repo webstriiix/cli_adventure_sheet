@@ -45,6 +45,24 @@ fn screen(app: &mut App, width: u16, height: u16) -> String {
         .collect()
 }
 
+/// Answers everything with 200 and no text.
+fn server_that_agrees() -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+        }
+    });
+    format!("http://{address}/api/v1")
+}
+
 #[test]
 fn compendium_actions_become_one_compact_list() {
     let mut app = wizard();
@@ -75,12 +93,22 @@ fn limited_use_counter_changes_the_selected_feature() {
         ["Arcane Recovery", "Channel Divinity", "Lay on Hands"]
     );
 
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    app.core.rt = rt.handle().clone();
+    app.core.client = ApiClient::for_server("http://127.0.0.1:9/api/v1".into());
     for key in [KeyCode::Down, KeyCode::Down, KeyCode::Char('-')] {
         handle_sheet_key(&mut app, KeyEvent::from(key));
     }
-    let limited = &app.char_actions.as_ref().unwrap().limited_use;
-    assert_eq!(limited[0].current_uses, None);
-    assert_eq!(limited[1].current_uses, Some(24));
+    let used = |app: &App| {
+        let limited = &app.char_actions.as_ref().unwrap().limited_use;
+        [limited[0].current_uses, limited[1].current_uses]
+    };
+    assert_eq!(used(&app), [None, None], "not saved, so not spent");
+    assert!(app.status_msg.starts_with("Lay on Hands not saved"));
+
+    app.core.client = ApiClient::for_server(server_that_agrees());
+    handle_sheet_key(&mut app, KeyEvent::from(KeyCode::Char('-')));
+    assert_eq!(used(&app), [None, Some(24)]);
 }
 
 #[test]

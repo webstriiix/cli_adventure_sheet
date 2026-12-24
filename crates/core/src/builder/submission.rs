@@ -689,7 +689,7 @@ pub fn map_error(status: u16, body: &str) -> PlanError {
             if body.trim().is_empty() {
                 format!("HTTP {status} with no body")
             } else {
-                body.trim().to_string()
+                crate::client::trouble::short_text(body)
             }
         });
     PlanError { status, message }

@@ -160,6 +160,7 @@ impl Driver {
         let rt = tokio::runtime::Runtime::new().expect("headless: tokio runtime");
         let client = ApiClient::with_base_url(base_url.clone());
         let mut app = App::new(client, rt.handle().clone());
+        app.open_page = |_| Ok(());
         app.wait_for_refreshes();
 
         let terminal = Terminal::new(TestBackend::new(width, height)).expect("headless: terminal");

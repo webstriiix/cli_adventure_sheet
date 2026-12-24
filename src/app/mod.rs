@@ -25,6 +25,7 @@ mod mouse;
 mod pickers;
 pub mod server;
 pub mod ui_state;
+pub mod wake;
 
 #[cfg(test)]
 mod actions_view_tests;
@@ -64,6 +65,9 @@ pub struct App {
     pub server_error: String,
     /// Where `Esc` leads. `None` = first run, there is nothing to go back to.
     pub server_back: Option<Screen>,
+
+    /// Opens a web page. Replaced where no browser may open.
+    pub open_page: fn(&str) -> std::io::Result<()>,
 
     // ── Auth screen ──────────────────────────────────────────────────────────
     pub auth_mode: AuthMode,
@@ -232,6 +236,7 @@ impl App {
             server_input: TextInputState::new(200),
             server_error: String::new(),
             server_back: None,
+            open_page: wake::open_in_browser,
 
             auth_mode: AuthMode::Login,
             auth_fields: [String::new(), String::new(), String::new()],
@@ -349,6 +354,7 @@ impl App {
             Screen::CharacterSheet => ui::sheet::render(self, frame),
             Screen::EditCharacter => ui::edit_character::render(self, frame),
         }
+        ui::wake::render(self, frame);
         self.mouse.draw_hover(frame.buffer_mut());
         let now = ui::fx::Snapshot::of(self);
         self.fx.draw(now, &self.mouse, frame.buffer_mut());
@@ -375,6 +381,11 @@ impl App {
         }
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.should_quit = true;
+            return;
+        }
+
+        if key.code == wake::KEY && self.wake().is_some() {
+            self.wake_server();
             return;
         }
 
