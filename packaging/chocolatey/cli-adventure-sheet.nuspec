@@ -20,7 +20,7 @@
 
 The app is a client for the [Adventure Sheets backend](https://github.com/webstriiix/backend_adventure_sheet), which stores the characters and game data. No public server or game data is provided, so you need a server of your own, or an account on someone else's.
 
-Run `cli_adventure_sheet` in Windows Terminal. This is an unofficial fan-made tool.</description>
+Run `cli-adventure-sheet` in Windows Terminal. This is an unofficial fan-made tool.</description>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

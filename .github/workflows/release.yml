@@ -45,7 +45,7 @@ jobs:
       - name: Pack
         run: |
           mkdir -p "$NAME" dist
-          cp target/release/cli_adventure_sheet README.md LICENSE "$NAME/"
+          cp target/release/cli-adventure-sheet README.md LICENSE "$NAME/"
           packaging/third-party-licenses.sh > "$NAME/THIRD-PARTY-LICENSES"
           tar -czf "dist/$NAME-x86_64-linux.tar.gz" "$NAME"
           sum=$(sha256sum "dist/$NAME-x86_64-linux.tar.gz" | cut -d ' ' -f 1)
@@ -100,17 +100,17 @@ jobs:
             cargo build --release --locked --target "$target"
           done
           if [ "$RUNNER_OS" = Windows ]; then
-            cp "target/${{ matrix.targets }}/release/cli_adventure_sheet.exe" bin/
+            cp "target/${{ matrix.targets }}/release/cli-adventure-sheet.exe" bin/
           else
             # One program for Macs with Apple and with Intel processors.
-            lipo -create -output bin/cli_adventure_sheet target/*-apple-darwin/release/cli_adventure_sheet
+            lipo -create -output bin/cli-adventure-sheet target/*-apple-darwin/release/cli-adventure-sheet
             # Without a certificate. The Intel half has no signature of its own.
-            codesign --force --sign - bin/cli_adventure_sheet
-            codesign --verify --verbose bin/cli_adventure_sheet
-            lipo -info bin/cli_adventure_sheet
+            codesign --force --sign - bin/cli-adventure-sheet
+            codesign --verify --verbose bin/cli-adventure-sheet
+            lipo -info bin/cli-adventure-sheet
           fi
 
-      - run: bin/cli_adventure_sheet --help
+      - run: bin/cli-adventure-sheet --help
 
       - uses: actions/upload-artifact@v7
         with:
@@ -137,7 +137,7 @@ jobs:
           packaging/third-party-licenses.sh x86_64-pc-windows-msvc > windows/cli_adventure_sheet/THIRD-PARTY-LICENSES.txt
           packaging/third-party-licenses.sh aarch64-apple-darwin x86_64-apple-darwin > macos/cli_adventure_sheet/THIRD-PARTY-LICENSES
           # Artifacts lose the permission to run.
-          chmod 755 macos/cli_adventure_sheet/cli_adventure_sheet
+          chmod 755 macos/cli_adventure_sheet/cli-adventure-sheet
           (cd windows && zip -r ../dist/cli_adventure_sheet-windows-x86_64.zip cli_adventure_sheet)
           tar -C macos -czf dist/cli_adventure_sheet-macos-universal.tar.gz cli_adventure_sheet
 
@@ -150,9 +150,9 @@ jobs:
             packaging/homebrew/cli-adventure-sheet.rb > packages/cli-adventure-sheet.rb
           sed "s/@VERSION@/$version/" packaging/chocolatey/cli-adventure-sheet.nuspec > packages/cli-adventure-sheet.nuspec
           cd packages/tools
-          cp ../../windows/cli_adventure_sheet/{cli_adventure_sheet.exe,THIRD-PARTY-LICENSES.txt} .
+          cp ../../windows/cli_adventure_sheet/{cli-adventure-sheet.exe,THIRD-PARTY-LICENSES.txt} .
           cp ../../LICENSE LICENSE.txt
-          sed "s/@VERSION@/$version/; s/@SHA256@/$(sum cli_adventure_sheet.exe)/" \
+          sed "s/@VERSION@/$version/; s/@SHA256@/$(sum cli-adventure-sheet.exe)/" \
             ../../packaging/chocolatey/VERIFICATION.txt > VERIFICATION.txt
           ! grep -r @ --include='*.rb' --include='*.nuspec' --include=VERIFICATION.txt ..
 
@@ -196,7 +196,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           choco install cli-adventure-sheet --yes --source .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cli_adventure_sheet --version
+          cli-adventure-sheet --version
       - uses: actions/upload-artifact@v7
         with:
           name: chocolatey
@@ -224,7 +224,6 @@ jobs:
           runuser -u builder -- makepkg
           namcap PKGBUILD ./*.pkg.tar.zst
           pacman -U --noconfirm ./*.pkg.tar.zst
-          cli_adventure_sheet --version
           cli-adventure-sheet --version
           cat default.SRCINFO
 

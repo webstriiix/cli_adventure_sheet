@@ -3,11 +3,15 @@ members = ["crates/core"]
 
 [package]
 name = "cli_adventure_sheet"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2024"
 license = "AGPL-3.0-only"
 # Bevy needs it.
 rust-version = "1.97.1"
+
+[[bin]]
+name = "cli-adventure-sheet"
+path = "src/main.rs"
 
 [features]
 # Headless driver: an in-process TUI driver (TestBackend) for scenarios.

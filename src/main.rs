@@ -33,7 +33,7 @@ const HELP: &str = "\
 Character sheets for fifth edition games, in the terminal.
 The app needs an Adventure Sheets server and asks for its address.
 
-Usage: cli_adventure_sheet [--help | --version]
+Usage: cli-adventure-sheet [--help | --version]
 
 Environment:
   CAD_API_URL  server address for this run, instead of the saved one
@@ -43,7 +43,7 @@ Environment:
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
         Some("--version" | "-V") => {
-            println!("cli_adventure_sheet {}", env!("CARGO_PKG_VERSION"));
+            println!("cli-adventure-sheet {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         Some("--help" | "-h") => {
