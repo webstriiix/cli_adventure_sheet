@@ -63,6 +63,18 @@ def tap(center):
     time.sleep(0.7)
 
 
+def wait_for_keyboard(shown):
+    """Whether the keyboard got there. Slow emulators need seconds for it."""
+    end = time.time() + 30
+    while time.time() < end:
+        if f"mInputShown={str(shown).lower()}" in shell("dumpsys", "input_method"):
+            time.sleep(1)
+            return True
+        time.sleep(0.5)
+    print(f"The keyboard did not {'open' if shown else 'close'}")
+    return False
+
+
 def type_in_field(index, text):
     fields = [center for _, kind, center in nodes() if kind == "android.widget.EditText"]
     tap(fields[index])
@@ -99,11 +111,16 @@ def play(picture):
     picture("sheet")
     tap(hp)
     wait_for("Amount")
+    keyboard = wait_for_keyboard(shown=True)
     shell("input", "text", "8")
     time.sleep(1)
     picture("hit-points")
+    # While it moves, Android can report where a button was before.
+    if keyboard:
+        shell("input", "keyevent", "BACK")
+        wait_for_keyboard(shown=False)
     tap(wait_for("^Damage$"))
-    wait_for("Took 8 damage: 49/69", passing=True)
+    # The message about it can be gone before a slow emulator reports it.
     wait_for("Hit points 49 / 69")
     picture("after-damage")
 
@@ -132,7 +149,7 @@ def play(picture):
     tap(wait_for("^Items$"))
     tap(wait_for("Ring of Tea"))
     tap(wait_for("Equip$"))
-    wait_for("Item equipped", passing=True)
+    wait_for("● Equipped")
     picture("item")
     shell("input", "keyevent", "BACK")
     time.sleep(1)
