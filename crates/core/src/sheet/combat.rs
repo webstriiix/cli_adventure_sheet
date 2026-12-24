@@ -130,29 +130,27 @@ impl Core {
 
     /// Mark one more successful death save; past the third, none.
     pub fn cycle_death_save_successes(&mut self) {
-        let before = self.death_saves_success;
-        if self.death_saves_success < 3 {
-            self.death_saves_success += 1;
-        } else {
-            self.death_saves_success = 0;
-        }
-        self.status_msg = format!("Death successes: {}", self.death_saves_success);
-        if !self.persist_death_saves() {
-            self.death_saves_success = before;
-        }
+        self.mark_death_saves(true, (self.death_saves_success + 1) % 4);
     }
 
     /// Mark one more failed death save; past the third, none.
     pub fn cycle_death_save_failures(&mut self) {
-        let before = self.death_saves_fail;
-        if self.death_saves_fail < 3 {
-            self.death_saves_fail += 1;
+        self.mark_death_saves(false, (self.death_saves_fail + 1) % 4);
+    }
+
+    /// Set how many death saves succeeded, or failed, up to three.
+    pub fn mark_death_saves(&mut self, success: bool, marks: u8) {
+        let before = (self.death_saves_success, self.death_saves_fail);
+        let marks = marks.min(3);
+        if success {
+            self.death_saves_success = marks;
+            self.status_msg = format!("Death successes: {marks}");
         } else {
-            self.death_saves_fail = 0;
+            self.death_saves_fail = marks;
+            self.status_msg = format!("Death fails: {marks}");
         }
-        self.status_msg = format!("Death fails: {}", self.death_saves_fail);
         if !self.persist_death_saves() {
-            self.death_saves_fail = before;
+            (self.death_saves_success, self.death_saves_fail) = before;
         }
     }
 
@@ -488,6 +486,10 @@ mod tests {
                 stream.read_exact(&mut body).unwrap();
                 let sent: serde_json::Value = serde_json::from_slice(&body).unwrap();
                 for (key, value) in sent.as_object().unwrap() {
+                    let key = match key.as_str() {
+                        "successes" | "failures" => &format!("death_saves_{key}"),
+                        _ => key,
+                    };
                     stored[key] = value.clone();
                 }
                 let body = stored.to_string();
@@ -534,6 +536,31 @@ mod tests {
         assert!(core.heal(i32::MAX));
         assert_eq!(hit_points(&core), (20, 0));
         assert!(!core.heal(1));
+    }
+
+    #[test]
+    fn death_saves_can_be_marked_by_hand() {
+        let (_rt, mut core) = core(0, 0);
+        let saved = |core: &Core| {
+            let character = core.active_character.as_ref().unwrap();
+            let saved = (
+                character.death_saves_successes,
+                character.death_saves_failures,
+            );
+            let shown = (core.death_saves_success, core.death_saves_fail);
+            assert_eq!((shown.0.into(), shown.1.into()), saved);
+            shown
+        };
+        core.mark_death_saves(true, 3);
+        assert_eq!(saved(&core), (3, 2), "{}", core.status_msg);
+        core.mark_death_saves(false, 1);
+        assert_eq!(saved(&core), (3, 1));
+        core.mark_death_saves(false, 9);
+        assert_eq!(saved(&core), (3, 3));
+        core.cycle_death_save_successes();
+        assert_eq!(saved(&core), (0, 3));
+        core.cycle_death_save_successes();
+        assert_eq!(saved(&core), (1, 3));
     }
 
     #[test]

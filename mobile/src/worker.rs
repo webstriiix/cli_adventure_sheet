@@ -43,8 +43,10 @@ pub enum Command {
     Heal(i32),
     GainTempHp(i32),
     ToggleInspiration,
-    MarkDeathSave {
+    /// How many death saves succeeded, or failed.
+    MarkDeathSaves {
         success: bool,
+        marks: u8,
     },
     ToggleCondition(&'static str),
     Rest {
@@ -82,7 +84,7 @@ impl Command {
             | Self::Heal(_)
             | Self::GainTempHp(_)
             | Self::ToggleInspiration
-            | Self::MarkDeathSave { .. }
+            | Self::MarkDeathSaves { .. }
             | Self::Rest { .. }
             | Self::ChangeUses(..)
             | Self::SpendSlot(_)
@@ -316,11 +318,8 @@ impl Worker {
                 core.heal(amount);
             }),
             Command::ToggleInspiration => self.change(Core::toggle_inspiration),
-            Command::MarkDeathSave { success: true } => {
-                self.change(Core::cycle_death_save_successes);
-            }
-            Command::MarkDeathSave { success: false } => {
-                self.change(Core::cycle_death_save_failures);
+            Command::MarkDeathSaves { success, marks } => {
+                self.change(|core| core.mark_death_saves(success, marks));
             }
             Command::GainTempHp(amount) => self.change(|core| {
                 core.gain_temp_hp(amount);
