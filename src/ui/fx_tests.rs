@@ -7,7 +7,6 @@ fn sheet() -> Snapshot {
         screen: Screen::CharacterSheet,
         character: None,
         tab: 0,
-        sub_tab: 0,
         hp: (20, 30, 0),
         slots: [0; 9],
         pact_spent: 0,
@@ -27,7 +26,6 @@ fn fx() -> Fx {
 fn places() -> Mouse {
     let mouse = Mouse::default();
     mouse.content.set(Rect::new(23, 4, 76, 28));
-    mouse.page.set(Rect::new(23, 6, 76, 26));
     mouse.hp_bar.set(Some(Rect::new(26, 10, 34, 1)));
     mouse
 }
@@ -68,6 +66,17 @@ fn hp_changes_show_their_amount() {
 }
 
 #[test]
+fn another_tab_or_character_is_just_there() {
+    let mut tab = sheet();
+    tab.tab = 4;
+    assert_eq!(started(&sheet(), &tab), []);
+    let mut other = sheet();
+    other.character = Some(Uuid::nil());
+    other.hp = (3, 30, 0);
+    assert_eq!(started(&sheet(), &other), []);
+}
+
+#[test]
 fn news_from_the_server_is_no_damage() {
     let mut old = sheet();
     old.refreshing = true;
@@ -94,14 +103,6 @@ fn a_natural_20_or_1_counts_once() {
 fn every_animation_ends_and_leaves_the_screen_as_it_was() {
     let bar = (0.8, 0.2);
     let kinds = [
-        Kind::Slide {
-            area: places().content.get(),
-            forward: true,
-        },
-        Kind::Slide {
-            area: SCREEN,
-            forward: false,
-        },
         Kind::Unfold(Rect::new(20, 5, 50, 20)),
         Kind::Cursor {
             from: Rect::new(23, 8, 76, 1),
@@ -134,10 +135,7 @@ fn every_animation_ends_and_leaves_the_screen_as_it_was() {
             let mut frames = 0;
             while fx.wait().is_some() {
                 let mut buf = still.clone();
-                // Rects of the last frame can reach out of a smaller screen.
-                if area == SCREEN || !matches!(kind, Kind::Slide { .. }) {
-                    fx.draw(sheet(), &mouse, &mut buf);
-                }
+                fx.draw(sheet(), &mouse, &mut buf);
                 changed |= buf != still;
                 fx.tick(1.0 / 60.0);
                 frames += 1;

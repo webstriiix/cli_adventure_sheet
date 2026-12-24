@@ -276,7 +276,6 @@ fn render_content(app: &mut App, frame: &mut Frame, area: Rect) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
     app.mouse.content.set(inner);
-    app.mouse.page.set(inner);
 
     match app.sheet_tab {
         SheetTab::CoreStats => core_stats::render(app, frame, inner),

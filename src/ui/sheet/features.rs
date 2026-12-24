@@ -20,7 +20,6 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
 
     render_nav_bar(app, frame, chunks[0]);
 
-    app.mouse.page.set(chunks[1]);
     match app.features_sub_tab {
         FeaturesSubTab::All => render_all(app, frame, chunks[1]),
         FeaturesSubTab::ClassFeatures => render_class_features(app, frame, chunks[1]),

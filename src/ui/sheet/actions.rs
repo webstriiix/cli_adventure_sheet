@@ -27,7 +27,6 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     .split(area);
 
     render_nav_bar(app, frame, chunks[0]);
-    app.mouse.page.set(chunks[1]);
     render_rows(app, frame, chunks[1]);
 }
 

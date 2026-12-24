@@ -65,10 +65,8 @@ pub struct Mouse {
     // Places that the effects need.
     /// The cursor of the list in use.
     pub cursor: Cell<Option<Rect>>,
-    /// The part that changes with the tab.
+    /// The open tab.
     pub content: Cell<Rect>,
-    /// The part of the content that changes with its own tabs.
-    pub page: Cell<Rect>,
     pub hp_bar: Cell<Option<Rect>>,
     /// The popup on top, and the screen without popups.
     pub popup: Cell<Option<Rect>>,

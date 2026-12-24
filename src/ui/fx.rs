@@ -15,7 +15,7 @@ use ratatui::{
 };
 use uuid::Uuid;
 
-use crate::app::ui_state::{Screen, SheetTab};
+use crate::app::ui_state::Screen;
 use crate::app::{App, Click, Mouse};
 use crate::utils::storage::{self, Look};
 
@@ -33,18 +33,11 @@ const BEAT: Duration = Duration::from_millis(400);
 /// seen from its start after a request to the server.
 const MAX_TICK: f32 = 0.05;
 
-/// Seconds that a row is late compared to the one above it.
-const ROW_DELAY: f32 = 0.006;
 const LIDS_CLOSE: f32 = 0.5;
 const LIDS_OPEN: f32 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
-    /// The rows of an area slide in, from the right when going forward.
-    Slide {
-        area: Rect,
-        forward: bool,
-    },
     /// A popup opens from its middle line.
     Unfold(Rect),
     /// The cursor goes from one row to another.
@@ -74,7 +67,6 @@ enum Kind {
 impl Kind {
     fn seconds(self) -> f32 {
         match self {
-            Kind::Slide { area, .. } => 0.24 + ROW_DELAY * f32::from(area.height),
             Kind::Unfold(_) => 0.16,
             Kind::Cursor { .. } => 0.3,
             Kind::Hit { .. } => 1.0,
@@ -105,7 +97,6 @@ pub struct Snapshot {
     screen: Screen,
     character: Option<Uuid>,
     tab: usize,
-    sub_tab: usize,
     /// Current, maximum and temporary.
     hp: (i32, i32, i32),
     slots: [u8; 9],
@@ -124,12 +115,6 @@ impl Snapshot {
             screen: app.screen,
             character: character.map(|c| c.id),
             tab: app.sheet_tab_index,
-            sub_tab: match app.sheet_tab {
-                SheetTab::Actions => app.actions_sub_tab as usize,
-                SheetTab::Spells => app.spell_level_tab_index,
-                SheetTab::Features => app.features_sub_tab as usize,
-                _ => 0,
-            },
             hp: character.map_or((0, 0, 0), |c| (c.current_hp, c.max_hp, c.temp_hp)),
             slots: app.spell_slots_used,
             pact_spent: app.pact_magic().map_or(0, |pact| pact.expended),
@@ -240,7 +225,7 @@ impl Fx {
             self.before = None;
             return;
         }
-        self.notice(&now, mouse, buf.area);
+        self.notice(&now, mouse);
         self.beating = now.badly_hurt() && mouse.hp_bar.get().is_some();
         if self.beating
             && (self.clock / BEAT.as_secs_f32()) as i32 % 2 == 1
@@ -269,7 +254,7 @@ impl Fx {
     }
 
     /// Start what fits the difference to the last frame.
-    fn notice(&mut self, now: &Snapshot, mouse: &Mouse, screen: Rect) {
+    fn notice(&mut self, now: &Snapshot, mouse: &Mouse) {
         let cursor = mouse.cursor.get();
         let cursor_before = std::mem::replace(&mut self.cursor_before, cursor);
         let popup = mouse.popup.get();
@@ -280,22 +265,7 @@ impl Fx {
 
         if (before.screen, before.character) != (now.screen, now.character) {
             self.playing.retain(|p| p.kind.covers_the_screen());
-            self.start(Kind::Slide {
-                area: screen,
-                forward: !matches!(now.screen, Screen::CharacterList | Screen::Login),
-            });
             return;
-        }
-        if before.tab != now.tab {
-            self.start(Kind::Slide {
-                area: mouse.content.get(),
-                forward: now.tab > before.tab,
-            });
-        } else if before.sub_tab != now.sub_tab {
-            self.start(Kind::Slide {
-                area: mouse.page.get(),
-                forward: now.sub_tab > before.sub_tab,
-            });
         }
         if let Some(popup) = popup
             && popup_before != Some(popup)
@@ -305,7 +275,7 @@ impl Fx {
         if let (Some(from), Some(to)) = (cursor_before, cursor)
             && from.y != to.y
             && (from.x, from.width) == (to.x, to.width)
-            && (before.tab == now.tab || to.x < mouse.content.get().x)
+            && before.tab == now.tab
         {
             self.start(Kind::Cursor { from, to });
         }
@@ -377,7 +347,6 @@ pub fn hp_bar(buf: &mut Buffer, area: Rect, part: f32, color: Color) {
 fn draw(kind: Kind, age: f32, mouse: &Mouse, pixels: &mut Pixels, buf: &mut Buffer) {
     let part = age / kind.seconds();
     match kind {
-        Kind::Slide { area, forward } => slide(buf, area, forward, age),
         Kind::Unfold(popup) => {
             if let Some(base) = &*mouse.under_popup.borrow() {
                 unfold(buf, base, popup, ease(part));
@@ -442,16 +411,6 @@ fn shift(buf: &mut Buffer, row: Rect, by: i32) {
             .ok()
             .and_then(|from| cells.get(from).cloned())
             .unwrap_or_default();
-    }
-}
-
-fn slide(buf: &mut Buffer, area: Rect, forward: bool, age: f32) {
-    for (i, row) in area.rows().enumerate() {
-        let left = 1.0 - ease((age - ROW_DELAY * i as f32) / 0.24);
-        let by = (left * f32::from(area.width) * 0.5).round() as i32;
-        if by > 0 {
-            shift(buf, row, if forward { by } else { -by });
-        }
     }
 }
 

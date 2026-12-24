@@ -53,7 +53,6 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
         Layout::vertical([Constraint::Length(header_total), Constraint::Min(0)]).split(area);
 
     render_header(app, frame, chunks[0], &caster_prog, level, is_caster);
-    app.mouse.page.set(chunks[1]);
     render_spell_list(app, frame, chunks[1]);
 }
 
