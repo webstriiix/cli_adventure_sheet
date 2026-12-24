@@ -2,6 +2,7 @@
 //! in `adventure_sheet_core`, shared with the terminal app.
 
 mod dice;
+mod downloads;
 mod folder;
 mod screens;
 mod theme;

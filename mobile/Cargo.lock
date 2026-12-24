@@ -36,7 +36,7 @@ dependencies = [
 
 [[package]]
 name = "adventure_sheet_mobile"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "adventure_sheet_core",
  "adventure_sheet_dice",
@@ -45,7 +45,10 @@ dependencies = [
  "glam 0.33.12",
  "jni 0.21.1",
  "ndk-context",
+ "reqwest",
+ "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "uuid",
 ]

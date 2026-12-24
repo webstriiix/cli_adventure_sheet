@@ -1,7 +1,19 @@
-"""Made-up Adventure Sheets server, for trying the app without a database."""
-import json, sys, time, re
+"""Made-up Adventure Sheets server, for trying the app without a database.
+
+    python3 fake_server.py port [seconds to wait before an answer] [app.apk]
+
+It also has what the app downloads, at /downloads: the themes, and the APK as a new
+version of the app.
+"""
+import hashlib, json, sys, subprocess, tempfile, time, re
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DELAY=float(sys.argv[2]) if len(sys.argv)>2 else 0
+FILES=Path(tempfile.mkdtemp())
+subprocess.run([sys.executable,Path(__file__).parent.parent/"themes"/"pack.py",FILES],check=True)
+if len(sys.argv)>3:
+    apk=Path(sys.argv[3]).read_bytes(); (FILES/"new.apk").write_bytes(apk)
+    (FILES/"app.json").write_text(json.dumps(dict(version="99.0.0",file="new.apk",size=len(apk),sha256=hashlib.sha256(apk).hexdigest())))
 T="2026-01-01T00:00:00Z"
 def cid(n): return "00000000-0000-0000-0000-%012d"%n
 def char(n,name,**k):
@@ -37,11 +49,14 @@ CHALLENGE='<!DOCTYPE html><html><head><script src="https://challenges.cloudflare
 class H(BaseHTTPRequestHandler):
     protocol_version="HTTP/1.1"
     def out(s,code,body,raw=False):
-        b=body.encode() if raw else json.dumps(body).encode()
+        b=body if isinstance(body,bytes) else body.encode() if raw else json.dumps(body).encode()
         s.send_response(code); s.send_header("content-length",str(len(b))); s.send_header("content-type","text/plain" if raw else "application/json"); s.end_headers(); s.wfile.write(b)
     def go(s):
         n=int(s.headers.get("content-length") or 0); body=json.loads(s.rfile.read(n) or b"{}") if n else {}
         p=s.path.split("?")[0].removeprefix("/api/v1"); print(s.command,p,flush=True); time.sleep(DELAY)
+        if p.startswith("/downloads/"):
+            file=FILES/Path(p).name
+            return s.out(200,file.read_bytes()) if file.is_file() else s.out(404,{"error":"not here"})
         global ASLEEP
         if p=="/sleep": ASLEEP=True; return s.out(200,"Good night",True)
         if ASLEEP and "Mozilla" in s.headers.get("user-agent",""): ASLEEP=False

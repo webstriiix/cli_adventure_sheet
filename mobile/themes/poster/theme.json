@@ -1,0 +1,15 @@
+{
+  "name": "Poster",
+  "about": "Loud and slanted, in the color of the class",
+  "cut_titles": true,
+  "figure": true,
+  "turn": 285,
+  "dice": "stage",
+  "fonts": [
+    { "family": "Anton", "weight": 400, "file": "anton.woff2", "license": "anton-OFL.txt" },
+    { "family": "Alfa Slab One", "weight": 400, "file": "alfa-slab-one.woff2", "license": "alfa-slab-one-OFL.txt" },
+    { "family": "Abril Fatface", "weight": 400, "file": "abril-fatface.woff2", "license": "abril-fatface-OFL.txt" },
+    { "family": "Barlow Condensed", "weight": 600, "file": "barlow-condensed-600.woff2", "license": "barlow-condensed-OFL.txt" },
+    { "family": "Barlow Condensed", "weight": 900, "italic": true, "file": "barlow-condensed-900-italic.woff2", "license": "barlow-condensed-OFL.txt" }
+  ]
+}

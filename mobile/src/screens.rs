@@ -15,7 +15,7 @@ mod tabs;
 mod wake;
 
 use dice::DiceLayer;
-use look::{Lettering, LookPicker};
+use look::{Lettering, LookPicker, OnShelf, UpdateBar};
 use moment::{Curtain, MomentLayer};
 use popup::{Dialog, Popup};
 use sheet::SheetScreen;
@@ -75,10 +75,12 @@ impl Open {
 pub fn App() -> Element {
     let link = use_context_provider(worker::link);
     let mut view = use_signal(|| link.views().borrow().clone());
-    let look = use_memo(move || view.read().look);
+    let look = use_memo(move || view.read().look.clone());
     use_context_provider(|| look);
     let to_wake = use_memo(move || view.read().wake.clone());
     use_context_provider(|| ToWake(to_wake));
+    let shelf = use_memo(move || view.read().shelf.clone());
+    use_context_provider(|| OnShelf(shelf));
     moment::use_stage();
     let mut popup = use_context_provider(|| Open(Signal::new(None))).0;
     let mut draft = use_context_provider(|| Draft(Signal::new(None))).0;
@@ -138,6 +140,7 @@ pub fn App() -> Element {
         roll_log,
         look,
         wake: _,
+        shelf: _,
     } = view();
     let (class, health) = match &screen {
         Screen::Sheet(sheet) => (sheet.main_class.clone(), sheet.hp.health()),
@@ -149,7 +152,7 @@ pub fn App() -> Element {
             name: "viewport",
             content: "width=device-width, initial-scale=1, viewport-fit=cover",
         }
-        style { {look.theme.css()} }
+        style { {look.theme.css.clone()} }
         div {
             class: if look.calm { "app calm" } else { "app" },
             "data-class": class,
@@ -249,6 +252,7 @@ fn LoginScreen(server: String, unencrypted: bool, busy: bool) -> Element {
     rsx! {
         main { class: "centered",
             h1 { Lettering { text: "Adventure Sheet" } }
+            UpdateBar {}
             p { class: "quiet", "{server}" }
             if unencrypted {
                 p { class: "warning",
@@ -317,6 +321,7 @@ fn CharactersScreen(
         }
         WakeBar {}
         main {
+            UpdateBar {}
             if characters.is_empty() {
                 p { class: "empty",
                     "No characters yet. Create one in the terminal app, then refresh."

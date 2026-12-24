@@ -15,7 +15,8 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::dice::Dice;
-use crate::theme::Look;
+use crate::downloads::{Downloads, News};
+use crate::theme::{Choice, Look};
 use crate::view::{self, Screen, Slots, SpellKey, View};
 
 /// How often to look for data that is loading in the background.
@@ -70,7 +71,16 @@ pub enum Command {
     /// The dice of the roll with this number lie still.
     FinishRoll(u64),
     CloseDice,
-    SetLook(Look),
+    /// By its id. It is downloaded first if it is not on the phone.
+    ChooseTheme(String),
+    /// Leave out what moves, or not.
+    SetCalm(bool),
+    /// Look for new themes and a new version of the app.
+    LookForNew,
+    /// Download the new version of the app, or install it.
+    Update,
+    /// From a download in the background.
+    News(Box<News>),
 }
 
 impl Command {
@@ -105,7 +115,11 @@ impl Command {
             | Self::Roll(..)
             | Self::FinishRoll(_)
             | Self::CloseDice
-            | Self::SetLook(_)
+            | Self::ChooseTheme(_)
+            | Self::SetCalm(_)
+            | Self::LookForNew
+            | Self::Update
+            | Self::News(_)
             | Self::Refresh => None,
         }
     }
@@ -139,8 +153,9 @@ pub fn link() -> Link {
 fn start() -> Link {
     let (commands, received) = channel();
     let (show, views) = watch::channel(View::default());
+    let to_worker = commands.clone();
     std::thread::spawn(move || {
-        if let Err(problem) = run(&received, &show) {
+        if let Err(problem) = run(&received, to_worker, &show) {
             show.send_modify(|view| {
                 view.busy = None;
                 view.message = problem;
@@ -150,14 +165,20 @@ fn start() -> Link {
     Link { commands, views }
 }
 
-fn run(commands: &Receiver<Command>, show: &watch::Sender<View>) -> Result<(), String> {
+fn run(
+    commands: &Receiver<Command>,
+    to_worker: Sender<Command>,
+    show: &watch::Sender<View>,
+) -> Result<(), String> {
     crate::folder::choose()?;
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    let mut style = Style::load(Downloads::new(rt.handle().clone(), to_worker));
+    style.downloads.look();
     show.send_modify(|view| {
-        view.look = Look::load();
+        view.look = style.look.clone();
         view.busy = Some("Loading your characters.");
     });
-    let mut worker = Worker::start(rt.handle().clone());
+    let mut worker = Worker::start(rt.handle().clone(), style);
     loop {
         worker.publish(show, None);
         let command = if worker.core.refreshing() {
@@ -200,6 +221,74 @@ enum Back {
     Characters,
 }
 
+/// How the app looks, and what it downloads for that.
+struct Style {
+    look: Look,
+    /// A theme that the player chose and that is not on the phone. It is put on as
+    /// soon as it is.
+    wanted: Option<String>,
+    downloads: Downloads,
+}
+
+impl Style {
+    fn load(downloads: Downloads) -> Self {
+        let mut style = Self {
+            look: Look::default(),
+            wanted: None,
+            downloads,
+        };
+        if let Some(choice) = Choice::load() {
+            style.look.calm = choice.calm;
+            match style.downloads.theme(&choice.theme) {
+                Some(theme) => style.look.theme = theme,
+                None => style.wanted = Some(choice.theme),
+            }
+        }
+        style
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let theme = self.wanted.as_ref().unwrap_or(&self.look.theme.id);
+        let choice = Choice {
+            theme: theme.clone(),
+            calm: self.look.calm,
+        };
+        let saved = choice.save();
+        saved.map_err(|e| format!("Could not save how the app looks: {e}"))
+    }
+
+    fn choose(&mut self, id: String) -> Result<(), String> {
+        match self.downloads.theme(&id) {
+            Some(theme) => {
+                self.look.theme = theme;
+                self.wanted = None;
+                self.save()
+            }
+            None => {
+                self.downloads.get_theme(&id);
+                self.wanted = Some(id);
+                Ok(())
+            }
+        }
+    }
+
+    fn hear(&mut self, news: News) -> Result<(), String> {
+        let listed = matches!(news, News::Themes(Ok(_)));
+        if let Some(theme) = self.downloads.hear(news)? {
+            // Also a new version of the theme that is on.
+            if self.wanted.as_ref() == Some(&theme.id) {
+                return self.choose(theme.id.clone());
+            }
+            if self.look.theme.id == theme.id {
+                self.look.theme = theme;
+            }
+        } else if listed && let Some(id) = &self.wanted {
+            self.downloads.get_theme(id);
+        }
+        Ok(())
+    }
+}
+
 struct Worker {
     core: Core,
     place: Place,
@@ -208,41 +297,45 @@ struct Worker {
     rolls: u64,
     /// The last results, newest first.
     roll_log: Vec<String>,
-    look: Look,
+    style: Style,
     /// The address that was tried last.
     typed: String,
 }
 
 impl Worker {
-    fn new(core: Core, place: Place) -> Self {
+    fn new(core: Core, place: Place, style: Style) -> Self {
         Self {
             core,
             place,
             dice: None,
             rolls: 0,
             roll_log: Vec::new(),
-            look: Look::load(),
+            style,
             typed: String::new(),
         }
     }
 
-    fn start(rt: tokio::runtime::Handle) -> Self {
+    fn start(rt: tokio::runtime::Handle, style: Style) -> Self {
         let saved = storage::load_config().server_url;
         let url = saved
             .as_deref()
             .or(BUILT_IN_BASE_URL)
             .and_then(|url| server::normalize(url).ok());
         match url {
-            Some(url) => Self::on_server(url, rt),
+            Some(url) => {
+                let (core, place) = Self::on_server(url, rt);
+                Self::new(core, place, style)
+            }
             None => Self::new(
                 Core::new(ApiClient::for_server(DEFAULT_BASE_URL.into()), rt),
                 Place::Server { back: None },
+                style,
             ),
         }
     }
 
     /// A fresh `Core`, so nothing of another server is shown or sent here.
-    fn on_server(url: String, rt: tokio::runtime::Handle) -> Self {
+    fn on_server(url: String, rt: tokio::runtime::Handle) -> (Core, Place) {
         let mut core = Core::new(ApiClient::for_server(url), rt);
         let place = if core.restore_session() {
             core.status_msg.clear();
@@ -250,7 +343,7 @@ impl Worker {
         } else {
             Place::Login
         };
-        Self::new(core, place)
+        (core, place)
     }
 
     fn handle(&mut self, command: Command) {
@@ -310,6 +403,7 @@ impl Worker {
             Command::Refresh => {
                 core.status_msg.clear();
                 core.refresh_everything();
+                self.style.downloads.look();
             }
             Command::TakeDamage(amount) => self.change(|core| {
                 core.take_damage(amount);
@@ -365,12 +459,21 @@ impl Worker {
                     core.save_open_sheet();
                 }
             }
-            Command::SetLook(look) => {
-                self.look = look;
-                core.status_msg = match look.save() {
-                    Ok(()) => String::new(),
-                    Err(e) => format!("Could not save how the app looks: {e}"),
-                };
+            Command::ChooseTheme(id) => {
+                core.status_msg = self.style.choose(id).err().unwrap_or_default();
+            }
+            Command::SetCalm(calm) => {
+                self.style.look.calm = calm;
+                core.status_msg = self.style.save().err().unwrap_or_default();
+            }
+            Command::LookForNew => self.style.downloads.look(),
+            Command::Update => {
+                core.status_msg = self.style.downloads.update().err().unwrap_or_default();
+            }
+            Command::News(news) => {
+                if let Err(problem) = self.style.hear(*news) {
+                    core.status_msg = problem;
+                }
             }
             Command::Roll(request, size) => self.roll(*request, size),
             Command::FinishRoll(serial) => {
@@ -406,7 +509,12 @@ impl Worker {
             return;
         }
         self.rolls += 1;
-        self.dice = Some(Dice::roll(request, size, self.look.theme.dice, self.rolls));
+        self.dice = Some(Dice::roll(
+            request,
+            size,
+            self.style.look.theme.dice,
+            self.rolls,
+        ));
     }
 
     /// Apply what the roll changes, once.
@@ -458,7 +566,7 @@ impl Worker {
                 Ok(url)
             });
         match found {
-            Ok(url) => *self = Self::on_server(url, rt),
+            Ok(url) => (self.core, self.place) = Self::on_server(url, rt),
             Err(problem) => {
                 self.core.note_not_found(&problem);
                 self.core.status_msg = problem.to_string();
@@ -528,7 +636,8 @@ impl Worker {
             wake: core.wake(),
             dice: self.dice.clone(),
             roll_log: self.roll_log.clone(),
-            look: self.look,
+            look: self.style.look.clone(),
+            shelf: self.style.downloads.shelf(),
         }
     }
 }

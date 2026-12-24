@@ -59,7 +59,7 @@ impl Moment {
 
 impl Look {
     /// How long a tab stays before the next one, in milliseconds.
-    pub fn turn(self) -> u32 {
+    pub fn turn(&self) -> u32 {
         if self.calm { 0 } else { self.theme.turn }
     }
 }

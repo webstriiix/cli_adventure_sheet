@@ -1,6 +1,9 @@
 package dev.dioxus.main
 
+import android.content.Intent
 import android.os.Process
+import androidx.core.content.FileProvider
+import java.io.File
 
 typealias BuildConfig = com.webstriix.adventuresheet.BuildConfig
 
@@ -9,6 +12,16 @@ class MainActivity : WryActivity() {
     @Deprecated("Android 13 has another way, for apps that opt in")
     override fun onBackPressed() {
         moveTaskToBack(true)
+    }
+
+    /** Android asks whether to install this file. Called by `folder.rs`. */
+    fun installUpdate(apk: String) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", File(apk))
+        startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
     }
 
     /**

@@ -138,6 +138,12 @@ pub fn save_setting(name: &str, content: &str) -> io::Result<()> {
     fs::write(folder.join(name), content)
 }
 
+/// A folder with this name for what an app downloads for itself, apart from the
+/// data of the servers. It may not exist yet.
+pub fn own_folder(name: &str) -> Option<PathBuf> {
+    Some(Folders::get()?.data.join(name))
+}
+
 /// Older versions knew one server and kept its data directly in the app's
 /// folders. Move that data to the folders of `server_url`, the only server it
 /// can be from, and keep using that server.
