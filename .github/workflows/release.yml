@@ -60,7 +60,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The Macs with Apple chips are scarce, and the next job needs one too.
+        # GitHub often has no Mac with an Apple chip free and then gives up on the
+        # job after 15 minutes, so every job here uses an Intel Mac.
         os: [windows-2025, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
@@ -78,7 +79,7 @@ jobs:
             targets: x86_64-pc-windows-msvc
             # Else a new computer needs the Visual C++ runtime first.
             rustflags: -C target-feature=+crt-static
-          - os: macos-26
+          - os: macos-15-intel
             targets: aarch64-apple-darwin x86_64-apple-darwin
             rustflags: ""
     runs-on: ${{ matrix.os }}
@@ -168,7 +169,7 @@ jobs:
   # this also works before the release exists.
   try-homebrew:
     needs: archives
-    runs-on: macos-26
+    runs-on: macos-15-intel
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
     steps:
