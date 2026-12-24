@@ -54,6 +54,14 @@ impl Folders {
     }
 
     fn of_system() -> Option<Self> {
+        // Tests redirect these variables, which only Linux looks at by itself.
+        #[cfg(all(
+            any(test, feature = "test-support", feature = "headless"),
+            not(target_os = "linux")
+        ))]
+        if let Some(folders) = Self::of_variables() {
+            return Some(folders);
+        }
         let dirs = ProjectDirs::from("com", "webstriix", "cli-adventure-sheet")?;
         Some(Self {
             config: dirs.config_dir().to_path_buf(),
@@ -64,6 +72,27 @@ impl Folders {
                 Some(state) => state.to_path_buf(),
                 None => dirs.data_local_dir().join("logs"),
             },
+        })
+    }
+
+    #[cfg(all(
+        any(test, feature = "test-support", feature = "headless"),
+        not(target_os = "linux")
+    ))]
+    fn of_variables() -> Option<Self> {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        let folder = |name, usual| {
+            std::env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .unwrap_or_else(|| home.join(usual))
+                .join("cli-adventure-sheet")
+        };
+        Some(Self {
+            config: folder("XDG_CONFIG_HOME", ".config"),
+            cache: folder("XDG_CACHE_HOME", ".cache"),
+            data: folder("XDG_DATA_HOME", ".local/share"),
+            logs: folder("XDG_STATE_HOME", ".local/state"),
         })
     }
 }

@@ -2,7 +2,7 @@
 
 pkgname=cli-adventure-sheet-bin
 _name=cli_adventure_sheet
-pkgver=0.9.0
+pkgver=0.10.0
 pkgrel=1
 pkgdesc='Terminal character sheets for fifth edition games (client for a self-hosted server)'
 arch=('x86_64')

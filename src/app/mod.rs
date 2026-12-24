@@ -1,6 +1,6 @@
 //! The app: what is on screen, around the data and rules of the core library.
 
-use crossterm::event::{Event, KeyCode, KeyModifiers};
+use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::Frame;
 use ratatui::widgets::{ListState, TableState};
 use uuid::Uuid;
@@ -342,6 +342,10 @@ impl App {
 
     pub fn handle_event(&mut self, event: Event) {
         if let Event::Key(key) = event {
+            // Windows also reports that a key was let go.
+            if key.kind == KeyEventKind::Release {
+                return;
+            }
             // Keys typed on the login screen spell out the password.
             if self.screen != Screen::Login {
                 tracing::debug!("Input event: {key:?}");

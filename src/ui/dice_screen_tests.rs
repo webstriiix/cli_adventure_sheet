@@ -49,12 +49,12 @@ fn images_only_go_to_terminals_that_show_them() {
 
 #[test]
 fn a_file_is_not_used_over_ssh() {
-    let local = [("XDG_RUNTIME_DIR", "/run/user/1000")];
+    // Absolute on every system.
+    let dir = std::env::temp_dir();
+    let dir = dir.to_str().unwrap();
+    let local = [("XDG_RUNTIME_DIR", dir)];
     assert!(SharedFiles::new(env(&local)).is_some());
-    let remote = [
-        ("XDG_RUNTIME_DIR", "/run/user/0"),
-        ("SSH_TTY", "/dev/pts/0"),
-    ];
+    let remote = [("XDG_RUNTIME_DIR", dir), ("SSH_TTY", "/dev/pts/0")];
     assert!(SharedFiles::new(env(&remote)).is_none());
     assert!(SharedFiles::new(env(&[])).is_none());
 }

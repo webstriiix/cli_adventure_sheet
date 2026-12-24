@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>cli-adventure-sheet</id>
+    <version>@VERSION@</version>
+    <title>CLI Adventure Sheet</title>
+    <authors>webstriiix</authors>
+    <owners>webstriiix</owners>
+    <projectUrl>https://github.com/webstriiix/cli_adventure_sheet</projectUrl>
+    <projectSourceUrl>https://github.com/webstriiix/cli_adventure_sheet</projectSourceUrl>
+    <packageSourceUrl>https://github.com/webstriiix/cli_adventure_sheet/tree/main/packaging/chocolatey</packageSourceUrl>
+    <docsUrl>https://github.com/webstriiix/cli_adventure_sheet#readme</docsUrl>
+    <bugTrackerUrl>https://github.com/webstriiix/cli_adventure_sheet/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/webstriiix/cli_adventure_sheet/blob/v@VERSION@/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <releaseNotes>https://github.com/webstriiix/cli_adventure_sheet/releases/tag/v@VERSION@</releaseNotes>
+    <tags>cli-adventure-sheet tui terminal rust rpg character-sheet dice foss</tags>
+    <summary>Terminal character sheets for fifth edition games</summary>
+    <description>Build a character step by step in the terminal, then play from the keyboard: attacks, spell slots, rests, conditions, inventory and 3D dice.
+
+The app is a client for the [Adventure Sheets backend](https://github.com/webstriiix/backend_adventure_sheet), which stores the characters and game data. No public server or game data is provided, so you need a server of your own, or an account on someone else's.
+
+Run `cli_adventure_sheet` in Windows Terminal. This is an unofficial fan-made tool.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

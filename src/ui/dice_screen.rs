@@ -78,7 +78,8 @@ impl DiceScreen {
             "simple" => Output::Simple,
             "blocks" => Output::Blocks,
             "image" => Output::Image,
-            _ if dice_image::supported(var) => Output::Image,
+            // Many versions of Windows drop images on the way to the terminal.
+            _ if !cfg!(windows) && dice_image::supported(var) => Output::Image,
             _ => Output::Blocks,
         };
         Self {

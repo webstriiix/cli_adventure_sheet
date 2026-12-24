@@ -251,6 +251,21 @@ mod tests {
     }
 
     #[test]
+    fn letting_go_of_a_key_types_nothing() {
+        use crossterm::event::KeyEventKind;
+        with_empty_storage(|rt| {
+            let mut app = App::start(StartServer::Ask, rt);
+            app.server_input.clear();
+            for kind in [KeyEventKind::Press, KeyEventKind::Release] {
+                let code = KeyCode::Char('a');
+                let key = KeyEvent::new_with_kind(code, KeyModifiers::NONE, kind);
+                app.handle_event(Event::Key(key));
+            }
+            assert_eq!(app.server_input.value(), "a");
+        });
+    }
+
+    #[test]
     fn switching_keeps_tokens_and_characters_with_their_server() {
         with_empty_storage(|rt| {
             let (first, _) = fake_server("Server Good");
@@ -323,22 +338,20 @@ mod tests {
     #[test]
     fn data_from_before_server_addresses_moves_to_the_default_server() {
         with_empty_storage(|_| {
-            let dirs =
-                directories::ProjectDirs::from("com", "webstriix", "cli-adventure-sheet").unwrap();
+            let folder = |var| {
+                std::path::PathBuf::from(std::env::var_os(var).unwrap()).join("cli-adventure-sheet")
+            };
+            let (config, cache, data) = (
+                folder("XDG_CONFIG_HOME"),
+                folder("XDG_CACHE_HOME"),
+                folder("XDG_DATA_HOME"),
+            );
             let id = uuid::Uuid::new_v4();
             for (dir, name, content) in [
-                (
-                    dirs.config_dir(),
-                    "session.json".to_string(),
-                    r#"{"token":"old"}"#,
-                ),
-                (
-                    dirs.config_dir(),
-                    format!("uses_{id}.json"),
-                    r#"{"Rage":2}"#,
-                ),
-                (dirs.cache_dir(), "characters.json".to_string(), "[]"),
-                (dirs.data_dir(), "builder_draft.json".to_string(), "{}"),
+                (&config, "session.json".to_string(), r#"{"token":"old"}"#),
+                (&config, format!("uses_{id}.json"), r#"{"Rage":2}"#),
+                (&cache, "characters.json".to_string(), "[]"),
+                (&data, "builder_draft.json".to_string(), "{}"),
             ] {
                 std::fs::create_dir_all(dir).unwrap();
                 std::fs::write(dir.join(name), content).unwrap();
@@ -353,7 +366,7 @@ mod tests {
                 assert!(storage.cache_path("characters.json").exists());
                 assert!(storage.draft_path().exists());
             }
-            assert!(!dirs.config_dir().join("session.json").exists());
+            assert!(!config.join("session.json").exists());
         });
     }
 

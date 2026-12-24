@@ -1,7 +1,8 @@
 name: Release
 
-# Tests every change. A tag such as v0.8.0 also publishes a GitHub release with
-# the program and sends the package to the AUR.
+# Tests every change and builds the program for Linux, Windows and macOS. A tag
+# such as v0.8.0 also publishes a GitHub release with the programs and sends the
+# packages to the AUR, Homebrew and Chocolatey.
 
 on:
   push:
@@ -55,6 +56,151 @@ jobs:
           name: dist
           path: dist
 
+  desktop-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Macs with Apple chips are scarce, and the next job needs one too.
+        os: [windows-2025, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --workspace --features headless
+
+  desktop:
+    name: desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            targets: x86_64-pc-windows-msvc
+            # Else a new computer needs the Visual C++ runtime first.
+            rustflags: -C target-feature=+crt-static
+          - os: macos-26
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            rustflags: ""
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_BUILD_RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: |
+          mkdir bin
+          for target in ${{ matrix.targets }}; do
+            cargo build --release --locked --target "$target"
+          done
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/${{ matrix.targets }}/release/cli_adventure_sheet.exe" bin/
+          else
+            # One program for Macs with Apple and with Intel processors.
+            lipo -create -output bin/cli_adventure_sheet target/*-apple-darwin/release/cli_adventure_sheet
+            # Without a certificate. The Intel half has no signature of its own.
+            codesign --force --sign - bin/cli_adventure_sheet
+            codesign --verify --verbose bin/cli_adventure_sheet
+            lipo -info bin/cli_adventure_sheet
+          fi
+
+      - run: bin/cli_adventure_sheet --help
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.os }}
+          path: bin
+
+  # On Linux, which has the tools for this. The names have no version, so that the
+  # links in the README always lead to the latest release.
+  archives:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bin-*
+          path: bin
+
+      - name: Pack
+        run: |
+          mkdir -p dist windows/cli_adventure_sheet macos/cli_adventure_sheet
+          cp bin/bin-windows-*/* README.md LICENSE windows/cli_adventure_sheet/
+          cp bin/bin-macos-*/* README.md LICENSE macos/cli_adventure_sheet/
+          packaging/third-party-licenses.sh x86_64-pc-windows-msvc > windows/cli_adventure_sheet/THIRD-PARTY-LICENSES.txt
+          packaging/third-party-licenses.sh aarch64-apple-darwin x86_64-apple-darwin > macos/cli_adventure_sheet/THIRD-PARTY-LICENSES
+          # Artifacts lose the permission to run.
+          chmod 755 macos/cli_adventure_sheet/cli_adventure_sheet
+          (cd windows && zip -r ../dist/cli_adventure_sheet-windows-x86_64.zip cli_adventure_sheet)
+          tar -C macos -czf dist/cli_adventure_sheet-macos-universal.tar.gz cli_adventure_sheet
+
+      - name: Fill in the packages
+        run: |
+          version=$(sed -n '/^name = "cli_adventure_sheet"$/{n;s/version = "\(.*\)"/\1/p}' Cargo.lock)
+          sum() { sha256sum "$1" | cut -d ' ' -f 1; }
+          mkdir -p packages/tools
+          sed "s/@VERSION@/$version/; s/@SHA256@/$(sum dist/cli_adventure_sheet-macos-universal.tar.gz)/" \
+            packaging/homebrew/cli-adventure-sheet.rb > packages/cli-adventure-sheet.rb
+          sed "s/@VERSION@/$version/" packaging/chocolatey/cli-adventure-sheet.nuspec > packages/cli-adventure-sheet.nuspec
+          cd packages/tools
+          cp ../../windows/cli_adventure_sheet/{cli_adventure_sheet.exe,THIRD-PARTY-LICENSES.txt} .
+          cp ../../LICENSE LICENSE.txt
+          sed "s/@VERSION@/$version/; s/@SHA256@/$(sum cli_adventure_sheet.exe)/" \
+            ../../packaging/chocolatey/VERIFICATION.txt > VERIFICATION.txt
+          ! grep -r @ --include='*.rb' --include='*.nuspec' --include=VERIFICATION.txt ..
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop
+          path: dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: packages
+
+  # Installs the packages the way people do, from files instead of the internet, so
+  # this also works before the release exists.
+  try-homebrew:
+    needs: archives
+    runs-on: macos-26
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "{desktop,packages}"
+          merge-multiple: true
+      - run: |
+          brew tap-new --no-git webstriiix/tap
+          sed "s|url \".*/|url \"file://$PWD/|" cli-adventure-sheet.rb > "$(brew --repository webstriiix/tap)/Formula/cli-adventure-sheet.rb"
+          brew install webstriiix/tap/cli-adventure-sheet
+          brew test webstriiix/tap/cli-adventure-sheet
+          cli-adventure-sheet --version
+
+  try-chocolatey:
+    needs: archives
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+      - run: |
+          choco pack
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          choco install cli-adventure-sheet --yes --source .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cli_adventure_sheet --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: chocolatey
+          path: "*.nupkg"
+
   package:
     needs: build
     runs-on: ubuntu-24.04
@@ -91,14 +237,15 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [test, package]
+    needs: [test, desktop-test, package, try-homebrew, try-chocolatey]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: aur
+          pattern: "{aur,desktop}"
+          merge-multiple: true
       - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
         env:
           GH_TOKEN: ${{ github.token }}
@@ -146,3 +293,66 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Update to ${GITHUB_REF_NAME#v}"
           git push origin HEAD:master
+
+  # Both use the environment that only accepts v* tags. See packaging/README.md.
+  homebrew:
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-24.04
+    environment: aur
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+
+      - name: Send the formula to the tap
+        env:
+          HOMEBREW_TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_KEY" ]; then
+            echo "::warning::HOMEBREW_TAP_KEY is not set, so Homebrew does not get this version."
+            exit 0
+          fi
+          ssh="$RUNNER_TEMP/ssh"
+          install -dm700 "$ssh"
+          (umask 077 && printf '%s\n' "$HOMEBREW_TAP_KEY" > "$ssh/key")
+          curl -fsS https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh/known_hosts"
+
+          git clone "git@github.com:$GITHUB_REPOSITORY_OWNER/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp packages/cli-adventure-sheet.rb tap/Formula/
+          cd tap
+          git add Formula
+          if git diff --cached --quiet; then
+            echo "The tap already has this version."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "cli-adventure-sheet ${GITHUB_REF_NAME#v}"
+          git push origin HEAD
+
+  chocolatey:
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: windows-2025
+    environment: aur
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: chocolatey
+
+      - name: Send the package to Chocolatey
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          if (-not $env:CHOCOLATEY_API_KEY) {
+            echo "::warning::CHOCOLATEY_API_KEY is not set, so Chocolatey does not get this version."
+            exit 0
+          }
+          choco push (Get-Item *.nupkg).Name --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
+          exit $LASTEXITCODE
