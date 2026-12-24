@@ -392,12 +392,7 @@ impl Worker {
             return;
         }
         self.rolls += 1;
-        self.dice = Some(Dice::roll(
-            request,
-            size,
-            self.look.theme.dice_size,
-            self.rolls,
-        ));
+        self.dice = Some(Dice::roll(request, size, self.look.theme.dice, self.rolls));
     }
 
     /// Apply what the roll changes, once.

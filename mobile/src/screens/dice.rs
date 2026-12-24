@@ -5,6 +5,7 @@ use adventure_sheet_dice::Part;
 use dioxus::prelude::*;
 use serde_json::{Value, json};
 
+use super::look::Lettering;
 use super::moment::{Moment, use_play};
 use super::{go_back, go_forward, use_roll, use_send};
 use crate::dice::{Dice, known_look};
@@ -61,18 +62,21 @@ pub fn DiceLayer(dice: Option<Dice>) -> Element {
     }));
     let still = serial == Some(settled());
     let play = use_play();
-    let natural = dice.as_ref().filter(|_| still).and_then(|dice| {
-        let attack = dice.request.damage_roll(false).is_some();
-        Some((dice.serial, dice.natural?, attack))
-    });
+    let natural = dice.as_ref().filter(|_| still);
+    let natural = natural.and_then(|dice| Some((dice.serial, dice.natural?)));
     use_effect(use_reactive!(|natural| match natural {
-        Some((_, 20, attack)) => play(Moment::Best { attack }),
-        Some((_, 1, _)) => play(Moment::Worst),
+        Some((_, 20)) => play(Moment::Best),
+        Some((_, 1)) => play(Moment::Worst),
         _ => {}
     }));
     rsx! {
         div {
-            class: if serial.is_some() { "dice open" } else { "dice" },
+            class: match (serial, natural) {
+                (None, _) => "dice",
+                (_, Some((_, 20))) => "dice open natural-20",
+                (_, Some((_, 1))) => "dice open natural-1",
+                _ => "dice open",
+            },
             aria_hidden: serial.is_none(),
             canvas {
                 id: "dice-table",
@@ -103,7 +107,7 @@ fn RollResult(dice: Dice, still: bool, onskip: Callback<()>) -> Element {
     let Dice { request, .. } = &dice;
     if !still {
         return rsx! {
-            div { class: "dice-result", role: "status",
+            div { class: "dice-result rolling", role: "status",
                 h2 { "{request.title}" }
                 p { class: "dice-sum quiet", "Rolling…" }
                 p { class: "quiet", {about(request)} }
@@ -128,6 +132,14 @@ fn RollResult(dice: Dice, still: bool, onskip: Callback<()>) -> Element {
         move |_| roll(request.clone())
     };
     let critical = dice.natural == Some(20);
+    // Large words, for the themes that show them.
+    let verdict = match dice.natural {
+        Some(20) if request.damage_roll(true).is_some() => "Critical!",
+        Some(20) => "Natural 20!",
+        Some(1) => "Fumble",
+        _ => "",
+    };
+    let total = dice.total.to_string().replace('-', "−");
     // A critical hit has only one kind of damage.
     let damage = [(false, "Damage"), (true, "Critical")]
         .into_iter()
@@ -136,6 +148,11 @@ fn RollResult(dice: Dice, still: bool, onskip: Callback<()>) -> Element {
     rsx! {
         div { class: "dice-result",
             h2 { "{request.title}" }
+            if !verdict.is_empty() {
+                p { class: "dice-verdict", aria_hidden: true, Lettering { text: verdict } }
+            }
+            // The sum has it too.
+            p { class: "dice-total", aria_hidden: true, Lettering { text: total } }
             p { class: "dice-sum", role: "status",
                 for (i, part) in dice.sum.iter().enumerate() {
                     match part {

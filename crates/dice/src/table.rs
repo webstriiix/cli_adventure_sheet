@@ -36,8 +36,6 @@ pub struct Surface {
     /// Part of the screen that the dice go around: its top left corner and size.
     /// It has to lie in the bottom right corner. Without a size there is none.
     pub panel: (Vec2, Vec2),
-    /// How much larger than normal a few dice may be. Many dice need the room.
-    pub largest: f32,
 }
 
 impl Surface {
@@ -49,7 +47,7 @@ impl Surface {
         } else {
             (self.size.y * 0.085).min(self.size.x * 0.055)
         };
-        normal * (8.0 / dice.max(1) as f32).sqrt().min(self.largest)
+        normal * (8.0 / dice.max(1) as f32).sqrt().min(1.0)
     }
 }
 

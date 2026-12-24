@@ -8,7 +8,6 @@ fn surface() -> Surface {
     Surface {
         size: Vec2::new(1600.0, 900.0),
         panel: (Vec2::new(960.0, 760.0), Vec2::new(640.0, 140.0)),
-        largest: 1.0,
     }
 }
 
@@ -79,18 +78,11 @@ fn a_throw_does_not_take_long() {
 
 #[test]
 fn dice_roll_on_a_phone_too() {
-    for (expr, times, largest) in [
-        ("d20", 10, 1.0),
-        ("d20", 10, 2.0),
-        ("2d20kh1", 5, 2.0),
-        ("d4+d6+d8+d10+d12+d20", 3, 2.0),
-        ("20d6", 1, 2.0),
-    ] {
-        let phone = Surface {
-            size: Vec2::new(412.0, 660.0),
-            panel: (Vec2::ZERO, Vec2::ZERO),
-            largest,
-        };
+    let phone = Surface {
+        size: Vec2::new(412.0, 660.0),
+        panel: (Vec2::ZERO, Vec2::ZERO),
+    };
+    for (expr, times) in [("d20", 10), ("d4+d6+d8+d10+d12+d20", 3), ("20d6", 1)] {
         for _ in 0..times {
             let (rolled, throw) = throw(expr, phone);
             let frames: Vec<_> = throw.frames().collect();

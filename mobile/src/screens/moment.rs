@@ -14,10 +14,8 @@ pub enum Moment {
     },
     /// Hit points won or lost.
     Hit(i32),
-    /// A natural 20.
-    Best {
-        attack: bool,
-    },
+    /// A natural 20. The words for it are part of the roll, like those for a 1.
+    Best,
     /// A natural 1.
     Worst,
     Rest {
@@ -33,7 +31,7 @@ impl Moment {
             Self::Turn { forward: false } => "moment turn back-turn",
             Self::Hit(points) if points < 0 => "moment damage-taken",
             Self::Hit(_) => "moment healed",
-            Self::Best { .. } => "moment best",
+            Self::Best => "moment best",
             Self::Worst => "moment worst",
             Self::Rest { .. } => "moment rest",
         }
@@ -41,11 +39,8 @@ impl Moment {
 
     fn text(self) -> String {
         match self {
-            Self::Turn { .. } => String::new(),
+            Self::Turn { .. } | Self::Best | Self::Worst => String::new(),
             Self::Hit(points) => format!("{points:+}").replace('-', "−"),
-            Self::Best { attack: true } => "Critical!".into(),
-            Self::Best { attack: false } => "Natural 20!".into(),
-            Self::Worst => "Natural 1".into(),
             Self::Rest { long: true } => "Long rest".into(),
             Self::Rest { long: false } => "Short rest".into(),
         }
@@ -56,7 +51,7 @@ impl Moment {
         match self {
             Self::Turn { .. } => 700,
             Self::Hit(_) => 1100,
-            Self::Best { .. } | Self::Worst => 2400,
+            Self::Best | Self::Worst => 1400,
             Self::Rest { .. } => 1900,
         }
     }

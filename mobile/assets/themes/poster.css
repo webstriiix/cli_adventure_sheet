@@ -40,13 +40,15 @@
   isolation: isolate;
   background: var(--accent);
 
-  /* The dice: white paper, and the second kind of a roll in the class color. */
-  --die: #fff;
-  --die-ink: #000;
-  --die-line: var(--accent);
-  --die-two: var(--accent);
-  --die-two-ink: #fff;
-  --die-two-line: #fff;
+  /* The dice: the class color, with the result on white. */
+  --die: var(--accent);
+  --die-deep: var(--deep);
+  --die-dark: #141414;
+  --die-ink: #fff;
+  --die-line: #fff;
+  --die-top: #fff;
+  --die-top-ink: #000;
+  --die-font: Anton, sans-serif;
 }
 .app[data-class="artificer"] { --accent: #a34700; }
 .app[data-class="barbarian"] { --accent: #1440d8; }
@@ -334,9 +336,9 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
 .character-hp { font: italic 900 25px/1 "Barlow Condensed", sans-serif; }
 .centered h1 { font-size: 34px; rotate: -4deg; }
 
-/* ── White paper from below: popups and results ───────────────────────── */
+/* ── White paper from below ───────────────────────── */
 
-.dialog, .dice-result {
+.dialog {
   --text: #000;
   --quiet: #333;
   --good: #000;
@@ -348,7 +350,7 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
   background: #fff;
   color: #000;
 }
-.dialog .quiet, .dice-result .quiet, .dialog .check { color: var(--quiet); }
+.dialog .quiet, .dialog .check { color: var(--quiet); }
 .dialog { padding-top: 46px; clip-path: polygon(0 26px, 34% 8px, 38% 20px, 100% 0, 100% 100%, 0 100%); animation: poster-up .26s var(--hop); }
 @keyframes poster-up { from { transform: translateY(60%) rotate(5deg); } }
 .dialog h2 { font: 400 29px/1.15 Anton, sans-serif; rotate: -1.5deg; }
@@ -367,31 +369,136 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
 .picker .plain:disabled { background: none; }
 .dialog-hp strong { font: 400 44px/1 Anton, sans-serif; }
 
-/* Rays, and a black strip that the dice roll over. */
-.dice.open {
-  background: repeating-conic-gradient(from 4deg at 50% 38%, var(--accent) 0 9deg, var(--deep) 9deg 18deg);
-}
+/* ── A roll: rays, and a black strip with large dice ──────────────────── */
+
+.dice.open { background: var(--accent); overflow: hidden; }
 .app:not(.calm) .dice.open { animation: poster-open .23s cubic-bezier(.3, 0, .2, 1); }
 @keyframes poster-open {
   from { clip-path: polygon(0 52%, 100% 40%, 100% 42%, 0 54%); }
   to { clip-path: polygon(0 0, 100% -20%, 100% 100%, 0 120%); }
 }
+.dice.open::after {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  top: 42%;
+  left: 50%;
+  width: 240vmax;
+  height: 240vmax;
+  margin: -120vmax;
+  background: repeating-conic-gradient(#000 0 7deg, transparent 7deg 18deg);
+}
+.app:not(.calm) .dice.open::after { animation: poster-spin 24s linear infinite; }
+@keyframes poster-spin { to { transform: rotate(360deg); } }
 .dice.open::before {
   content: "";
   position: absolute;
+  z-index: -1;
   inset: 0;
   background: #000;
-  clip-path: polygon(0 17%, 100% 9%, 100% 60%, 0 68%);
+  clip-path: polygon(0 24%, 100% 12%, 100% 66%, 0 77%);
 }
-.dice-result { padding-top: 22px; border: 0; clip-path: polygon(0 18px, 58% 4px, 62% 14px, 100% 0, 100% 100%, 0 100%); }
-.dice-result h2 { font: 400 20px/1.2 Anton, sans-serif; }
-.dice-sum { margin: 0; font: italic 900 27px/1.2 "Barlow Condensed", sans-serif; }
-.dice-sum strong { display: inline-block; padding: 0 10px; background: var(--accent); color: #fff; font: 400 42px/1.15 Anton, sans-serif; clip-path: polygon(6% 0, 100% 7%, 94% 100%, 0 93%); animation: poster-stamp .24s var(--hop); }
-.dice-sum em { font: 400 18px/1 Anton, sans-serif; }
-.dice-buttons button, .dice-result .wide { background-color: #000; color: #fff; }
-.dice-buttons .primary { background-color: var(--accent); }
-.dice-buttons .plain { background: none; color: #000; font: 600 18px/1 "Barlow Condensed", sans-serif; }
-@keyframes poster-stamp { from { opacity: 0; transform: scale(2.6) rotate(-14deg); } }
+#dice-table { height: 100%; }
+
+/* Only the buttons are in the way of a tap on the table. */
+.dice-result {
+  inset: 0;
+  max-width: none;
+  height: auto;
+  padding: 0 18px calc(20px + env(safe-area-inset-bottom));
+  overflow: hidden;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.dice-result button { pointer-events: auto; }
+.dice-result h2 {
+  position: absolute;
+  top: calc(6% + env(safe-area-inset-top));
+  left: 18px;
+  max-width: 88%;
+  margin: 0;
+  padding: 6px 22px 6px 14px;
+  background: #fff;
+  color: #000;
+  font: 400 clamp(22px, 3.7vh, 32px)/1.15 Anton, sans-serif;
+  text-align: left;
+  clip-path: polygon(0 0, 100% 10%, 96% 100%, 2% 90%);
+  rotate: -4deg;
+}
+.app:not(.calm) .rolling h2 { animation: poster-label .3s .09s var(--hop) backwards; }
+@keyframes poster-label { from { translate: -110% 0; } }
+/* Read aloud, but not shown: the dice say it. */
+.rolling p, .dice-sum em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dice-result .wide { margin-top: auto; background: #000; color: #fff; }
+
+.dice-total { display: block; margin: 61.5vh 0 0; font-size: clamp(46px, 9.6vh, 84px); line-height: 1; }
+.dice-total .cut i { line-height: 1.05; }
+.dice-sum {
+  align-self: center;
+  max-width: 92%;
+  margin: 8px 0 0;
+  padding: 4px 20px;
+  background: #000;
+  color: #fff;
+  font: italic 900 clamp(20px, 3.4vh, 30px)/1.2 "Barlow Condensed", sans-serif;
+  clip-path: polygon(2% 0, 100% 8%, 98% 100%, 0 92%);
+}
+.dice-sum strong { color: inherit; font: inherit; }
+.dice-sum small { color: #ccc; font-size: .75em; }
+.dice-result .quiet, .dice-result .half {
+  align-self: center;
+  margin: 6px 0 0;
+  padding: 1px 10px;
+  background: #000;
+  color: #fff;
+  font-size: 16px;
+}
+.dice-total, .dice-sum { animation: poster-stamp .23s cubic-bezier(.2, 1.5, .4, 1) backwards; }
+@keyframes poster-stamp { from { opacity: 0; transform: scale(3.2) rotate(-16deg); } }
+
+.dice-buttons { margin-top: 8px; }
+.dice-sum ~ .dice-buttons { margin-top: auto; }
+.dice-buttons ~ .dice-buttons { margin-top: 8px; }
+.dice-buttons button { min-height: 52px; background: #000; color: #fff; font: 400 21px/1 Anton, sans-serif; clip-path: var(--slab-two); }
+.dice-buttons .primary { background: #fff; color: #000; }
+.dice-buttons .plain { background: #000; color: #fff; font-size: 17px; }
+
+.dice-verdict {
+  position: absolute;
+  top: 19%;
+  left: 0;
+  right: 0;
+  display: block;
+  margin: 0;
+  font-size: clamp(38px, 14vw, 76px);
+  line-height: 1;
+  rotate: -7deg;
+}
+
+/* A natural 20: eyes pass by first, then everything lands at once. */
+.app:not(.calm) .natural-20 :is(.dice-total, .dice-sum) { animation-delay: .86s; }
+.app:not(.calm) .natural-20 .cut i { animation: poster-letter .24s .86s cubic-bezier(.2, 1.5, .4, 1) backwards; }
+.natural-20 .dice-verdict { font-size: clamp(34px, 12.5vw, 76px); }
+/* Two words. */
+.dice-verdict:has(.cut > span + span) { font-size: clamp(28px, 9.2vw, 64px); white-space: nowrap; }
+@keyframes poster-letter { from { opacity: 0; transform: scale(4) rotate(40deg); } }
+
+/* A natural 1: the color goes, and the screen cracks. */
+.natural-1.open { background: #444; }
+.natural-1.open::after { opacity: .4; }
+.app .natural-1.open::after { animation: none; }
+.natural-1 .cut i:nth-child(5n + 2) { background: #555; }
+.natural-1 .dice-result::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 830" preserveAspectRatio="none" fill="none" stroke="white" stroke-width="3"><path d="M195 330 150 250 170 180 90 110 60 0M170 180 230 120 220 40M195 330 270 300 300 210 390 170M195 330 120 380 90 470 0 500M90 470 130 560 70 700 90 830M195 330 250 420 230 500 320 600 300 720 390 800M230 500 170 600"/></svg>') center / 100% 100%;
+}
+.app:not(.calm) .natural-1 .dice-result::before { animation: poster-crack .42s ease-out both; }
+@keyframes poster-crack { from { clip-path: circle(0 at 50% 40%); } to { clip-path: circle(110% at 50% 40%); } }
+.app:not(.calm) .natural-1 .dice-verdict { animation: poster-drop .48s ease-in both; }
+@keyframes poster-drop { from { transform: translateY(-300px) rotate(20deg); } 70% { transform: translateY(14px) rotate(-6deg); } }
 
 .notice { padding: 12px 22px; background: #fff; color: #000; box-shadow: none; }
 
@@ -460,7 +567,7 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
 /* The numbers shake, not the page: a moved page would carry its fixed bars along. */
 .damage-taken b:nth-child(2) { inset: 0; background: var(--deep); animation: poster-flash .3s both; }
 @keyframes poster-flash { from { opacity: .85; } to { opacity: 0; } }
-.app:has(.damage-taken) .hp, .app:has(.damage-taken) .hero, .app:has(.worst) .dice-result { animation: poster-shake .36s; }
+.app:has(.damage-taken) .hp, .app:has(.damage-taken) .hero, .app:has(.worst) :is(#dice-table, .dice-result) { animation: poster-shake .36s; }
 @keyframes poster-shake {
   15% { transform: translate(9px, -5px) rotate(1deg); }
   30% { transform: translate(-9px, 5px) rotate(-1deg); }
@@ -468,23 +575,11 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
   70% { transform: translate(-5px, 3px); }
 }
 
-/* A natural 20: eyes, then the words with rays behind them. */
-/* Above the panel with the result, which stays readable. */
-.best, .worst { bottom: calc(232px + env(safe-area-inset-bottom)); }
-.best { animation: poster-leave .25s 2.1s both; }
-@keyframes poster-leave { to { opacity: 0; } }
+.app:has(.best) :is(#dice-table, .dice-result) { animation: poster-shake .36s .86s; }
+
+/* A natural 20: eyes over the dice. */
 .best b:nth-child(1) {
-  top: 30%;
-  left: 50%;
-  width: 1400px;
-  height: 1400px;
-  margin: -700px;
-  background: repeating-conic-gradient(var(--accent) 0 7deg, transparent 7deg 18deg);
-  animation: poster-rays 1.5s .85s cubic-bezier(.1, .8, .3, 1) both;
-}
-@keyframes poster-rays { from { opacity: 0; transform: scale(.05); } 25% { opacity: .85; } to { opacity: .55; transform: scale(1) rotate(16deg); } }
-.best b:nth-child(2) {
-  top: 24%;
+  top: 34%;
   left: 0;
   right: 0;
   height: 150px;
@@ -498,23 +593,7 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
   80% { transform: translateX(-3%); animation-timing-function: ease-in; }
   100% { transform: translateX(-110%); }
 }
-.best p { top: 24%; font-size: clamp(38px, 11.5vw, 76px); }
-.best .cut i, .rest .cut i { animation: poster-letter .26s .85s var(--hop) backwards; }
-:is(.best, .rest) .cut i:nth-child(3n + 2) { animation-delay: .92s; }
-:is(.best, .rest) .cut i:nth-child(3n) { animation-delay: .99s; }
-@keyframes poster-letter { from { opacity: 0; transform: scale(4) rotate(40deg); } }
-
-/* A natural 1: the color goes, and the screen cracks. */
-.worst { animation: poster-leave .25s 2.1s both; }
-.worst b:nth-child(1) {
-  inset: 0;
-  background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 830" preserveAspectRatio="none" fill="none" stroke="white" stroke-width="3"><path d="M195 330 150 250 170 180 90 110 60 0M170 180 230 120 220 0M195 330 270 300 300 210 390 170M195 330 120 380 90 470 0 500M90 470 130 560 70 700 90 830M195 330 250 420 230 500 320 600 300 720 390 800M230 500 170 600"/></svg>') center / 100% 100%;
-  animation: poster-crack .45s ease-out both;
-}
-@keyframes poster-crack { from { clip-path: circle(0 at 50% 40%); } to { clip-path: circle(110% at 50% 40%); } }
-.worst p { top: 24%; font-size: clamp(38px, 12vw, 76px); animation: poster-drop .48s ease-in both; }
-@keyframes poster-drop { from { transform: translateY(-300px) rotate(20deg); } 70% { transform: translateY(14px) rotate(-6deg); } }
-.worst .cut i:nth-child(5n + 2) { background: #555; }
+.rest .cut i { animation: poster-letter .26s .4s var(--hop) backwards; }
 
 /* A rest: night falls, and the moon comes up. */
 .rest { background: #000; animation: poster-night 1.9s both; }
@@ -534,11 +613,10 @@ main > .stats { border: 0; background: #000; clip-path: var(--slab); margin-bott
 }
 @keyframes poster-moon { from { transform: translate(-60px, 420px) rotate(-70deg); } }
 .rest p { top: 54%; font-size: clamp(40px, 13vw, 72px); }
-.rest .cut i { animation-delay: .4s; }
 .rest .cut i:nth-child(3n + 2) { animation-delay: .47s; }
 .rest .cut i:nth-child(3n) { animation-delay: .54s; }
 
-.calm .dialog, .calm .hp, .calm .dice-sum strong { animation: none !important; }
+.calm .dialog, .calm .hp, .calm .dice-total, .calm .dice-sum { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .app *, .app *::before, .app *::after { animation: none !important; transition: none !important; }

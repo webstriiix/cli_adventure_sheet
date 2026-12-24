@@ -2,9 +2,11 @@
 //
 // Messages from the app: { throw }, { look }, { skip: serial }, { clear: true }.
 // Messages to the app: { need: name of a look }, { done: serial }.
+//
+// The dice are solid ones that roll over a table, or paper ones on a stage. The
+// style sheet of the theme says what those of paper look like, in `--die...`.
 
 const NUMBERS = 8; // per die and step
-const EDGE = 16; // Width in pixels of the soft edge around the numbers.
 const LONGEST_FRAME = 0.05; // Seconds that one frame can leave out.
 
 const DIE_VERTEX = `
@@ -39,26 +41,13 @@ const DIE_VERTEX = `
 const DIE_PIXEL = `
   precision mediump float;
   uniform vec3 color;
-  uniform vec3 ink;
-  uniform vec3 line;
-  uniform float light;
-  uniform float paper; // 1.0 for flat sides with lines between them
-  uniform float bold;  // pixels
+  uniform float ink;
   uniform sampler2D numbers;
   varying vec3 facing;
   varying vec2 at;
-  varying float seam;
   void main() {
     vec3 n = normalize(facing);
-    float inside = (texture2D(numbers, at).r - 0.5) * ${EDGE}.0;
-    float number = clamp(inside + bold + 0.5, 0.0, 1.0);
-    if (paper > 0.5) {
-      float lit = max(dot(n, normalize(vec3(-0.45, 0.80, -0.40))), 0.0);
-      vec3 side = mix(color * mix(0.42, 1.0, lit * lit), ink, number);
-      gl_FragColor = vec4(mix(side, line, step(0.5, seam)) * light, 1.0);
-      return;
-    }
-    vec3 body = mix(color, ink, number);
+    vec3 body = mix(color, vec3(ink), texture2D(numbers, at).r);
     float lamp = max(dot(n, normalize(vec3(-0.45, 0.80, -0.40))), 0.0);
     float back = max(dot(n, normalize(vec3(0.70, 0.30, 0.65))), 0.0);
     vec3 light = vec3(0.34, 0.36, 0.42)
@@ -66,6 +55,44 @@ const DIE_PIXEL = `
       + back * vec3(0.10, 0.13, 0.20);
     float shine = pow(max(dot(n, normalize(vec3(-0.23, 0.95, -0.20))), 0.0), 40.0);
     gl_FragColor = vec4(body * light + shine * 0.16, 1.0);
+  }`;
+
+// Flat colors with lines between them. The side that faces the eye stands out.
+const PAPER_PIXEL = `
+  precision mediump float;
+  uniform vec3 top;
+  uniform vec3 topInk;
+  uniform vec3 bright;
+  uniform vec3 deep;
+  uniform vec3 dark;
+  uniform vec3 ink;
+  uniform vec3 line;
+  uniform float light;
+  uniform float outline; // 1.0 to draw only what is around the die
+  uniform vec2 tiles; // columns and rows of the texture
+  uniform vec2 zoom;  // of the numbers on the sides, and on top
+  uniform sampler2D numbers;
+  varying vec3 facing;
+  varying vec2 at;
+  varying float seam;
+  void main() {
+    if (outline > 0.5) {
+      gl_FragColor = vec4(line * light, 1.0);
+      return;
+    }
+    vec3 n = normalize(facing);
+    bool first = n.y > 0.93;
+    if (seam > 0.5) {
+      gl_FragColor = vec4((first ? topInk : line) * light, 1.0);
+      return;
+    }
+    float lit = dot(n, normalize(vec3(-0.50, 0.75, -0.70)));
+    vec3 side = first ? top : lit > 0.72 ? bright : lit > 0.3 ? deep : dark;
+    vec2 tile = at * tiles;
+    vec2 inside = (fract(tile) - 0.5) * (first ? zoom.y : zoom.x);
+    vec2 place = (floor(tile) + 0.5 + clamp(inside, -0.48, 0.48)) / tiles;
+    float number = texture2D(numbers, place).r;
+    gl_FragColor = vec4(mix(side, first ? topInk : ink, number) * light, 1.0);
   }`;
 
 const SHADOW_VERTEX = `
@@ -88,6 +115,21 @@ const SHADOW_PIXEL = `
     gl_FragColor = vec4(0.0, 0.0, 0.0, strength * smoothstep(0.0, 0.6, d));
   }`;
 
+// What a theme can set for dice of paper.
+const PAPER = {
+  top: ["--die-top", "#fff"],
+  topInk: ["--die-top-ink", "#000"],
+  bright: ["--die", "#d02030"],
+  deep: ["--die-deep", "#801020"],
+  dark: ["--die-dark", "#141414"],
+  ink: ["--die-ink", "#fff"],
+  line: ["--die-line", "#fff"],
+};
+// The colors go after a natural 1.
+const GREY = { bright: [0.47, 0.47, 0.47], deep: [0.2, 0.2, 0.2] };
+const OUTLINE = 1.025; // Size of the line around a die of paper.
+const TILE = 409; // Pixels per number on a die of paper.
+
 function bytes(text) {
   return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 }
@@ -107,6 +149,7 @@ class Table {
     this.gl = gl;
     this.looks = new Map();
     this.die = this.program(DIE_VERTEX, DIE_PIXEL);
+    this.paper = this.program(DIE_VERTEX, PAPER_PIXEL);
     this.shadow = this.program(SHADOW_VERTEX, SHADOW_PIXEL);
     this.square = this.buffer(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
     gl.enable(gl.BLEND);
@@ -141,23 +184,82 @@ class Table {
     return buffer;
   }
 
-  add({ name, vertices, width, height, numbers }) {
+  add({ name, vertices, width, height, numbers, labels, tiles, zoom }) {
     const gl = this.gl;
     const data = new Float32Array(bytes(vertices).buffer);
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(
-      gl.TEXTURE_2D, 0, gl.LUMINANCE, width, height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE,
-      bytes(numbers),
-    );
-    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) {
-      gl.texParameteri(gl.TEXTURE_2D, filter, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    if (labels) {
+      gl.texImage2D(
+        gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE,
+        this.written(labels, tiles),
+      );
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texImage2D(
+        gl.TEXTURE_2D, 0, gl.LUMINANCE, width, height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE,
+        bytes(numbers),
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     }
     for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) {
       gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
     }
-    this.looks.set(name, { buffer: this.buffer(data), count: data.length / 8, texture });
+    const count = data.length / 8;
+    this.looks.set(name, { buffer: this.buffer(data), count, texture, tiles, zoom });
+  }
+
+  /// The numbers of a die of paper, in the font of the theme.
+  written(labels, [columns, rows]) {
+    const page = document.createElement("canvas");
+    // Powers of two, which WebGL needs to draw it smaller without flicker.
+    const pixels = (tiles) => 2 ** Math.ceil(Math.log2(tiles * TILE));
+    page.width = pixels(columns);
+    page.height = pixels(rows);
+    const pen = page.getContext("2d");
+    pen.fillStyle = "#000";
+    pen.fillRect(0, 0, page.width, page.height);
+    pen.fillStyle = "#fff";
+    pen.textAlign = "center";
+    const [width, height] = [page.width / columns, page.height / rows];
+    for (const { tile, text, center: [x, y], angle, size } of labels) {
+      // Every tile is 100 wide and high.
+      pen.setTransform(width / 100, 0, 0, height / 100, (tile % columns) * width,
+        Math.floor(tile / columns) * height);
+      pen.translate(x * 100, y * 100);
+      pen.rotate(angle);
+      pen.font = `${size * 100}px ${this.font}`;
+      const { actualBoundingBoxAscent: above, actualBoundingBoxDescent: below } =
+        pen.measureText(text);
+      pen.fillText(text, 0, (above - below) / 2);
+    }
+    return page;
+  }
+
+  style(name, other) {
+    return getComputedStyle(this.canvas).getPropertyValue(name).trim() || other;
+  }
+
+  /// What the theme wants the dice of paper to look like now.
+  async dress() {
+    this.colors = {};
+    for (const [part, names] of Object.entries(PAPER)) {
+      this.pen.fillStyle = this.style(...names);
+      this.pen.fillRect(0, 0, 1, 1);
+      const color = this.pen.getImageData(0, 0, 1, 1).data;
+      this.colors[part] = Array.from(color.slice(0, 3), (v) => v / 255);
+    }
+    const font = this.style("--die-font", "sans-serif");
+    if (font === this.font) return;
+    this.font = font;
+    for (const [name, { zoom }] of this.looks) {
+      if (zoom) this.looks.delete(name);
+    }
+    const loaded = document.fonts.load(`64px ${font}`, "0123456789").catch(() => {});
+    await Promise.race([loaded, new Promise((done) => setTimeout(done, 300))]);
   }
 
   attributes(program, buffer, parts) {
@@ -187,31 +289,32 @@ class Table {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   }
 
-  /// A color of the theme, or null if it does not set this one.
-  color(name) {
-    const text = getComputedStyle(this.canvas).getPropertyValue(name).trim();
-    if (!text) return null;
-    this.pen.fillStyle = text;
-    this.pen.fillRect(0, 0, 1, 1);
-    return Array.from(this.pen.getImageData(0, 0, 1, 1).data.slice(0, 3), (v) => v / 255);
-  }
-
-  /// Gives the dice the colors of the theme. A theme that sets `--die` gets dice
-  /// of paper; the others get solid ones in the colors of the app.
-  dress(dice) {
-    const color = this.color("--die");
-    if (!color) {
-      return dice.map((die) => ({ ...die, ink: [die.ink, die.ink, die.ink], line: [0, 0, 0] }));
+  /// The dice of paper. `grey` takes their colors away.
+  drawPaper(size, dice, spots, atRest, grey) {
+    const gl = this.gl;
+    this.clear();
+    gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(this.paper.program);
+    gl.uniform2f(this.paper.uniform("size"), ...size);
+    const colors = grey && atRest ? { ...this.colors, ...GREY } : this.colors;
+    for (const [part, color] of Object.entries(colors)) {
+      gl.uniform3f(this.paper.uniform(part), ...color);
     }
-    const first = { color, ink: this.color("--die-ink"), line: this.color("--die-line") };
-    const other = {
-      color: this.color("--die-two"),
-      ink: this.color("--die-two-ink"),
-      line: this.color("--die-two-line"),
-    };
-    return dice.map((die) => {
-      const look = String(die.color) === String(dice[0].color) ? first : other;
-      return { ...die, ...look, rest: look.color, dim: die.kept ? 1 : 0.4, paper: 1, bold: 2 };
+    spots.forEach(([x, y, radius, height, ...rotation], i) => {
+      const { buffer, count, texture, tiles, zoom } = this.looks.get(dice[i].look);
+      this.attributes(this.paper, buffer, [["position", 3], ["normal", 3], ["uv", 2]]);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform4f(this.paper.uniform("rotation"), ...rotation);
+      gl.uniform2f(this.paper.uniform("tiles"), ...tiles);
+      gl.uniform2f(this.paper.uniform("zoom"), ...zoom);
+      gl.uniform1f(this.paper.uniform("light"), atRest && !dice[i].kept ? 0.4 : 1);
+      // A slightly larger one behind it leaves a line around the die.
+      for (const [outline, larger] of [[1, OUTLINE], [0, 1]]) {
+        gl.depthMask(!outline);
+        gl.uniform1f(this.paper.uniform("outline"), outline);
+        gl.uniform4f(this.paper.uniform("spot"), x, y, radius * larger, height);
+        gl.drawArrays(gl.TRIANGLES, 0, count);
+      }
     });
   }
 
@@ -240,18 +343,14 @@ class Table {
     gl.uniform2f(this.die.uniform("size"), ...size);
     spots.forEach(([x, y, radius, height, ...rotation], i) => {
       if (radius === 0) return;
-      const { look, color, ink, line, rest, dim = 1, paper = 0, bold = 0 } = dice[i];
+      const { look, color, ink, rest } = dice[i];
       const { buffer, count, texture } = this.looks.get(look);
       this.attributes(this.die, buffer, [["position", 3], ["normal", 3], ["uv", 2]]);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.uniform4f(this.die.uniform("spot"), x, y, radius, height);
       gl.uniform4f(this.die.uniform("rotation"), ...rotation);
       gl.uniform3f(this.die.uniform("color"), ...(atRest ? rest : color));
-      gl.uniform3f(this.die.uniform("ink"), ...ink);
-      gl.uniform3f(this.die.uniform("line"), ...line);
-      gl.uniform1f(this.die.uniform("light"), atRest ? dim : 1);
-      gl.uniform1f(this.die.uniform("paper"), paper);
-      gl.uniform1f(this.die.uniform("bold"), bold);
+      gl.uniform1f(this.die.uniform("ink"), ink);
       gl.drawArrays(gl.TRIANGLES, 0, count);
     });
   }
@@ -287,7 +386,7 @@ function missing() {
 
 function play(now) {
   if (!rolling || rolling.done) return;
-  const { serial, size, dice, frames, step } = rolling;
+  const { serial, size, dice, frames, step, paper, natural } = rolling;
   const last = frames.length / (dice.length * NUMBERS) - 1;
   try {
     if (missing()) {
@@ -301,7 +400,12 @@ function play(now) {
     if (rolling.skip) rolling.time = Infinity;
     const at = Math.min(rolling.time / step, last);
     rolling.done = at >= last;
-    table.draw(size, dice, between(frames, dice.length, at), rolling.done);
+    const spots = between(frames, dice.length, at);
+    if (paper) {
+      table.drawPaper(size, dice, spots, rolling.done, natural === 1);
+    } else {
+      table.draw(size, dice, spots, rolling.done);
+    }
   } catch (problem) {
     // The result counts, also without a picture.
     console.error("dice", problem);
@@ -328,17 +432,17 @@ while (true) {
   try {
     if (message.throw) {
       const thrown = JSON.parse(message.throw);
-      table ??= new Table(document.getElementById("dice-table"));
       rolling = {
         ...thrown,
-        dice: table.dress(thrown.dice),
         frames: new Float32Array(bytes(thrown.frames).buffer),
         time: 0,
         before: null,
         skip: false,
         done: false,
       };
+      table ??= new Table(document.getElementById("dice-table"));
       table.clear();
+      if (thrown.paper) await table.dress();
       ask();
     } else if (message.look) {
       table.add(JSON.parse(message.look));

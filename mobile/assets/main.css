@@ -1148,7 +1148,7 @@ textarea {
   overflow-x: clip;
 }
 
-.tab-title, .figure, .moment {
+.tab-title, .figure, .moment, .dice-total, .dice-verdict {
   display: none;
 }
 

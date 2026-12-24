@@ -9,6 +9,7 @@ pub use tinhorn_core::app::{App as Tray, Die};
 
 mod numerals;
 pub mod shape;
+pub mod stage;
 pub mod table;
 
 use shape::Kind;

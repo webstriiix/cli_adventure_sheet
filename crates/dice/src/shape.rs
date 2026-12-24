@@ -148,6 +148,18 @@ pub struct Triangles {
     pub uvs: Vec<[f32; 2]>,
 }
 
+/// A number on the texture. Lengths are parts of a tile, which shows one face.
+pub struct Label {
+    pub tile: usize,
+    pub text: String,
+    pub center: [f32; 2],
+    /// How far it is turned clockwise, in radians.
+    pub angle: f32,
+    /// The radius of the largest circle on a face, or the size of the font for one of the
+    /// three numbers on the face of a d4.
+    pub size: f32,
+}
+
 impl Shape {
     pub fn get(kind: Kind) -> Arc<Self> {
         static SHAPES: OnceLock<Mutex<HashMap<Kind, Arc<Shape>>>> = OnceLock::new();
@@ -256,6 +268,88 @@ impl Shape {
             .map_or(Quat::IDENTITY, |top| turned(to.normal, top))
     }
 
+    /// How to turn the die so that `value` faces the eye, which looks down along y,
+    /// and its number stands upright.
+    pub fn show(&self, value: u32) -> Quat {
+        let (normal, up) = if self.kind.sides == 4 {
+            // The three faces around a corner have its value next to it.
+            let corners = self.d4_corners();
+            let place = (value.clamp(1, 4) - 1) as usize;
+            let corner = corners[place].normalize();
+            let other = corners[(place + 1) % 4];
+            (corner, other.reject_from(corner).normalize())
+        } else {
+            let place = self.numbers.iter().position(|n| *n == value);
+            let face = &self.faces[place.unwrap_or(0)];
+            (face.normal, face.up)
+        };
+        let shown = Mat3::from_cols(Vec3::X, Vec3::NEG_Z, Vec3::Y);
+        let upright =
+            Quat::from_mat3(&(shown * Mat3::from_cols(up.cross(normal), up, normal).transpose()));
+        match self.faces.len() {
+            // Its front, with the value at the upper corner.
+            4 => Quat::from_rotation_x(-0.92) * upright,
+            // Straight from above, a cube would be a plain square.
+            6 => Quat::from_rotation_z(-0.17) * Quat::from_rotation_x(0.26) * upright,
+            _ => upright,
+        }
+    }
+
+    /// How far the die reaches from its center when it is turned like this, seen
+    /// from above.
+    pub fn width(&self, rotation: Quat) -> f32 {
+        let corners = self.faces.iter().flat_map(|face| &face.corners);
+        corners
+            .map(|corner| {
+                let corner = rotation * *corner;
+                Vec2::new(corner.x, corner.z).length()
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// The numbers on the texture, for a screen that writes them in a font of its own.
+    pub fn labels(&self) -> Vec<Label> {
+        let scale = 0.48 / self.reach();
+        let label = |tile: usize, text: u32, center: Vec2, size: f32| Label {
+            tile,
+            text: self.kind.label(text),
+            center: (center * scale + 0.5).to_array(),
+            angle: if center == Vec2::ZERO {
+                0.0
+            } else {
+                center.x.atan2(-center.y)
+            },
+            size: size * scale,
+        };
+        let faces = self.faces.iter().enumerate();
+        if self.kind.sides != 4 {
+            return faces
+                .map(|(i, face)| label(i, self.numbers[i], Vec2::ZERO, face.room))
+                .collect();
+        }
+        let corners = self.d4_corners();
+        faces
+            .flat_map(|(i, face)| {
+                let corners = corners.iter().enumerate();
+                corners.filter_map(move |(value, corner)| {
+                    let out = *corner - face.center;
+                    let flat = Vec2::new(out.dot(face.right()), -out.dot(face.up)) * 0.48;
+                    let here = out.dot(face.normal).abs() < 0.01;
+                    here.then(|| label(i, value as u32 + 1, flat, 0.95 * face.room))
+                })
+            })
+            .collect()
+    }
+
+    pub fn sides(&self) -> u32 {
+        self.kind.sides
+    }
+
+    /// Columns and rows of the texture.
+    pub fn tiles(&self) -> (u32, u32) {
+        (COLUMNS, (self.faces.len() as u32).div_ceil(COLUMNS))
+    }
+
     fn d4_corners(&self) -> [Vec3; 4] {
         let mut corners: Vec<Vec3> = Vec::new();
         for corner in self.faces.iter().flat_map(|f| &f.corners) {
@@ -274,6 +368,11 @@ impl Shape {
     }
 
     pub fn triangles(&self) -> Triangles {
+        self.triangles_with(BEVEL)
+    }
+
+    /// `bevel` is how much of a face its edges take.
+    pub fn triangles_with(&self, bevel: f32) -> Triangles {
         let mut out = Triangles {
             positions: Vec::new(),
             normals: Vec::new(),
@@ -283,7 +382,7 @@ impl Shape {
         let rows = (self.faces.len() as u32).div_ceil(COLUMNS);
         // Every face shrinks, and the gaps are closed with strips whose normals
         // change from one face to the next.
-        let shrunk = |face: &Face, corner: Vec3| corner.lerp(face.center, BEVEL);
+        let shrunk = |face: &Face, corner: Vec3| corner.lerp(face.center, bevel);
         let uv = |index: usize, point: Vec3| {
             let face = &self.faces[index];
             let offset = point - face.center;
@@ -355,19 +454,12 @@ impl Shape {
 
     /// Size of the texture in pixels.
     pub fn texture_size(&self) -> (u32, u32) {
-        let rows = (self.faces.len() as u32).div_ceil(COLUMNS);
-        (TILE * COLUMNS, TILE * rows)
+        let (columns, rows) = self.tiles();
+        (TILE * columns, TILE * rows)
     }
 
     /// How much of each pixel of the texture a number covers, 0 to 1.
     pub fn numbers_mask(&self) -> Vec<f32> {
-        self.numbers_edge(1.0)
-    }
-
-    /// Like `numbers_mask`, but the edge of a number is `softness` pixels wide.
-    /// Its middle, 0.5, is where the number ends, so numbers can be drawn bolder
-    /// later.
-    pub fn numbers_edge(&self, softness: f32) -> Vec<f32> {
         let (width, height) = self.texture_size();
         let mut mask = vec![0.0f32; (width * height) as usize];
         let reach = self.reach();
@@ -413,8 +505,7 @@ impl Shape {
                         let point = ((tile - 0.5) / 0.48 * reach - center) / size;
                         // Undo the rotation of the number.
                         let point = Vec2::new(point.dot(top.perp()), -point.dot(top));
-                        let cover =
-                            (0.5 - numeral.distance(point) * pixels / softness).clamp(0.0, 1.0);
+                        let cover = (0.5 - numeral.distance(point) * pixels).clamp(0.0, 1.0);
                         let i = ((origin.1 + y) * width + origin.0 + x) as usize;
                         mask[i] = mask[i].max(cover);
                     }

@@ -205,7 +205,6 @@ fn surface() -> Surface {
     Surface {
         size: glam::Vec2::new(1600.0, 900.0),
         panel: (glam::Vec2::new(960.0, 760.0), glam::Vec2::new(640.0, 140.0)),
-        largest: 1.0,
     }
 }
 

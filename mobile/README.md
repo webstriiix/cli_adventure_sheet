@@ -40,10 +40,13 @@ All themes share the same screens. A theme is a style sheet and an entry in
    [`src/screens/moment.rs`](src/screens/moment.rs). Each has four empty `b`
    elements to shape, and most have a text. Without rules they stay hidden.
 
-5. The 3D dice are red, blue and so on by themselves. Set `--die`, `--die-ink`, and
-   `--die-line` for flat dice in colors of your own, and `--die-two`,
-   `--die-two-ink`, and `--die-two-line` for the second kind of dice in a roll.
-   `dice_size` in `THEMES` is how large a single die may be.
+5. Choose how the 3D dice are shown with `dice` in `THEMES`. `DiceShow::Table` rolls
+   solid dice over the screen, above a panel with the result. `DiceShow::Stage` turns
+   large dice of paper to the player. Their colors are `--die`, `--die-deep`, and
+   `--die-dark` for the sides, `--die-top` for the side with the result, `--die-ink`,
+   `--die-top-ink`, and `--die-line`. `--die-font` is the font of their numbers.
+   They stop a bit above the middle of `#dice-table`, so make that as high as the
+   screen, and place `.dice-total` and `.dice-verdict`, which only this kind needs.
 
 Only add fonts, drawings, and names that may be shared freely.
 
