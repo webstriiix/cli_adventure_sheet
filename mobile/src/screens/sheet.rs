@@ -1,11 +1,12 @@
 //! The open character: the bar with its name and hit points, the tabs, and the
 //! first tab.
 
+use adventure_sheet_core::sheet::dice::RollRequest;
 use dioxus::prelude::*;
 
 use super::popup::{Popup, PopupLayer};
 use super::tabs::{ActionsTab, FeaturesTab, InventoryTab, MoreTab, SpellsTab};
-use super::{Open, go_back, use_send};
+use super::{Open, go_back, use_roll, use_send};
 use crate::view::{Bonus, Sheet, Training};
 use crate::worker::Command;
 
@@ -55,8 +56,16 @@ impl Tab {
     }
 }
 
+/// A d20, on a grid of 24 by 24.
+const DIE_ICON: &str = "M12 2L21 7V17L12 22L3 17V7ZM12 7L17 15.5H7ZM12 2V7M21 7L12 7L3 7M3 17L7 15.5M21 17L17 15.5M12 22L7 15.5M12 22L17 15.5M3 7L7 15.5M21 7L17 15.5";
+
 #[component]
-pub fn SheetScreen(sheet: Sheet, saved_copy: Option<String>, busy: bool) -> Element {
+pub fn SheetScreen(
+    sheet: Sheet,
+    saved_copy: Option<String>,
+    roll_log: Vec<String>,
+    busy: bool,
+) -> Element {
     let open = use_context::<Open>();
     let mut tab = use_signal(|| Tab::Stats);
     let hp = sheet.hp;
@@ -70,6 +79,12 @@ pub fn SheetScreen(sheet: Sheet, saved_copy: Option<String>, busy: bool) -> Elem
                 p { class: "quiet",
                     {saved_copy.unwrap_or_else(|| format!("Level {} · {}", sheet.level, sheet.classes))}
                 }
+            }
+            button {
+                class: "bar-dice",
+                aria_label: "Roll dice",
+                onclick: move |_| open.show(Popup::Dice),
+                svg { view_box: "0 0 24 24", path { d: DIE_ICON } }
             }
             if tab() != Tab::Stats {
                 button {
@@ -123,7 +138,7 @@ pub fn SheetScreen(sheet: Sheet, saved_copy: Option<String>, busy: bool) -> Elem
                 }
             }
         }
-        PopupLayer { sheet, locked }
+        PopupLayer { sheet, roll_log, locked }
     }
 }
 
@@ -131,7 +146,14 @@ pub fn SheetScreen(sheet: Sheet, saved_copy: Option<String>, busy: bool) -> Elem
 fn StatsTab(sheet: Sheet, locked: bool) -> Element {
     let send = use_send();
     let open = use_context::<Open>();
+    let roll = use_roll();
     let hp = sheet.hp;
+    let hit_dice = sheet
+        .hit_dice
+        .iter()
+        .map(|dice| format!("{}/{} d{}", dice.left, dice.total, dice.die))
+        .collect::<Vec<_>>()
+        .join(" · ");
     let about = [&sheet.species, &sheet.background_name]
         .into_iter()
         .filter(|text| !text.is_empty())
@@ -165,6 +187,12 @@ fn StatsTab(sheet: Sheet, locked: bool) -> Element {
                 h2 { "Death saves" }
                 DeathSaves { name: "Successes", marked: sheet.death_saves.0, success: true, locked }
                 DeathSaves { name: "Failures", marked: sheet.death_saves.1, success: false, locked }
+                button {
+                    class: "primary wide",
+                    disabled: locked,
+                    onclick: move |_| roll(sheet.death_save_roll.clone()),
+                    "Roll a death save"
+                }
             }
         }
 
@@ -174,6 +202,7 @@ fn StatsTab(sheet: Sheet, locked: bool) -> Element {
                 name: "Initiative",
                 value: sheet.initiative.clone(),
                 note: sheet.initiative_advantage.then(|| "advantage".to_string()),
+                roll: sheet.initiative_roll.clone(),
             }
             Stat { name: "Speed", value: sheet.speed.to_string(), note: "feet".to_string() }
             Stat { name: "Proficiency", value: sheet.proficiency_bonus.clone() }
@@ -188,9 +217,11 @@ fn StatsTab(sheet: Sheet, locked: bool) -> Element {
                 span { class: "label", "Inspiration" }
                 if sheet.inspiration { "★ Ready" } else { "☆ None" }
             }
-            div { class: "hit-dice",
+            button {
+                class: "hit-dice",
+                onclick: move |_| open.show(Popup::HitDice),
                 span { class: "label", "Hit dice" }
-                {sheet.hit_dice.join(" · ")}
+                "{hit_dice}"
             }
         }
         button {
@@ -223,7 +254,12 @@ fn StatsTab(sheet: Sheet, locked: bool) -> Element {
                 for ability in sheet.abilities {
                     li { key: "{ability.name}",
                         span { class: "label", "{ability.name}" }
-                        strong { "{ability.modifier}" }
+                        button {
+                            class: "bonus-roll",
+                            aria_label: "Roll {ability.roll.title} {ability.modifier}",
+                            onclick: move |_| roll(ability.roll.clone()),
+                            "{ability.modifier}"
+                        }
                         span { class: "score", "{ability.score}" }
                     }
                 }
@@ -252,12 +288,27 @@ fn StatsTab(sheet: Sheet, locked: bool) -> Element {
 }
 
 #[component]
-fn Stat(name: &'static str, value: String, note: Option<String>) -> Element {
+fn Stat(
+    name: &'static str,
+    value: String,
+    note: Option<String>,
+    roll: Option<RollRequest>,
+) -> Element {
+    let send_roll = use_roll();
     rsx! {
         div {
             dt { "{name}" }
             dd {
-                "{value}"
+                if let Some(request) = roll {
+                    button {
+                        class: "bonus-roll",
+                        aria_label: "Roll {request.title} {value}",
+                        onclick: move |_| send_roll(request.clone()),
+                        "{value}"
+                    }
+                } else {
+                    "{value}"
+                }
                 if let Some(note) = note {
                     small { "{note}" }
                 }
@@ -291,6 +342,7 @@ fn BonusList(
     rows: Vec<Bonus>,
     #[props(default)] with_ability: bool,
 ) -> Element {
+    let roll = use_roll();
     rsx! {
         ul { class: "bonuses {class}",
             for row in rows {
@@ -308,7 +360,16 @@ fn BonusList(
                     if with_ability {
                         span { class: "quiet", "{row.ability}" }
                     }
-                    strong { "{row.bonus}" }
+                    if let Some(request) = row.roll {
+                        button {
+                            class: "bonus-roll",
+                            aria_label: "Roll {request.title} {row.bonus}",
+                            onclick: move |_| roll(request.clone()),
+                            "{row.bonus}"
+                        }
+                    } else {
+                        strong { "{row.bonus}" }
+                    }
                 }
             }
         }

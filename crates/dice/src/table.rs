@@ -1,4 +1,4 @@
-//! Dice that roll over the whole app and bounce off the edges of the terminal.
+//! Dice that roll over the whole app and bounce off the edges of the screen.
 //!
 //! `tinhorn-core` decides what is rolled, but its tray has a fixed size, so the
 //! throw is simulated here. It is simulated in full before the first frame: the
@@ -9,9 +9,10 @@ use rapier3d::prelude::*;
 use tinhorn_core::app::Die;
 use tinhorn_core::dice_geom::mesh_for;
 
-use crate::dice_scene::shape::{Kind, Shape};
+use crate::shape::{Kind, Shape};
 
-const STEP: f32 = 1.0 / 60.0;
+/// Seconds between two steps of a throw.
+pub const STEP: f32 = 1.0 / 60.0;
 /// A throw is cut off after this many steps.
 const MAX_STEPS: usize = 60 * 6;
 /// Throws tried until every die lies flat on the table by itself.
@@ -32,14 +33,19 @@ const SPEED: f32 = 5.5;
 pub struct Surface {
     pub size: Vec2,
     /// Part of the screen that the dice go around: its top left corner and size.
-    /// It has to lie in the bottom right corner.
+    /// It has to lie in the bottom right corner. Without a size there is none.
     pub panel: (Vec2, Vec2),
 }
 
 impl Surface {
     /// Radius of a die on the table. Many dice are smaller.
     fn radius(&self, dice: usize) -> f32 {
-        let normal = (self.size.y * 0.085).min(self.size.x * 0.055);
+        let normal = if self.size.x < self.size.y {
+            // A phone, which is held closer.
+            self.size.x * 0.1
+        } else {
+            (self.size.y * 0.085).min(self.size.x * 0.055)
+        };
         normal * (8.0 / dice.max(8) as f32).sqrt()
     }
 }
@@ -51,6 +57,8 @@ pub struct Spot {
     pub center: Vec2,
     /// Radius in pixels, larger the closer the die is to the eye.
     pub radius: f32,
+    /// Height of the center above the table, in radii of a die on it.
+    pub height: f32,
     /// As seen from the eye, which looks straight down only at the middle.
     pub rotation: Quat,
 }
@@ -136,7 +144,6 @@ impl Throw {
         let at = (self.time / STEP).min(last as f32);
         let (from, part) = (at as usize, at.fract());
         let to = (from + 1).min(last);
-        let eye = eye(self.surface, self.radius);
         // Only different from 1 after the window changed its size.
         let stretch = size / self.surface.size;
         self.steps[from]
@@ -144,18 +151,36 @@ impl Throw {
             .zip(&self.steps[to])
             .zip(&self.turns)
             .map(|((a, b), turn)| {
-                let position = a.0.lerp(b.0, part);
-                let rotation = a.1.slerp(b.1, part);
-                let magnify = magnify(position.y, eye);
-                let flat = Vec2::new(position.x, position.z) * magnify * self.radius;
-                let ray = (position - Vec3::Y * eye).normalize();
+                let pose = (a.0.lerp(b.0, part), a.1.slerp(b.1, part));
+                let spot = self.spot(pose, *turn);
                 Spot {
-                    center: (self.surface.size / 2.0 + flat) * stretch,
-                    radius: self.radius * magnify,
-                    rotation: Quat::from_rotation_arc(ray, Vec3::NEG_Y) * rotation * *turn,
+                    center: spot.center * stretch,
+                    ..spot
                 }
             })
             .collect()
+    }
+
+    /// The dice in every step, for a screen that plays the throw back itself.
+    /// Dice that are not on the table yet are left out at the end.
+    pub fn frames(&self) -> impl Iterator<Item = Vec<Spot>> {
+        self.steps.iter().map(|step| {
+            let dice = step.iter().zip(&self.turns);
+            dice.map(|(pose, turn)| self.spot(*pose, *turn)).collect()
+        })
+    }
+
+    fn spot(&self, (position, rotation): Pose, turn: Quat) -> Spot {
+        let eye = eye(self.surface, self.radius);
+        let magnify = magnify(position.y, eye);
+        let flat = Vec2::new(position.x, position.z) * magnify * self.radius;
+        let ray = (position - Vec3::Y * eye).normalize();
+        Spot {
+            center: self.surface.size / 2.0 + flat,
+            radius: self.radius * magnify,
+            height: position.y,
+            rotation: Quat::from_rotation_arc(ray, Vec3::NEG_Y) * rotation * turn,
+        }
     }
 }
 
@@ -434,5 +459,5 @@ fn simulate(
 }
 
 #[cfg(test)]
-#[path = "dice_table_tests.rs"]
+#[path = "table_tests.rs"]
 mod tests;

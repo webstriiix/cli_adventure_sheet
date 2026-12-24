@@ -4,13 +4,12 @@
 //! The physics and the random numbers come from `tinhorn-core`. The values are
 //! drawn before the dice move, so the animation never changes a result.
 
+use adventure_sheet_dice::shape::turns;
+use adventure_sheet_dice::table::{Surface, Throw};
+use adventure_sheet_dice::{Rolled, Tray, can_roll, natural, settle};
 use glam::Quat;
-use tinhorn_core::app::{App as Tray, Die};
-use tinhorn_core::parse;
 
 use crate::app::App;
-use crate::app::dice_table::{Surface, Throw};
-use crate::dice_scene::shape::{Kind, Shape};
 use adventure_sheet_core::sheet::actions_view::ActionRow;
 pub use adventure_sheet_core::sheet::dice::{D20Mode, RollKind, RollRequest};
 
@@ -20,21 +19,8 @@ const LOG_LEN: usize = 5;
 const ZOOM_SECS: f32 = 0.6;
 /// Longest part of a throw, in seconds, that one frame can leave out.
 const MAX_TICK: f32 = 0.05;
-/// Longest roll in simulation steps. The simulation stops every die after 8
-/// seconds; exploding dice can follow one another.
-const MAX_STEPS: usize = 40_000;
 
 // ── The roll on the table ────────────────────────────────────────────────────
-
-/// Roll until all dice lie still.
-fn settle(tray: &mut Tray) {
-    for _ in 0..MAX_STEPS {
-        if tray.all_settled() {
-            break;
-        }
-        tray.update(tinhorn_core::physics::STEP);
-    }
-}
 
 /// A roll in progress or finished, shown in a popup.
 pub struct DiceTray {
@@ -57,17 +43,9 @@ pub struct DiceTray {
 impl DiceTray {
     pub fn new(request: RollRequest) -> Self {
         let seed = uuid::Uuid::new_v4().as_u64_pair().0;
-        // The same seed rolls the same way, so a second tray tells how the dice
-        // will lie.
-        let mut ahead = Tray::with_seed(request.expr(), seed);
-        settle(&mut ahead);
-        let turn = |die: &Die| {
-            let shape = Shape::get(Kind::new(die.sides, die.final_value));
-            shape.turn(die.final_value, die.rot)
-        };
         Self {
             tray: Tray::with_seed(request.expr(), seed),
-            turns: ahead.dice.iter().map(turn).collect(),
+            turns: turns(&request.expr(), seed),
             request,
             zoom: 0.0,
             finished: false,
@@ -79,11 +57,7 @@ impl DiceTray {
     /// A roll over the whole app.
     pub fn over_app(request: RollRequest, surface: Surface) -> Self {
         let seed = uuid::Uuid::new_v4().as_u64_pair().0;
-        let mut tray = Tray::with_seed(request.expr(), seed);
-        let thrown = tray.dice.len();
-        settle(&mut tray);
-        tray.take_sounds();
-        tray.particles.clear();
+        let Rolled { tray, thrown } = Rolled::new(request.expr(), seed);
         let throw = Throw::new(&tray.dice, thrown, surface, seed);
         Self {
             tray,
@@ -105,11 +79,7 @@ impl DiceTray {
         if !self.request.is_d20() {
             return None;
         }
-        self.tray
-            .dice
-            .iter()
-            .find(|d| d.kept)
-            .map(|d| d.final_value)
+        natural(&self.tray)
     }
 
     pub fn is_critical(&self) -> bool {
@@ -160,7 +130,7 @@ impl App {
     pub fn roll_choices(&self, query: &str) -> Vec<RollRequest> {
         let query = query.trim();
         let mut choices = Vec::new();
-        if parse::parse(query).is_ok() {
+        if can_roll(query) {
             choices.push(RollRequest::new("Roll", RollKind::Custom(query.into())));
         }
         choices.extend(self.core.roll_choices(query));
@@ -216,17 +186,9 @@ impl App {
     /// Roll the damage of the attack on the table.
     pub fn roll_damage(&mut self, critical: bool) {
         let Some(tray) = &self.dice else { return };
-        let Some(mut damage) = tray.request.damage.clone() else {
-            return;
-        };
-        let name = tray.request.title.trim_end_matches(" attack");
-        let title = if critical {
-            damage.double_dice();
-            format!("{name} critical damage")
-        } else {
-            format!("{name} damage")
-        };
-        self.start_roll(RollRequest::new(title, RollKind::Damage(damage)));
+        if let Some(request) = tray.request.damage_roll(critical) {
+            self.start_roll(request);
+        }
     }
 
     /// Whether the screen has to be drawn again without a key press.

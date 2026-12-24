@@ -18,7 +18,6 @@ use adventure_sheet_core::sheet::actions_view::ActionsSubTab;
 mod builder_ui;
 mod characters;
 pub mod dice;
-pub mod dice_table;
 pub mod events;
 mod pickers;
 pub mod server;

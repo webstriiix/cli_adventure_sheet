@@ -1,17 +1,4 @@
-use tinhorn_core::app::App as Tray;
-
 use super::*;
-use crate::app::dice::{D20Mode, DiceTray, RollKind, RollRequest};
-
-fn roll(expr: &str) -> DiceTray {
-    DiceTray::new(RollRequest {
-        title: String::new(),
-        kind: RollKind::Custom(expr.into()),
-        mode: D20Mode::Normal,
-        note: String::new(),
-        damage: None,
-    })
-}
 
 /// Moves on by uneven frames, as on a real screen.
 fn settle(tray: &mut Tray) {
@@ -31,11 +18,12 @@ fn the_rolled_value_ends_up_on_top() {
     for expr in [
         "d4", "d6", "d8", "d10", "d12", "d20", "d100", "d3", "2d20kl1", "6d6!", "8d8+4d10",
     ] {
-        for _ in 0..25 {
-            let mut dice = roll(expr);
-            settle(&mut dice.tray);
-            assert_eq!(dice.turns.len(), dice.tray.dice.len());
-            for (die, turn) in dice.tray.dice.iter().zip(&dice.turns) {
+        for seed in 0..25 {
+            let mut tray = Tray::with_seed(expr.into(), seed);
+            let turns = turns(expr, seed);
+            settle(&mut tray);
+            assert_eq!(turns.len(), tray.dice.len());
+            for (die, turn) in tray.dice.iter().zip(&turns) {
                 let shape = Shape::get(Kind::new(die.sides, die.final_value));
                 let (top, height) = shape.on_top(die.rot * *turn);
                 assert_eq!(top, die.final_value, "d{} at height {height}", die.sides);

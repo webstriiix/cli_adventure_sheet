@@ -4,7 +4,10 @@
 use adventure_sheet_core::Core;
 use adventure_sheet_core::models::character::Character;
 use adventure_sheet_core::models::rules::{self, SKILLS, format_modifier};
+use adventure_sheet_core::sheet::dice::{RollKind, RollRequest, ability_roll, hit_die_roll};
 use uuid::Uuid;
+
+use crate::dice::Dice;
 
 mod tabs;
 
@@ -19,6 +22,10 @@ pub struct View {
     pub message: String,
     /// Says that what is on screen is a saved copy.
     pub saved_copy: Option<String>,
+    /// The dice on the table.
+    pub dice: Option<Dice>,
+    /// The last results, newest first.
+    pub roll_log: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -109,6 +116,7 @@ pub struct Bonus {
     pub ability: &'static str,
     pub bonus: String,
     pub training: Training,
+    pub roll: Option<RollRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,6 +124,16 @@ pub struct Ability {
     pub name: &'static str,
     pub score: i32,
     pub modifier: String,
+    pub roll: RollRequest,
+}
+
+/// Hit dice of one size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitDice {
+    pub die: i32,
+    pub left: i32,
+    pub total: i32,
+    pub roll: RollRequest,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,10 +150,11 @@ pub struct Sheet {
     pub armor_class: i32,
     pub initiative: String,
     pub initiative_advantage: bool,
+    pub initiative_roll: RollRequest,
+    pub death_save_roll: RollRequest,
     pub speed: i32,
     pub proficiency_bonus: String,
-    /// Left and total per die, e.g. "4/5 d6".
-    pub hit_dice: Vec<String>,
+    pub hit_dice: Vec<HitDice>,
     pub abilities: Vec<Ability>,
     pub saves: Vec<Bonus>,
     pub senses: Vec<(&'static str, i32)>,
@@ -206,18 +225,26 @@ pub fn sheet(core: &Core) -> Option<Sheet> {
         armor_class: core.calc_ac(rules::ability_modifier(c.dexterity)),
         initiative: format_modifier(initiative.modifier),
         initiative_advantage: initiative.advantage,
+        initiative_roll: core.initiative_roll(),
+        death_save_roll: RollRequest::new("Death save", RollKind::DeathSave),
         speed: core.speed(),
         proficiency_bonus: format_modifier(proficiency_bonus),
         hit_dice: core
             .hit_dice()
-            .iter()
-            .map(|(die, total, used)| format!("{}/{total} d{die}", total - used))
+            .into_iter()
+            .map(|(die, total, used)| HitDice {
+                die,
+                left: total - used,
+                total,
+                roll: hit_die_roll(c, die),
+            })
             .collect(),
         abilities: scores
             .map(|(name, score)| Ability {
                 name,
                 score,
                 modifier: format_modifier(rules::ability_modifier(score)),
+                roll: ability_roll(c, name),
             })
             .to_vec(),
         saves: scores
@@ -228,6 +255,7 @@ pub fn sheet(core: &Core) -> Option<Sheet> {
                     ability: name,
                     bonus: format_modifier(total),
                     training: Training::new(proficient, expertise),
+                    roll: Some(core.save_roll(c, name)),
                 }
             })
             .to_vec(),
@@ -240,13 +268,15 @@ pub fn sheet(core: &Core) -> Option<Sheet> {
         .to_vec(),
         skills: SKILLS
             .iter()
-            .map(|&(name, ability, _)| {
+            .enumerate()
+            .map(|(i, &(name, ability, _))| {
                 let (proficient, expertise, total) = core.skill_check(c, name, ability);
                 Bonus {
                     name,
                     ability,
                     bonus: format_modifier(total),
                     training: Training::new(proficient, expertise),
+                    roll: core.skill_roll(i),
                 }
             })
             .collect(),

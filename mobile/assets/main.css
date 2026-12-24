@@ -179,6 +179,23 @@ input::placeholder {
   line-height: 1;
 }
 
+.bar-dice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  border-color: #7d3a35;
+}
+
+.bar-dice svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
 .bar-hp {
   display: flex;
   flex-direction: column;
@@ -337,12 +354,6 @@ input::placeholder {
   text-align: left;
 }
 
-.hit-dice {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card);
-}
-
 .inspiration[aria-pressed="true"] {
   border-color: var(--half);
   color: var(--half);
@@ -369,11 +380,6 @@ section h2 {
   background: var(--card);
 }
 
-.abilities strong {
-  font-size: 28px;
-  line-height: 1.15;
-}
-
 .bonuses li, .senses > div {
   display: flex;
   align-items: center;
@@ -390,6 +396,41 @@ section h2 {
   flex: 1;
   color: var(--text);
   font-size: 16px;
+}
+
+/* A number that rolls dice. */
+.bonus-roll {
+  min-width: 52px;
+  min-height: 40px;
+  padding: 0 8px;
+  border-color: #7d3a35;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.stats .bonus-roll {
+  min-width: 0;
+  min-height: 29px;
+  padding: 0 10px;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+/* The whole tile can be tapped. */
+.stats > div, .abilities li {
+  position: relative;
+}
+
+.stats .bonus-roll::after, .abilities .bonus-roll::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.abilities .bonus-roll {
+  min-width: 64px;
+  font-size: 26px;
+  line-height: 1.15;
 }
 
 .bonuses strong, .senses dd {
@@ -647,8 +688,25 @@ section h3 {
 .row-facts .half { color: var(--half); }
 .row-facts .expert { color: var(--expert); }
 
+.with-roll {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.with-roll .row {
+  grid-template-columns: 1fr;
+  align-content: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
 .row-numbers {
-  grid-area: 1 / 2 / 3 / 3;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -658,10 +716,29 @@ section h3 {
   text-align: right;
 }
 
+.card.row > .row-numbers {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+button.row-numbers {
+  align-self: center;
+  align-items: center;
+  min-width: 64px;
+  padding: 6px 10px;
+  border-color: #7d3a35;
+  text-align: center;
+}
+
 .row-numbers strong {
   color: var(--half);
   font-size: 18px;
   line-height: 1.2;
+}
+
+.roll-wide {
+  width: 100%;
+  margin-top: 8px;
+  border-color: #7d3a35;
 }
 
 .feature {
@@ -876,6 +953,125 @@ textarea {
   resize: vertical;
 }
 
+/* ── Dice ─────────────────────────────────────────────────────────────── */
+
+.dice {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  visibility: hidden;
+}
+
+.dice.open {
+  visibility: visible;
+  background: rgb(0 0 0 / 45%);
+}
+
+#dice-table {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 232px - env(safe-area-inset-bottom));
+  /* A swipe must not scroll the sheet behind it. */
+  touch-action: none;
+}
+
+.dice-result {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  height: calc(232px + env(safe-area-inset-bottom));
+  padding: 12px 16px env(safe-area-inset-bottom);
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  border-radius: 16px 16px 0 0;
+  background: var(--card);
+  text-align: center;
+}
+
+.dice-result h2 {
+  font-size: 16px;
+}
+
+.dice-sum {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+  font-size: 24px;
+  line-height: 1.4;
+}
+
+.dice-sum strong {
+  color: var(--half);
+  font-size: 34px;
+  line-height: 1;
+}
+
+.dice-sum small {
+  color: var(--quiet);
+  font-size: 18px;
+}
+
+.dice-sum em {
+  margin-left: 10px;
+  font-size: 18px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.dice-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.dice-buttons button {
+  flex: 1;
+  margin: 0;
+  background-color: var(--page);
+}
+
+.dice-buttons .primary {
+  background-color: #b93a30;
+}
+
+.dice-buttons .plain {
+  min-height: 44px;
+  background: none;
+}
+
+.dice-result .wide {
+  margin-top: 16px;
+  background: var(--page);
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.picker button {
+  min-height: 56px;
+  font-weight: 600;
+}
+
+.picker button[aria-pressed="true"] {
+  border-color: var(--half);
+}
+
+.picker b {
+  margin-left: 4px;
+  color: var(--half);
+}
+
 /* ── Messages ─────────────────────────────────────────────────────────── */
 
 .notices {
@@ -883,7 +1079,7 @@ textarea {
   right: 16px;
   bottom: calc(16px + env(safe-area-inset-bottom));
   left: 16px;
-  z-index: 3;
+  z-index: 4;
   display: flex;
   justify-content: center;
   pointer-events: none;

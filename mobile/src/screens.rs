@@ -1,14 +1,17 @@
 //! The screens. They draw a [`View`] and send [`Command`]s.
 
+use adventure_sheet_core::sheet::dice::RollRequest;
 use dioxus::prelude::*;
 
 use crate::view::{Listed, Screen, View};
 use crate::worker::{self, Command, Link};
 
+mod dice;
 mod popup;
 mod sheet;
 mod tabs;
 
+use dice::DiceLayer;
 use popup::Popup;
 use sheet::SheetScreen;
 
@@ -39,6 +42,18 @@ struct Draft(Signal<Option<String>>);
 fn use_send() -> Callback<Command> {
     let link = use_context::<Link>();
     use_callback(move |command| link.send(command))
+}
+
+/// Rolls dice over the whole screen.
+fn use_roll() -> Callback<RollRequest> {
+    let send = use_send();
+    use_callback(move |request| {
+        spawn(async move {
+            let size = document::eval(dice::TABLE_SIZE).join::<(f32, f32)>().await;
+            let size = size.unwrap_or((400.0, 640.0));
+            send(Command::Roll(Box::new(request), size));
+        });
+    })
 }
 
 /// The popup over the sheet, if one is open. The back button closes it.
@@ -80,7 +95,9 @@ pub fn App() -> Element {
                 go_forward();
             }
             while back.recv::<bool>().await.is_ok() {
-                if popup.peek().is_some() {
+                if view.peek().dice.is_some() {
+                    link.send(Command::CloseDice);
+                } else if popup.peek().is_some() {
                     popup.set(None);
                 } else {
                     if let Some(notes) = draft.take() {
@@ -108,7 +125,10 @@ pub fn App() -> Element {
         busy,
         message,
         saved_copy,
+        dice,
+        roll_log,
     } = view();
+    let rolling = dice.is_some();
     rsx! {
         document::Meta {
             name: "viewport",
@@ -131,11 +151,12 @@ pub fn App() -> Element {
                 CharactersScreen { server, characters, saved_copy, busy: busy.is_some() }
             },
             Screen::Sheet(sheet) => rsx! {
-                SheetScreen { sheet: *sheet, saved_copy, busy: busy.is_some() }
+                SheetScreen { sheet: *sheet, saved_copy, roll_log, busy: busy.is_some() }
             },
         }
+        DiceLayer { dice }
         div {
-            class: if popup.read().is_some() {
+            class: if rolling || popup.read().is_some() {
                 "notices over-popup"
             } else if on_sheet() {
                 "notices above-tabs"

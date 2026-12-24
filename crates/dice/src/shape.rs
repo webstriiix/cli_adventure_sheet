@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use glam::{Mat3, Quat, Vec2, Vec3};
 use tinhorn_core::dice_geom;
 
-use super::numerals::Numeral;
+use crate::numerals::Numeral;
+use crate::{Die, Tray, settle};
 
 /// How much of a face its rounded edges take.
 const BEVEL: f32 = 0.10;
@@ -20,6 +21,8 @@ const BEVEL: f32 = 0.10;
 const TILE: u32 = 160;
 /// Tiles per row of the texture.
 const COLUMNS: u32 = 5;
+/// A place on the texture without a number.
+const BLANK: [f32; 2] = [0.002, 0.002];
 
 /// The look of a die. Dice with an unusual number of sides are cubes that carry
 /// the rolled value, so they differ by value.
@@ -35,6 +38,14 @@ impl Kind {
         Self {
             sides,
             odd_value: if known { 0 } else { value },
+        }
+    }
+
+    /// A name for this look, such as "20" or "100-73".
+    pub fn name(self) -> String {
+        match self.odd_value {
+            0 => self.sides.to_string(),
+            value => format!("{}-{value}", self.sides),
         }
     }
 }
@@ -248,11 +259,13 @@ impl Shape {
             let [a, b, c] = points.map(|(_, p)| p);
             let outward = (b - a).cross(c - a).dot(a + b + c) > 0.0;
             let order = if outward { [0, 1, 2] } else { [0, 2, 1] };
+            // Between two faces the texture would run over the numbers of others.
+            let one_face = points.iter().all(|(face, _)| *face == points[0].0);
             for i in order {
                 let (face, point) = points[i];
                 out.positions.push(point.to_array());
                 out.normals.push(self.faces[face].normal.to_array());
-                out.uvs.push(uv(face, point));
+                out.uvs.push(if one_face { uv(face, point) } else { BLANK });
             }
         };
         let same = |a: Vec3, b: Vec3| a.distance(b) < 0.01;
@@ -394,6 +407,20 @@ impl Shape {
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap()
     }
+}
+
+/// For each die of a tray, how its faces are turned inside its body so that the
+/// rolled value is on top in the end. Has exploding dice too.
+///
+/// The same seed rolls the same way, so a second tray tells how the dice will lie.
+pub fn turns(expr: &str, seed: u64) -> Vec<Quat> {
+    let mut ahead = Tray::with_seed(expr.into(), seed);
+    settle(&mut ahead);
+    let turn = |die: &Die| {
+        let shape = Shape::get(Kind::new(die.sides, die.final_value));
+        shape.turn(die.final_value, die.rot)
+    };
+    ahead.dice.iter().map(turn).collect()
 }
 
 /// The corners of each face of the solid that the physics rolls.

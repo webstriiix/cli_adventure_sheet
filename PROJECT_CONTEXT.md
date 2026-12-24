@@ -43,6 +43,8 @@ cli_adventure_sheet/
 │   ├── client/                   # HTTP client (reqwest wrappers)
 │   ├── utils/                    # Storage, folders, logs, weapon helpers
 │   └── test_env.rs               # Temporary folders for tests (`test-support`)
+├── crates/dice/src/              # adventure_sheet_dice: looks and physics of the
+│                                 #   3D dice, without a renderer
 └── src/                          # The CLI
     ├── main.rs                   # Entry point
     ├── app/                      # App (derefs to Core) and what is on screen:

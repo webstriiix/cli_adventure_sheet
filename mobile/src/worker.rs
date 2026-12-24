@@ -7,15 +7,19 @@ use std::time::Duration;
 
 use adventure_sheet_core::client::{ApiClient, BUILT_IN_BASE_URL, DEFAULT_BASE_URL};
 use adventure_sheet_core::sheet::actions_view::FeatureRow;
+use adventure_sheet_core::sheet::dice::{RollKind, RollRequest};
 use adventure_sheet_core::utils::{server, storage};
 use adventure_sheet_core::{Core, Showing};
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::dice::Dice;
 use crate::view::{self, Screen, Slots, SpellKey, View};
 
 /// How often to look for data that is loading in the background.
 const REFRESH_POLL: Duration = Duration::from_millis(150);
+/// Results kept for the player to look back at.
+const LOG_LEN: usize = 5;
 
 #[derive(Debug)]
 pub enum Command {
@@ -55,6 +59,11 @@ pub enum Command {
     /// The kind of coin and how many to add.
     ChangeCoins(usize, i32),
     SaveNotes(String),
+    /// Roll over a table of this size in pixels.
+    Roll(Box<RollRequest>, (f32, f32)),
+    /// The dice of the roll with this number lie still.
+    FinishRoll(u64),
+    CloseDice,
 }
 
 impl Command {
@@ -85,6 +94,9 @@ impl Command {
             | Self::CloseSheet
             | Self::ToggleCondition(_)
             | Self::ToggleConcentration(_)
+            | Self::Roll(..)
+            | Self::FinishRoll(_)
+            | Self::CloseDice
             | Self::Refresh => None,
         }
     }
@@ -179,9 +191,24 @@ enum Back {
 struct Worker {
     core: Core,
     place: Place,
+    dice: Option<Dice>,
+    /// How many rolls there were, which numbers them.
+    rolls: u64,
+    /// The last results, newest first.
+    roll_log: Vec<String>,
 }
 
 impl Worker {
+    fn new(core: Core, place: Place) -> Self {
+        Self {
+            core,
+            place,
+            dice: None,
+            rolls: 0,
+            roll_log: Vec::new(),
+        }
+    }
+
     fn start(rt: tokio::runtime::Handle) -> Self {
         let saved = storage::load_config().server_url;
         let url = saved
@@ -190,10 +217,10 @@ impl Worker {
             .and_then(|url| server::normalize(url).ok());
         match url {
             Some(url) => Self::on_server(url, rt),
-            None => Self {
-                core: Core::new(ApiClient::for_server(DEFAULT_BASE_URL.into()), rt),
-                place: Place::Server { back: None },
-            },
+            None => Self::new(
+                Core::new(ApiClient::for_server(DEFAULT_BASE_URL.into()), rt),
+                Place::Server { back: None },
+            ),
         }
     }
 
@@ -206,7 +233,7 @@ impl Worker {
         } else {
             Place::Login
         };
-        Self { core, place }
+        Self::new(core, place)
     }
 
     fn handle(&mut self, command: Command) {
@@ -256,6 +283,8 @@ impl Worker {
                 if self.place == Place::Sheet {
                     core.save_open_sheet();
                     core.status_msg.clear();
+                    self.dice = None;
+                    self.roll_log.clear();
                     self.place = Place::Characters;
                 }
             }
@@ -314,7 +343,60 @@ impl Worker {
                 self.change(|core| core.adjust_currency(kind, delta));
             }
             Command::SaveNotes(text) => self.change(|core| core.save_notes(&text)),
+            Command::Roll(request, size) => self.roll(*request, size),
+            Command::FinishRoll(serial) => {
+                if self.dice.as_ref().is_some_and(|dice| dice.serial == serial) {
+                    self.finish_roll();
+                }
+            }
+            Command::CloseDice => {
+                // Dice that still roll count too.
+                let rolling = self.dice.as_ref().is_some_and(|d| d.effect.is_none());
+                self.finish_roll();
+                if let Some(dice) = self.dice.take()
+                    && rolling
+                {
+                    self.core.status_msg = dice.summary();
+                }
+            }
         }
+    }
+
+    fn roll(&mut self, request: RollRequest, size: (f32, f32)) {
+        if self.place != Place::Sheet {
+            return;
+        }
+        // The dice of a roll before this one count, also when they still move.
+        self.finish_roll();
+        self.core.status_msg.clear();
+        if let RollKind::HitDie { size, .. } = request.kind
+            && let Err(reason) = self.core.can_spend_hit_die(size)
+        {
+            self.dice = None;
+            self.core.status_msg = reason;
+            return;
+        }
+        self.rolls += 1;
+        self.dice = Some(Dice::roll(request, size, self.rolls));
+    }
+
+    /// Apply what the roll changes, once.
+    fn finish_roll(&mut self) {
+        let Some(dice) = self.dice.as_mut().filter(|dice| dice.effect.is_none()) else {
+            return;
+        };
+        let effect = match dice.request.kind {
+            RollKind::DeathSave => self.core.apply_death_save(dice.natural.unwrap_or(0)),
+            RollKind::HitDie { size, .. } => self.core.apply_hit_die(size, dice.total),
+            _ => String::new(),
+        };
+        if !effect.is_empty() {
+            self.core.save_open_sheet();
+        }
+        dice.effect = Some(effect);
+        let result = format!("{} {}", dice.request.title, dice.total);
+        self.roll_log.insert(0, result);
+        self.roll_log.truncate(LOG_LEN);
     }
 
     /// Change the open character, and keep the change in the saved copy.
@@ -405,6 +487,8 @@ impl Worker {
             busy,
             message: core.status_msg.clone(),
             saved_copy: saved_copy.map(str::to_string),
+            dice: self.dice.clone(),
+            roll_log: self.roll_log.clone(),
         }
     }
 }

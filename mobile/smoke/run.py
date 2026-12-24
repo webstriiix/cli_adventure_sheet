@@ -60,6 +60,18 @@ def tap(center):
     time.sleep(0.7)
 
 
+def wait_for_keyboard(shown):
+    """Whether the keyboard got there. Slow emulators need seconds for it."""
+    end = time.time() + 30
+    while time.time() < end:
+        if f"mInputShown={str(shown).lower()}" in shell("dumpsys", "input_method"):
+            time.sleep(1)
+            return True
+        time.sleep(0.5)
+    print(f"The keyboard did not {'open' if shown else 'close'}")
+    return False
+
+
 def type_in_field(index, text):
     fields = [center for _, kind, center in nodes() if kind == "android.widget.EditText"]
     tap(fields[index])
@@ -96,11 +108,17 @@ def play(picture):
     picture("sheet")
     tap(hp)
     wait_for("Amount")
+    keyboard = wait_for_keyboard(shown=True)
     shell("input", "text", "8")
     time.sleep(1)
     picture("hit-points")
+    # While it moves, Android can report where a button was before.
+    if keyboard:
+        shell("input", "keyevent", "BACK")
+        wait_for_keyboard(shown=False)
     tap(wait_for("^Damage$"))
-    wait_for("Took 8 damage: 49/69")
+    # The message about it can be gone before a slow emulator reports it.
+    wait_for("Hit points 49 / 69")
     picture("after-damage")
 
     print("Every tab opens")
@@ -117,10 +135,34 @@ def play(picture):
     tap(wait_for("^Items$"))
     tap(wait_for("Ring of Tea"))
     tap(wait_for("Equip$"))
-    wait_for("Item equipped")
+    wait_for("● Equipped")
     picture("item")
     shell("input", "keyevent", "BACK")
     time.sleep(1)
+    tap(wait_for("^Stats$"))
+
+    print("The dice roll over the screen, and the back button puts them away")
+    shell("input", "tap", *map(str, wait_for("^Roll Initiative")))
+    start = time.time()
+    for i in range(3):
+        picture(f"dice-{i}")
+    tap(wait_for("^Again$"))
+    print(f"The dice took at most {time.time() - start:.0f} s")
+    wait_for("^Again$")
+    picture("dice-result")
+    tap(wait_for("^Advantage$"))
+    wait_for("^Disadvantage$")
+    wait_for("^Normal$")
+    picture("dice-advantage")
+    shell("input", "keyevent", "BACK")
+    time.sleep(1)
+    tap(wait_for("^Actions$"))
+    tap(wait_for("^Roll Bent Sword attack"))
+    tap(wait_for("^(Damage|Critical)$"))
+    wait_for("Bent Sword .*damage")
+    wait_for("^Again$")
+    picture("dice-damage")
+    tap(wait_for("^Close$"))
     tap(wait_for("^Stats$"))
 
     print("The back button closes the dialog, then the sheet")

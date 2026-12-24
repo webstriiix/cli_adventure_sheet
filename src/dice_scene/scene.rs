@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use adventure_sheet_dice::shape::{Kind, Shape};
 use bevy::app::{PanicHandlerPlugin, PluginsState, TerminalCtrlCHandlerPlugin};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::{Hdr, RenderTarget, ShadowLodOrigin};
@@ -22,7 +23,6 @@ use bevy::render::settings::{Backends, MemoryHints, PowerPreference, WgpuSetting
 use bevy::window::{ExitCondition, WindowPlugin};
 use tinhorn_core::physics::HY;
 
-use super::shape::{Kind, Shape};
 use super::{DieView, Picture, Piece, View};
 
 const KEY_LIGHT: f32 = 2_300_000.0;

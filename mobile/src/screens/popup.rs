@@ -3,7 +3,8 @@
 use adventure_sheet_core::sheet::combat::ALL_CONDITIONS;
 use dioxus::prelude::*;
 
-use super::{Open, go_back, use_send};
+use super::dice::{DicePicker, HitDiceList};
+use super::{Open, go_back, use_roll, use_send};
 use crate::view::{HitPoints, KnownSpell, OwnedItem, Prepared, Sheet, SpellKey};
 use crate::worker::Command;
 
@@ -11,6 +12,9 @@ use crate::worker::Command;
 pub enum Popup {
     HitPoints,
     Conditions,
+    /// Any dice, put together by the player.
+    Dice,
+    HitDice,
     Rest {
         long: bool,
     },
@@ -30,7 +34,7 @@ pub enum Popup {
 /// The open popup. It shows the sheet as it is now, so a change made in it can
 /// be seen right away.
 #[component]
-pub fn PopupLayer(sheet: Sheet, locked: bool) -> Element {
+pub fn PopupLayer(sheet: Sheet, roll_log: Vec<String>, locked: bool) -> Element {
     let Some(popup) = use_context::<Open>().0.read().clone() else {
         return rsx! {};
     };
@@ -46,6 +50,18 @@ pub fn PopupLayer(sheet: Sheet, locked: bool) -> Element {
             rsx! {
                 h2 { "Conditions" }
                 Conditions { active: sheet.conditions.clone(), locked }
+            },
+        ),
+        Popup::Dice => (
+            "Roll dice".to_string(),
+            rsx! {
+                DicePicker { roll_log }
+            },
+        ),
+        Popup::HitDice => (
+            "Hit dice".to_string(),
+            rsx! {
+                HitDiceList { hit_dice: sheet.hit_dice.clone(), hp: sheet.hp, locked }
             },
         ),
         Popup::Rest { long } => (
@@ -241,6 +257,7 @@ fn Rest(long: bool, locked: bool) -> Element {
 #[component]
 fn SpellDetail(spell: KnownSpell, locked: bool) -> Element {
     let send = use_send();
+    let roll = use_roll();
     let key = spell.key;
     let numbers = [&spell.hit_dc, &spell.effect]
         .into_iter()
@@ -253,6 +270,13 @@ fn SpellDetail(spell: KnownSpell, locked: bool) -> Element {
         p { class: "quiet", "{spell.source}" }
         if !numbers.is_empty() {
             p { class: "numbers", "{numbers}" }
+        }
+        if let Some(request) = spell.roll {
+            button {
+                class: "primary wide",
+                onclick: move |_| roll(request.clone()),
+                if request.is_d20() { "Roll attack" } else { "Roll {request.label()}" }
+            }
         }
         div { class: "choices",
             match spell.prepared {
