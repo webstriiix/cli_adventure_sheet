@@ -1,6 +1,0 @@
-[application]
-name = "Restart Demo"
-
-[bundle]
-identifier = "com.example.restartdemo"
-publisher = "example"
