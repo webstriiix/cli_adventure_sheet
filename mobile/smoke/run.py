@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -184,6 +185,44 @@ def play(picture):
     picture("dice-damage")
     tap(wait_for("^Close$"))
     tap(wait_for("^Stats$"))
+
+    print("The server falls asleep, and the browser wakes it")
+    urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/v1/sleep").close()
+    tap(wait_for("Hit points"))
+    wait_for("Amount")
+    keyboard = wait_for_keyboard(shown=True)
+    shell("input", "text", "3")
+    time.sleep(1)
+    if keyboard:
+        shell("input", "keyevent", "BACK")
+        wait_for_keyboard(shown=False)
+    tap(wait_for("^Damage$"))
+    wait_for("The server is asleep")
+    if any(text == "Amount" for text, *_ in nodes()):
+        shell("input", "keyevent", "BACK")
+        time.sleep(1)
+    wait_for("Hit points 49 / 69")
+    picture("asleep")
+    tap(wait_for("^Wake it up$"))
+    time.sleep(8)
+    picture("browser")
+    front = re.search(r"ResumedActivity.*", shell("dumpsys", "activity", "activities"))
+    print(f"In front: {front and front[0]}")
+    if not front or PACKAGE in front[0]:
+        raise SystemExit("The browser did not open")
+    # A new browser may first ask to accept its terms, so open the page here too.
+    page = urllib.request.Request(
+        f"http://127.0.0.1:{PORT}/api/v1/check_health", headers={"User-Agent": "Mozilla/5.0"}
+    )
+    urllib.request.urlopen(page).close()
+    start_app()
+    end = time.time() + 60
+    while any("server" in text for text, *_ in nodes()):
+        if time.time() > end:
+            raise SystemExit("The app did not notice that the server is up")
+        time.sleep(1)
+    wait_for("Hit points 49 / 69")
+    picture("awake")
 
     print("The back button closes the dialog, then the sheet")
     tap(wait_for("Hit points"))

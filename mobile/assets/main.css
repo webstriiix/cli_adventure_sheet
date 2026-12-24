@@ -1115,6 +1115,46 @@ textarea {
   border-radius: var(--corner);
   background: var(--notice);
   box-shadow: 0 4px 16px rgb(0 0 0 / 40%);
+  overflow-wrap: anywhere;
+}
+
+.wake {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 600px;
+  margin: 12px auto;
+  padding: 10px 16px;
+  border: 1px solid var(--half);
+  border-radius: var(--corner);
+  background: var(--notice);
+}
+
+.bar ~ .wake {
+  margin-inline: 16px;
+}
+
+.wake p {
+  flex: 1;
+  margin: 0;
+}
+
+.wake .spinner {
+  display: inline-block;
+  margin-right: 8px;
+  vertical-align: -2px;
+}
+
+.wake a {
+  flex: none;
+  max-width: 45%;
+  padding: 12px 14px;
+  border-radius: var(--corner);
+  background: var(--half);
+  color: #000;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
 }
 
 .passing {

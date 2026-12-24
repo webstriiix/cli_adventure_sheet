@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
+use adventure_sheet_core::client::trouble::NotFound;
 use adventure_sheet_core::client::{ApiClient, BUILT_IN_BASE_URL, DEFAULT_BASE_URL};
 use adventure_sheet_core::sheet::actions_view::FeatureRow;
 use adventure_sheet_core::sheet::dice::{RollKind, RollRequest};
@@ -28,6 +29,8 @@ pub enum Command {
     Connect(String),
     ChangeServer,
     KeepServer,
+    /// The player opened the page of a sleeping server: wait until it is up.
+    WaitForServer,
     Login {
         email: String,
         password: String,
@@ -92,6 +95,7 @@ impl Command {
             | Self::SaveNotes(_) => Some("Saving."),
             Self::ChangeServer
             | Self::KeepServer
+            | Self::WaitForServer
             | Self::Logout
             | Self::CloseSheet
             | Self::ToggleCondition(_)
@@ -203,6 +207,8 @@ struct Worker {
     /// The last results, newest first.
     roll_log: Vec<String>,
     look: Look,
+    /// The address that was tried last.
+    typed: String,
 }
 
 impl Worker {
@@ -214,6 +220,7 @@ impl Worker {
             rolls: 0,
             roll_log: Vec::new(),
             look: Look::load(),
+            typed: String::new(),
         }
     }
 
@@ -257,8 +264,10 @@ impl Worker {
                 };
                 self.place = Place::Server { back: Some(back) };
             }
+            Command::WaitForServer => core.wait_for_server(),
             Command::KeepServer => {
                 core.status_msg.clear();
+                core.forget_not_found();
                 self.place = match self.place {
                     Place::Server {
                         back: Some(Back::Login),
@@ -350,7 +359,13 @@ impl Worker {
             Command::ChangeCoins(kind, delta) => {
                 self.change(|core| core.adjust_currency(kind, delta));
             }
-            Command::SaveNotes(text) => self.change(|core| core.save_notes(&text)),
+            Command::SaveNotes(text) => {
+                // Never refused: the text would be lost.
+                if self.place == Place::Sheet {
+                    core.save_notes(&text);
+                    core.save_open_sheet();
+                }
+            }
             Command::SetLook(look) => {
                 self.look = look;
                 core.status_msg = match look.save() {
@@ -431,28 +446,37 @@ impl Worker {
     }
 
     fn connect(&mut self, address: &str) {
+        self.typed = address.to_string();
         let rt = self.core.rt.clone();
         let found = server::candidates(address)
+            .map_err(NotFound::Other)
             .and_then(|urls| rt.block_on(ApiClient::find_server(&urls)))
             .and_then(|url| {
                 storage::save_config(&storage::Config {
                     server_url: Some(url.clone()),
                 })
-                .map_err(|e| format!("Could not save the address: {e}"))?;
+                .map_err(|e| NotFound::Other(format!("Could not save the address: {e}")))?;
                 Ok(url)
             });
         match found {
             Ok(url) => *self = Self::on_server(url, rt),
-            Err(problem) => self.core.status_msg = problem,
+            Err(problem) => {
+                self.core.note_not_found(&problem);
+                self.core.status_msg = problem.to_string();
+            }
         }
     }
 
     fn poll(&mut self) {
-        self.core.poll_refreshes(Showing {
+        let refreshed = self.core.poll_refreshes(Showing {
             character_list: self.place == Place::Characters,
             sheet: self.place == Place::Sheet,
             compendium_unused: true,
         });
+        // Go on with what the sleeping server kept the player from.
+        if refreshed.awake && matches!(self.place, Place::Server { .. }) {
+            self.connect(&self.typed.clone());
+        }
         if self.place == Place::Sheet && self.core.spells_dirty {
             self.core.sync_always_prepared_spells();
             self.core.spells_dirty = false;
@@ -502,6 +526,7 @@ impl Worker {
             busy,
             message: core.status_msg.clone(),
             saved_copy: saved_copy.map(str::to_string),
+            wake: core.wake(),
             dice: self.dice.clone(),
             roll_log: self.roll_log.clone(),
             look: self.look,

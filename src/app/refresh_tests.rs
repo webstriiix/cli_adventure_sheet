@@ -206,7 +206,7 @@ fn failed_requests_do_not_empty_the_copy() {
     app.wait_for_refreshes();
     assert!(app.screen == Screen::CharacterSheet);
     assert_eq!(hp(&app), 5);
-    assert_eq!(app.refresh_label(), Some("offline, saved copy"));
+    assert_eq!(app.refresh_label(), Some("server not running, saved copy"));
 }
 
 #[test]

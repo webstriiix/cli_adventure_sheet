@@ -8,6 +8,7 @@ use super::look::{Lettering, Pips, use_look};
 use super::moment::{Curtain, Moment, use_play, wait};
 use super::popup::{Popup, PopupLayer};
 use super::tabs::{ActionsTab, FeaturesTab, InventoryTab, MoreTab, SpellsTab};
+use super::wake::WakeBar;
 use super::{Open, go_back, use_roll, use_send};
 use crate::theme::figure;
 use crate::view::{Bonus, HitPoints, Sheet, Training};
@@ -124,6 +125,7 @@ pub fn SheetScreen(
                 }
             }
         }
+        WakeBar {}
         main { class: "sheet",
             if shown() != Tab::Stats {
                 p { key: "{shown().label()}", class: "tab-title", aria_hidden: true,

@@ -12,12 +12,14 @@ pub mod moment;
 mod popup;
 mod sheet;
 mod tabs;
+mod wake;
 
 use dice::DiceLayer;
 use look::{Lettering, LookPicker};
 use moment::{Curtain, MomentLayer};
 use popup::{Dialog, Popup};
 use sheet::SheetScreen;
+use wake::{ToWake, WakeBar};
 
 /// Tells the app when the player goes back, with the button or gesture of the
 /// phone. `goForward` adds a step to go back from.
@@ -75,6 +77,8 @@ pub fn App() -> Element {
     let mut view = use_signal(|| link.views().borrow().clone());
     let look = use_memo(move || view.read().look);
     use_context_provider(|| look);
+    let to_wake = use_memo(move || view.read().wake.clone());
+    use_context_provider(|| ToWake(to_wake));
     moment::use_stage();
     let mut popup = use_context_provider(|| Open(Signal::new(None))).0;
     let mut draft = use_context_provider(|| Draft(Signal::new(None))).0;
@@ -133,6 +137,7 @@ pub fn App() -> Element {
         dice,
         roll_log,
         look,
+        wake: _,
     } = view();
     let (class, health) = match &screen {
         Screen::Sheet(sheet) => (sheet.main_class.clone(), sheet.hp.health()),
@@ -231,6 +236,7 @@ fn ServerScreen(address: String, can_cancel: bool, busy: bool) -> Element {
                     }
                 }
             }
+            WakeBar {}
         }
     }
 }
@@ -286,6 +292,7 @@ fn LoginScreen(server: String, unencrypted: bool, busy: bool) -> Element {
                     "Change server"
                 }
             }
+            WakeBar {}
         }
     }
 }
@@ -308,6 +315,7 @@ fn CharactersScreen(
             }
             button { class: "plain", disabled: busy, onclick: move |_| send(Command::Refresh), "Refresh" }
         }
+        WakeBar {}
         main {
             if characters.is_empty() {
                 p { class: "empty",

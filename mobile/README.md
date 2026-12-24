@@ -18,6 +18,11 @@ and a hit die change the sheet; spell slots and limited uses are spent by hand.
 [`crates/dice`](../crates/dice) works out the way of the dice, and
 `assets/dice.js` draws it with WebGL.
 
+While the server is asleep or not running, the app says so and shows the saved copy,
+which cannot be changed. The button there opens the server's page in the browser,
+which wakes a server on free hosting, and the app loads again once it is up. Notes
+that could not be sent stay on the phone until then.
+
 ## Themes
 
 The player picks a theme on the list of characters or under More, and it is kept on

@@ -1,10 +1,10 @@
 //! What is on screen, as plain values. The screens draw only this, so they never
 //! wait for the thread that talks to the server.
 
-use adventure_sheet_core::Core;
 use adventure_sheet_core::models::character::Character;
 use adventure_sheet_core::models::rules::{self, SKILLS, format_modifier};
 use adventure_sheet_core::sheet::dice::{RollKind, RollRequest, ability_roll, hit_die_roll};
+use adventure_sheet_core::{Core, Wake};
 use uuid::Uuid;
 
 use crate::dice::Dice;
@@ -23,6 +23,8 @@ pub struct View {
     pub message: String,
     /// Says that what is on screen is a saved copy.
     pub saved_copy: Option<String>,
+    /// The server that is not up, if so.
+    pub wake: Option<Wake>,
     /// The dice on the table.
     pub dice: Option<Dice>,
     /// The last results, newest first.
