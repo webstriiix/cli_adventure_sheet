@@ -40,15 +40,18 @@ def nodes():
     return found
 
 
-def wait_for(text, seconds=60):
-    """The center of what shows this text, once it has stopped moving."""
+def wait_for(text, seconds=60, passing=False):
+    """The center of what shows this text, once it has stopped moving.
+
+    A `passing` message is gone after five seconds, so seeing it once is enough.
+    """
     end = time.time() + seconds
     seen = []
     before = None
     while time.time() < end:
         seen = nodes()
         now = next((center for shown, _, center in seen if re.search(text, shown)), None)
-        if now and now == before:
+        if now and (passing or now == before):
             return now
         before = now
         time.sleep(0.5)
@@ -132,6 +135,23 @@ def play(picture):
         tap(wait_for(f"^{tab}$"))
         wait_for(content)
         picture(tab.lower())
+    print("A long text stays whole")
+    tap(wait_for("^Features$"))
+    tap(wait_for("Page Turner"))
+    wait_for("^Loose pages:$")
+    picture("feature-text")
+    tap(wait_for("^More$"))
+    print("Another theme, and back")
+    tap(wait_for("^Theme$"))
+    picture("themes")
+    tap(wait_for("^Plain"))
+    picture("themes-plain")
+    tap(wait_for("^Stats$"))
+    wait_for("Hit points")
+    picture("sheet-plain")
+    tap(wait_for("^More$"))
+    tap(wait_for("^Theme$"))
+    tap(wait_for("^Poster"))
     tap(wait_for("^Items$"))
     tap(wait_for("Ring of Tea"))
     tap(wait_for("Equip$"))

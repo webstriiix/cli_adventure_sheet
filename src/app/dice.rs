@@ -26,7 +26,7 @@ const MAX_TICK: f32 = 0.05;
 pub struct DiceTray {
     pub request: RollRequest,
     pub tray: Tray,
-    /// For each die, how its faces are turned inside its body so that the rolled
+    /// For each piece, how its faces are turned inside its body so that the rolled
     /// value is on top in the end. Has exploding dice too.
     pub turns: Vec<Quat>,
     /// 0 while the dice roll, 1 once the camera is close to them.

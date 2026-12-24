@@ -13,7 +13,7 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use tinhorn_core::dice_geom;
 
 use crate::numerals::Numeral;
-use crate::{Die, Tray, settle};
+use crate::{Piece, Tray, pieces, settle};
 
 /// How much of a face its rounded edges take.
 const BEVEL: f32 = 0.10;
@@ -30,22 +30,61 @@ const BLANK: [f32; 2] = [0.002, 0.002];
 pub struct Kind {
     sides: u32,
     odd_value: u32,
+    marks: Marks,
+}
+
+/// What is written on a die instead of its values from 1 up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Marks {
+    Values,
+    /// 00 to 90, where 10 is written as 00.
+    Tens,
+    /// 0 to 9, where 10 is written as 0.
+    Ones,
 }
 
 impl Kind {
+    /// The two d10 that make a d100.
+    pub const TENS: Self = Self::d10(Marks::Tens);
+    pub const ONES: Self = Self::d10(Marks::Ones);
+
+    const fn d10(marks: Marks) -> Self {
+        Self {
+            sides: 10,
+            odd_value: 0,
+            marks,
+        }
+    }
+
     pub fn new(sides: u32, value: u32) -> Self {
         let known = matches!(sides, 4 | 6 | 8 | 10 | 12 | 20);
         Self {
             sides,
             odd_value: if known { 0 } else { value },
+            marks: Marks::Values,
         }
     }
 
-    /// A name for this look, such as "20" or "100-73".
+    pub fn sides(self) -> u32 {
+        self.sides
+    }
+
+    /// A name for this look, such as "20", "tens" or "3-2".
     pub fn name(self) -> String {
-        match self.odd_value {
-            0 => self.sides.to_string(),
-            value => format!("{}-{value}", self.sides),
+        match (self.marks, self.odd_value) {
+            (Marks::Tens, _) => "tens".into(),
+            (Marks::Ones, _) => "ones".into(),
+            (_, 0) => self.sides.to_string(),
+            (_, value) => format!("{}-{value}", self.sides),
+        }
+    }
+
+    /// What is written on the face with this value.
+    pub fn label(self, value: u32) -> String {
+        match self.marks {
+            Marks::Values => value.to_string(),
+            Marks::Tens => format!("{:02}", value * 10 % 100),
+            Marks::Ones => (value % 10).to_string(),
         }
     }
 }
@@ -107,6 +146,18 @@ pub struct Triangles {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
+}
+
+/// A number on the texture. Lengths are parts of a tile, which shows one face.
+pub struct Label {
+    pub tile: usize,
+    pub text: String,
+    pub center: [f32; 2],
+    /// How far it is turned clockwise, in radians.
+    pub angle: f32,
+    /// The radius of the largest circle on a face, or the size of the font for one of the
+    /// three numbers on the face of a d4.
+    pub size: f32,
 }
 
 impl Shape {
@@ -217,6 +268,88 @@ impl Shape {
             .map_or(Quat::IDENTITY, |top| turned(to.normal, top))
     }
 
+    /// How to turn the die so that `value` faces the eye, which looks down along y,
+    /// and its number stands upright.
+    pub fn show(&self, value: u32) -> Quat {
+        let (normal, up) = if self.kind.sides == 4 {
+            // The three faces around a corner have its value next to it.
+            let corners = self.d4_corners();
+            let place = (value.clamp(1, 4) - 1) as usize;
+            let corner = corners[place].normalize();
+            let other = corners[(place + 1) % 4];
+            (corner, other.reject_from(corner).normalize())
+        } else {
+            let place = self.numbers.iter().position(|n| *n == value);
+            let face = &self.faces[place.unwrap_or(0)];
+            (face.normal, face.up)
+        };
+        let shown = Mat3::from_cols(Vec3::X, Vec3::NEG_Z, Vec3::Y);
+        let upright =
+            Quat::from_mat3(&(shown * Mat3::from_cols(up.cross(normal), up, normal).transpose()));
+        match self.faces.len() {
+            // Its front, with the value at the upper corner.
+            4 => Quat::from_rotation_x(-0.92) * upright,
+            // Straight from above, a cube would be a plain square.
+            6 => Quat::from_rotation_z(-0.17) * Quat::from_rotation_x(0.26) * upright,
+            _ => upright,
+        }
+    }
+
+    /// How far the die reaches from its center when it is turned like this, seen
+    /// from above.
+    pub fn width(&self, rotation: Quat) -> f32 {
+        let corners = self.faces.iter().flat_map(|face| &face.corners);
+        corners
+            .map(|corner| {
+                let corner = rotation * *corner;
+                Vec2::new(corner.x, corner.z).length()
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// The numbers on the texture, for a screen that writes them in a font of its own.
+    pub fn labels(&self) -> Vec<Label> {
+        let scale = 0.48 / self.reach();
+        let label = |tile: usize, text: u32, center: Vec2, size: f32| Label {
+            tile,
+            text: self.kind.label(text),
+            center: (center * scale + 0.5).to_array(),
+            angle: if center == Vec2::ZERO {
+                0.0
+            } else {
+                center.x.atan2(-center.y)
+            },
+            size: size * scale,
+        };
+        let faces = self.faces.iter().enumerate();
+        if self.kind.sides != 4 {
+            return faces
+                .map(|(i, face)| label(i, self.numbers[i], Vec2::ZERO, face.room))
+                .collect();
+        }
+        let corners = self.d4_corners();
+        faces
+            .flat_map(|(i, face)| {
+                let corners = corners.iter().enumerate();
+                corners.filter_map(move |(value, corner)| {
+                    let out = *corner - face.center;
+                    let flat = Vec2::new(out.dot(face.right()), -out.dot(face.up)) * 0.48;
+                    let here = out.dot(face.normal).abs() < 0.01;
+                    here.then(|| label(i, value as u32 + 1, flat, 0.95 * face.room))
+                })
+            })
+            .collect()
+    }
+
+    pub fn sides(&self) -> u32 {
+        self.kind.sides
+    }
+
+    /// Columns and rows of the texture.
+    pub fn tiles(&self) -> (u32, u32) {
+        (COLUMNS, (self.faces.len() as u32).div_ceil(COLUMNS))
+    }
+
     fn d4_corners(&self) -> [Vec3; 4] {
         let mut corners: Vec<Vec3> = Vec::new();
         for corner in self.faces.iter().flat_map(|f| &f.corners) {
@@ -235,6 +368,11 @@ impl Shape {
     }
 
     pub fn triangles(&self) -> Triangles {
+        self.triangles_with(BEVEL)
+    }
+
+    /// `bevel` is how much of a face its edges take.
+    pub fn triangles_with(&self, bevel: f32) -> Triangles {
         let mut out = Triangles {
             positions: Vec::new(),
             normals: Vec::new(),
@@ -244,7 +382,7 @@ impl Shape {
         let rows = (self.faces.len() as u32).div_ceil(COLUMNS);
         // Every face shrinks, and the gaps are closed with strips whose normals
         // change from one face to the next.
-        let shrunk = |face: &Face, corner: Vec3| corner.lerp(face.center, BEVEL);
+        let shrunk = |face: &Face, corner: Vec3| corner.lerp(face.center, bevel);
         let uv = |index: usize, point: Vec3| {
             let face = &self.faces[index];
             let offset = point - face.center;
@@ -316,8 +454,8 @@ impl Shape {
 
     /// Size of the texture in pixels.
     pub fn texture_size(&self) -> (u32, u32) {
-        let rows = (self.faces.len() as u32).div_ceil(COLUMNS);
-        (TILE * COLUMNS, TILE * rows)
+        let (columns, rows) = self.tiles();
+        (TILE * columns, TILE * rows)
     }
 
     /// How much of each pixel of the texture a number covers, 0 to 1.
@@ -357,7 +495,7 @@ impl Shape {
             }
             let origin = (index as u32 % COLUMNS * TILE, index as u32 / COLUMNS * TILE);
             for (number, center, top, size) in labels {
-                let numeral = Numeral::new(number);
+                let numeral = Numeral::new(&self.kind.label(number));
                 let size = size.min(1.25 * face.room / (2.0 * numeral.half_width));
                 // Pixels per unit of the number.
                 let pixels = size / reach * 0.48 * TILE as f32;
@@ -409,18 +547,18 @@ impl Shape {
     }
 }
 
-/// For each die of a tray, how its faces are turned inside its body so that the
+/// For each piece of a tray, how its faces are turned inside its body so that the
 /// rolled value is on top in the end. Has exploding dice too.
 ///
 /// The same seed rolls the same way, so a second tray tells how the dice will lie.
 pub fn turns(expr: &str, seed: u64) -> Vec<Quat> {
     let mut ahead = Tray::with_seed(expr.into(), seed);
     settle(&mut ahead);
-    let turn = |die: &Die| {
-        let shape = Shape::get(Kind::new(die.sides, die.final_value));
-        shape.turn(die.final_value, die.rot)
+    let turn = |piece: Piece| {
+        let shape = Shape::get(piece.kind);
+        shape.turn(piece.value, ahead.dice[piece.die].rot)
     };
-    ahead.dice.iter().map(turn).collect()
+    pieces(&ahead.dice).map(turn).collect()
 }
 
 /// The corners of each face of the solid that the physics rolls.

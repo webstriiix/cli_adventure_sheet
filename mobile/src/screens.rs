@@ -7,15 +7,17 @@ use crate::view::{Listed, Screen, View};
 use crate::worker::{self, Command, Link};
 
 mod dice;
+mod look;
+pub mod moment;
 mod popup;
 mod sheet;
 mod tabs;
 
 use dice::DiceLayer;
-use popup::Popup;
+use look::{Lettering, LookPicker};
+use moment::{Curtain, MomentLayer};
+use popup::{Dialog, Popup};
 use sheet::SheetScreen;
-
-const STYLE: &str = include_str!("../assets/main.css");
 
 /// Tells the app when the player goes back, with the button or gesture of the
 /// phone. `goForward` adds a step to go back from.
@@ -71,6 +73,9 @@ impl Open {
 pub fn App() -> Element {
     let link = use_context_provider(worker::link);
     let mut view = use_signal(|| link.views().borrow().clone());
+    let look = use_memo(move || view.read().look);
+    use_context_provider(|| look);
+    moment::use_stage();
     let mut popup = use_context_provider(|| Open(Signal::new(None))).0;
     let mut draft = use_context_provider(|| Draft(Signal::new(None))).0;
 
@@ -127,18 +132,27 @@ pub fn App() -> Element {
         saved_copy,
         dice,
         roll_log,
+        look,
     } = view();
+    let (class, health) = match &screen {
+        Screen::Sheet(sheet) => (sheet.main_class.clone(), sheet.hp.health()),
+        _ => Default::default(),
+    };
     let rolling = dice.is_some();
     rsx! {
         document::Meta {
             name: "viewport",
             content: "width=device-width, initial-scale=1, viewport-fit=cover",
         }
-        style { {STYLE} }
+        style { {look.theme.css()} }
+        div {
+            class: if look.calm { "app calm" } else { "app" },
+            "data-class": class,
+            "data-health": health,
         match screen {
             Screen::Starting => rsx! {
                 main { class: "centered",
-                    h1 { "Adventure Sheet" }
+                    h1 { Lettering { text: "Adventure Sheet" } }
                 }
             },
             Screen::Server { address, can_cancel } => rsx! {
@@ -173,6 +187,8 @@ pub fn App() -> Element {
                 p { key: "{message}", class: "notice passing", "{message}" }
             }
         }
+        MomentLayer {}
+        }
     }
 }
 
@@ -184,7 +200,7 @@ fn ServerScreen(address: String, can_cancel: bool, busy: bool) -> Element {
     let mut address = use_signal(|| address);
     rsx! {
         main { class: "centered",
-            h1 { "Adventure Sheet" }
+            h1 { Lettering { text: "Adventure Sheet" } }
             form {
                 onsubmit: move |event: FormEvent| {
                         event.prevent_default();
@@ -226,7 +242,7 @@ fn LoginScreen(server: String, unencrypted: bool, busy: bool) -> Element {
     let mut password = use_signal(String::new);
     rsx! {
         main { class: "centered",
-            h1 { "Adventure Sheet" }
+            h1 { Lettering { text: "Adventure Sheet" } }
             p { class: "quiet", "{server}" }
             if unencrypted {
                 p { class: "warning",
@@ -282,10 +298,12 @@ fn CharactersScreen(
     busy: bool,
 ) -> Element {
     let send = use_send();
+    let open = use_context::<Open>();
     rsx! {
+        Curtain {}
         header { class: "bar",
             div { class: "bar-title",
-                h1 { "Characters" }
+                h1 { Lettering { text: "Characters" } }
                 p { class: "quiet", {saved_copy.unwrap_or(server)} }
             }
             button { class: "plain", disabled: busy, onclick: move |_| send(Command::Refresh), "Refresh" }
@@ -302,7 +320,7 @@ fn CharactersScreen(
                         button {
                             disabled: busy,
                             onclick: move |_| send(Command::Open(character.id)),
-                            span { class: "character-name", "{character.name}" }
+                            span { class: "character-name", Lettering { text: "{character.name}" } }
                             span { class: "quiet",
                                 match character.level {
                                     Some(level) => rsx! { "Level {level}" },
@@ -327,11 +345,19 @@ fn CharactersScreen(
                 }
                 button {
                     class: "plain",
+                    onclick: move |_| open.show(Popup::Look),
+                    "Theme"
+                }
+                button {
+                    class: "plain",
                     disabled: busy,
                     onclick: move |_| send(Command::Logout),
                     "Log out"
                 }
             }
+        }
+        if *open.0.read() == Some(Popup::Look) {
+            Dialog { label: "Theme", LookPicker {} }
         }
     }
 }

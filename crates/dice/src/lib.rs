@@ -9,7 +9,10 @@ pub use tinhorn_core::app::{App as Tray, Die};
 
 mod numerals;
 pub mod shape;
+pub mod stage;
 pub mod table;
+
+use shape::Kind;
 
 /// Dice listed one by one in the result; more than this only shows the sum.
 const MAX_LISTED: usize = 12;
@@ -28,6 +31,53 @@ const COLORS: [Vec3; 6] = [
     Vec3::new(0.10, 0.58, 0.62),
     Vec3::new(0.78, 0.25, 0.55),
 ];
+
+/// A die as it lies on the table. A d100 is two of them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Piece {
+    pub kind: Kind,
+    /// The value of the face on top.
+    pub value: u32,
+    /// Its place in the tray.
+    pub die: usize,
+    /// -1 and 1 for the left and right one of two, 0 for a die of its own.
+    pub side: f32,
+}
+
+impl Piece {
+    /// Radius of a piece in the tray, where two of them share the place of one die.
+    pub fn size(&self) -> f32 {
+        if self.side == 0.0 { 1.0 } else { 0.7 }
+    }
+
+    /// Center of a piece in the tray, for dice of this radius.
+    pub fn center(&self, die: &Die, radius: f32) -> Vec3 {
+        die.pos + Vec3::X * self.side * self.size() * radius
+    }
+}
+
+/// What lies on the table for the dice of a tray, in the same order.
+pub fn pieces(dice: &[Die]) -> impl Iterator<Item = Piece> {
+    dice.iter().enumerate().flat_map(|(die, rolled)| {
+        let value = rolled.final_value;
+        let piece = |kind, value, side| Piece {
+            kind,
+            value,
+            die,
+            side,
+        };
+        // A 10 on these is written as 0, so 00 and 0 is 100.
+        let digit = |digit: u32| if digit == 0 { 10 } else { digit };
+        if rolled.sides == 100 {
+            vec![
+                piece(Kind::TENS, digit(value / 10 % 10), -1.0),
+                piece(Kind::ONES, digit(value % 10), 1.0),
+            ]
+        } else {
+            vec![piece(Kind::new(rolled.sides, value), value, 0.0)]
+        }
+    })
+}
 
 /// The color of a die in sRGB, 0 to 1.
 pub fn color(die: &Die, finished: bool) -> Vec3 {
@@ -156,5 +206,26 @@ mod tests {
             shown,
             format!("{} + 5 = {}", tray.total() - 5, tray.total())
         );
+    }
+
+    #[test]
+    fn a_d100_is_two_d10() {
+        let mut tray = Rolled::new("d100+d6".into(), 7).tray;
+        for (value, tens, ones) in [
+            (73, "70", "3"),
+            (7, "00", "7"),
+            (10, "10", "0"),
+            (100, "00", "0"),
+        ] {
+            tray.dice[0].final_value = value;
+            let pieces: Vec<Piece> = pieces(&tray.dice).collect();
+            let [a, b, d6] = pieces[..] else {
+                panic!("{pieces:?}")
+            };
+            assert_eq!(a.kind.label(a.value), tens, "{value}");
+            assert_eq!(b.kind.label(b.value), ones, "{value}");
+            assert_eq!((a.die, b.die, d6.die), (0, 0, 1));
+            assert_eq!(d6.kind, Kind::new(6, 1));
+        }
     }
 }

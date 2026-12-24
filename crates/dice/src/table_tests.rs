@@ -29,10 +29,10 @@ fn walk(expr: &str, mut check: impl FnMut(&[Spot], bool)) -> f32 {
     }
     let spots = throw.spots(surface().size);
     check(&spots, true);
-    assert_eq!(spots.len(), rolled.tray.dice.len());
-    for (spot, die) in spots.iter().zip(&rolled.tray.dice) {
-        let shape = Shape::get(Kind::new(die.sides, die.final_value));
-        assert_eq!(shape.on_top(spot.rotation).0, die.final_value, "{expr}");
+    assert_eq!(spots.len(), pieces(&rolled.tray.dice).count());
+    for (spot, die) in spots.iter().zip(pieces(&rolled.tray.dice)) {
+        let shape = Shape::get(die.kind);
+        assert_eq!(shape.on_top(spot.rotation).0, die.value, "{expr}");
     }
     time
 }
@@ -91,10 +91,10 @@ fn dice_roll_on_a_phone_too() {
                 assert!(edge > spot.radius * 0.2, "{expr}: {spot:?}");
             }
             let rest = frames.last().unwrap();
-            assert_eq!(rest.len(), rolled.tray.dice.len());
-            for (spot, die) in rest.iter().zip(&rolled.tray.dice) {
-                let shape = Shape::get(Kind::new(die.sides, die.final_value));
-                assert_eq!(shape.on_top(spot.rotation).0, die.final_value, "{expr}");
+            assert_eq!(rest.len(), pieces(&rolled.tray.dice).count());
+            for (spot, die) in rest.iter().zip(pieces(&rolled.tray.dice)) {
+                let shape = Shape::get(die.kind);
+                assert_eq!(shape.on_top(spot.rotation).0, die.value, "{expr}");
             }
             let seconds = frames.len() as f32 * STEP;
             assert!((0.7..6.5).contains(&seconds), "{expr}: {seconds} s");

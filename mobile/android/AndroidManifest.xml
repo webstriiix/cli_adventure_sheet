@@ -4,7 +4,9 @@
      that is missing there, such as the dark theme or the text size, Android starts
      the screens again, and the open character would be closed. Some changes, such
      as new wallpaper colors, cannot be listed. MainActivity ends the process then,
-     and stateNotNeeded makes Android open the app again instead of closing it. -->
+     and stateNotNeeded makes Android open the app again instead of closing it.
+     adjustResize keeps dialogs above the keyboard: Android would guess otherwise,
+     and sometimes let the keyboard cover them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -20,6 +22,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustResize"
             android:label="@string/app_name" android:name="dev.dioxus.main.MainActivity">
             <meta-data android:name="android.app.lib_name" android:value="main" />
             <meta-data android:name="android.app.func_name" android:value="ANativeActivity_onCreate" />

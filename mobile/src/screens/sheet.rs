@@ -4,10 +4,13 @@
 use adventure_sheet_core::sheet::dice::RollRequest;
 use dioxus::prelude::*;
 
+use super::look::{Lettering, Pips, use_look};
+use super::moment::{Curtain, Moment, use_play, wait};
 use super::popup::{Popup, PopupLayer};
 use super::tabs::{ActionsTab, FeaturesTab, InventoryTab, MoreTab, SpellsTab};
 use super::{Open, go_back, use_roll, use_send};
-use crate::view::{Bonus, Sheet, Training};
+use crate::theme::figure;
+use crate::view::{Bonus, HitPoints, Sheet, Training};
 use crate::worker::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,15 +70,39 @@ pub fn SheetScreen(
     busy: bool,
 ) -> Element {
     let open = use_context::<Open>();
+    let look = use_look();
+    let play = use_play();
+    // The tab that was tapped, and the one on screen until a theme has covered it.
     let mut tab = use_signal(|| Tab::Stats);
+    let mut shown = use_signal(|| Tab::Stats);
+    let show_tab = move |chosen: Tab| {
+        if chosen == tab() {
+            return;
+        }
+        play(Moment::Turn {
+            forward: chosen as u8 > tab() as u8,
+        });
+        tab.set(chosen);
+        spawn(async move {
+            wait(look.peek().turn()).await;
+            // Another tab may have been tapped since.
+            let chosen = *tab.peek();
+            if *shown.peek() != chosen {
+                shown.set(chosen);
+                document::eval("window.scrollTo(0, 0)");
+            }
+        });
+    };
     let hp = sheet.hp;
+    use_hit_moments(hp, saved_copy.is_some());
     // An old copy must not overwrite what is on the server.
     let locked = busy || saved_copy.is_some();
     rsx! {
+        Curtain {}
         header { class: "bar",
             button { class: "back", aria_label: "Back to the characters", onclick: move |_| go_back(), "‹" }
             div { class: "bar-title",
-                h1 { "{sheet.name}" }
+                h1 { Lettering { text: "{sheet.name}" } }
                 p { class: "quiet",
                     {saved_copy.unwrap_or_else(|| format!("Level {} · {}", sheet.level, sheet.classes))}
                 }
@@ -86,7 +113,7 @@ pub fn SheetScreen(
                 onclick: move |_| open.show(Popup::Dice),
                 svg { view_box: "0 0 24 24", path { d: DIE_ICON } }
             }
-            if tab() != Tab::Stats {
+            if shown() != Tab::Stats {
                 button {
                     class: "bar-hp {hp.health()}",
                     aria_label: "Change hit points",
@@ -98,7 +125,12 @@ pub fn SheetScreen(
             }
         }
         main { class: "sheet",
-            match tab() {
+            if shown() != Tab::Stats {
+                p { key: "{shown().label()}", class: "tab-title", aria_hidden: true,
+                    Lettering { text: shown().label() }
+                }
+            }
+            match shown() {
                 Tab::Stats => rsx! {
                     StatsTab { sheet: sheet.clone(), locked }
                 },
@@ -129,9 +161,9 @@ pub fn SheetScreen(
                 button {
                     key: "{one.label()}",
                     aria_current: if tab() == one { "page" },
-                    onclick: move |_| {
-                        tab.set(one);
-                        document::eval("window.scrollTo(0, 0)");
+                    onclick: {
+                        let mut show_tab = show_tab;
+                        move |_| show_tab(one)
                     },
                     svg { view_box: "0 0 24 24", path { d: one.icon() } }
                     "{one.label()}"
@@ -142,11 +174,25 @@ pub fn SheetScreen(
     }
 }
 
+/// Shows damage and healing, wherever they came from.
+fn use_hit_moments(hp: HitPoints, saved_copy: bool) {
+    let play = use_play();
+    let mut before = use_signal(|| (hp.current, saved_copy));
+    use_effect(use_reactive!(|(hp, saved_copy)| {
+        let (points, was_saved_copy) = before.replace((hp.current, saved_copy));
+        // What the server knows better than the saved copy did not happen now.
+        if points != hp.current && !was_saved_copy {
+            play(Moment::Hit(hp.current - points));
+        }
+    }));
+}
+
 #[component]
 fn StatsTab(sheet: Sheet, locked: bool) -> Element {
     let send = use_send();
     let open = use_context::<Open>();
     let roll = use_roll();
+    let look = use_look();
     let hp = sheet.hp;
     let hit_dice = sheet
         .hit_dice
@@ -196,6 +242,16 @@ fn StatsTab(sheet: Sheet, locked: bool) -> Element {
             }
         }
 
+        div { class: "hero",
+        if look().theme.figure {
+            svg {
+                class: "figure",
+                view_box: "-8 -10 256 260",
+                "aria-hidden": "true",
+                g { class: "figure-edge", dangerous_inner_html: figure(&sheet.main_class) }
+                g { dangerous_inner_html: figure(&sheet.main_class) }
+            }
+        }
         dl { class: "stats",
             Stat { name: "Armor class", value: sheet.armor_class.to_string() }
             Stat {
@@ -206,6 +262,7 @@ fn StatsTab(sheet: Sheet, locked: bool) -> Element {
             }
             Stat { name: "Speed", value: sheet.speed.to_string(), note: "feet".to_string() }
             Stat { name: "Proficiency", value: sheet.proficiency_bonus.clone() }
+        }
         }
 
         div { class: "pair",
@@ -327,11 +384,7 @@ fn DeathSaves(name: &'static str, marked: u8, success: bool, locked: bool) -> El
             disabled: locked,
             onclick: move |_| send(Command::MarkDeathSave { success }),
             "{name}"
-            span {
-                for mark in 0..3 {
-                    if mark < marked { "●" } else { "○" }
-                }
-            }
+            Pips { on: marked.into(), of: 3 }
         }
     }
 }

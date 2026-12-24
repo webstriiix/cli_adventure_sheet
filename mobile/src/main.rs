@@ -4,6 +4,7 @@
 mod dice;
 mod folder;
 mod screens;
+mod theme;
 mod view;
 mod worker;
 
