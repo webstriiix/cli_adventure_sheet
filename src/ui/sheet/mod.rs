@@ -290,7 +290,33 @@ fn render_content(app: &mut App, frame: &mut Frame, area: Rect) {
     }
 }
 
+/// "m animations on" at the right end, where a long line of keys cannot push
+/// it off the screen. Returns what is left of `area`.
+fn render_animation_switch(app: &App, frame: &mut Frame, area: Rect) -> Rect {
+    // There the key does something else, or nothing.
+    if app.popup_open() || app.editing_notes {
+        return area;
+    }
+    let (state, color) = match app.fx.is_on() {
+        true => ("on", Color::Green),
+        false => ("off", Color::Red),
+    };
+    let line = Line::from(vec![
+        Span::styled(" | ", Style::default().fg(Color::DarkGray)),
+        Span::styled("m", Style::default().add_modifier(Modifier::BOLD)),
+        Span::styled(" animations ", Style::default().fg(Color::DarkGray)),
+        Span::styled(state, Style::default().fg(color)),
+    ]);
+    let [rest, switch] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(line.width() as u16)])
+            .areas(area);
+    frame.render_widget(Paragraph::new(line), switch);
+    app.mouse.add_hints(frame.buffer_mut(), switch);
+    rest
+}
+
 fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
+    let area = render_animation_switch(app, frame, area);
     let help = if app.editing_notes {
         Line::from(vec![
             Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
@@ -327,8 +353,6 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             Span::raw(" raw edit  "),
             Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" back  "),
-            Span::styled("m", Style::default().add_modifier(Modifier::BOLD)),
-            Span::raw(" animations  "),
             Span::styled("q", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" quit"),
         ])

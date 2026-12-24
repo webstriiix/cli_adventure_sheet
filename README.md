@@ -175,7 +175,7 @@ The bottom line of each screen shows its keys. The most useful ones:
 | Sheet | `↑` `↓`, `Enter`, `Esc` | Choose a tab, open it, go back |
 | Sheet | `R` | Open the list of rolls, or type dice such as `2d6+3` |
 | Menu, Core Stats | `-` / `+` | Take damage / heal, or set temporary HP |
-| Sheet | `m` | Switch the animations off or on |
+| Sheet | `m` | Switch the animations off or on; the right end of the bottom line shows which |
 | Skills, Actions, Spells | `r` | Roll the selected row |
 | Dice | `Enter`, `Esc` | Skip the animation, close |
 | Dice | `r`, `a` / `s` / `n` | Roll again, with advantage / disadvantage / neither |

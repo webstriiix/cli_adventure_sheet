@@ -165,6 +165,11 @@ impl Fx {
         !self.ready || self.look.calm
     }
 
+    /// Whether the player wants animations.
+    pub fn is_on(&self) -> bool {
+        !self.look.calm
+    }
+
     /// Switch the animations off or on. Returns a line for the player.
     pub fn switch(&mut self) -> String {
         self.look.calm = !self.look.calm;
@@ -174,7 +179,7 @@ impl Fx {
         {
             return format!("Animations {state}, but not saved: {e}");
         }
-        format!("Animations {state} (m to switch)")
+        format!("Animations {state}")
     }
 
     /// How long the screen stays right without drawing it again, if not forever.

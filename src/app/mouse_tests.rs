@@ -303,3 +303,21 @@ fn only_the_hint_under_the_pointer_lights_up() {
     // Hovering selects nothing.
     assert!(table.app.sheet_tab == SheetTab::CoreStats);
 }
+
+#[test]
+fn the_switch_for_animations_is_always_in_sight() {
+    let mut table = Table::new();
+    for width in [80, 120] {
+        table.terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+        for tab in 0..SheetTab::ALL.len() {
+            table.app.open_sheet_tab(tab);
+            for in_menu in [true, false] {
+                table.app.sidebar_focused = in_menu;
+                table.app.status_msg = "A long message ".repeat(8);
+                table.click("m animations on");
+                table.click("animations off");
+                table.find("animations on", false);
+            }
+        }
+    }
+}
