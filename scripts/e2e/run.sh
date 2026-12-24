@@ -100,7 +100,7 @@ export XDG_STATE_HOME="$E2E_ROOT/state"
 
 _say ""
 _say "── login ──"
-start "XDG_CACHE_HOME=$XDG_CACHE_HOME XDG_CONFIG_HOME=$XDG_CONFIG_HOME XDG_DATA_HOME=$XDG_DATA_HOME XDG_STATE_HOME=$XDG_STATE_HOME ${TARGET_DIR}/release/cli_adventure_sheet"
+start "XDG_CACHE_HOME=$XDG_CACHE_HOME XDG_CONFIG_HOME=$XDG_CONFIG_HOME XDG_DATA_HOME=$XDG_DATA_HOME XDG_STATE_HOME=$XDG_STATE_HOME ${TARGET_DIR}/release/cli-adventure-sheet"
 assert_screen_contains "Login" "login screen"
 
 send "e2e@example.invalid"

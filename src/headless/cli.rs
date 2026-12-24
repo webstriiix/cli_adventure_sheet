@@ -1,4 +1,4 @@
-//! `cli_adventure_sheet --headless <file> [--size WxH]`
+//! `cli-adventure-sheet --headless <file> [--size WxH]`
 //!
 //! Runs a scenario (see `scenario.rs`) as a separate process and prints the
 //! report to stdout. Exit codes: `0` = every check passed, `1` = a check
@@ -22,7 +22,7 @@ pub struct Args {
     pub height: u16,
 }
 
-const USAGE: &str = "usage: cli_adventure_sheet --headless <file> [--size WxH]";
+const USAGE: &str = "usage: cli-adventure-sheet --headless <file> [--size WxH]";
 
 /// Parse `--headless <file> [--size WxH]` (process arguments after the
 /// binary name).

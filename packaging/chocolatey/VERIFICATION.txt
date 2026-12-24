@@ -2,13 +2,13 @@ VERIFICATION
 Verification is intended to assist the Chocolatey moderators and community
 in verifying that this package's contents are trustworthy.
 
-The author of the program publishes this package. cli_adventure_sheet.exe is the
+The author of the program publishes this package. cli-adventure-sheet.exe is the
 file inside the official release archive:
 
   https://github.com/webstriiix/cli_adventure_sheet/releases/download/v@VERSION@/cli_adventure_sheet-windows-x86_64.zip
 
 1. Download that archive and extract it.
-2. Run: Get-FileHash cli_adventure_sheet.exe -Algorithm SHA256
+2. Run: Get-FileHash cli-adventure-sheet.exe -Algorithm SHA256
 3. Compare the result with:
 
   @SHA256@

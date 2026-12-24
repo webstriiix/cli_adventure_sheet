@@ -69,9 +69,9 @@ fi
 rm -f "$BACKEND_LOG"
 
 echo "== Building CLI (--features headless) =="
-cargo build --manifest-path "$CLI_ROOT/Cargo.toml" --features headless --bin cli_adventure_sheet
+cargo build --manifest-path "$CLI_ROOT/Cargo.toml" --features headless --bin cli-adventure-sheet
 
 for sc in "${SCENARIOS[@]}"; do
     echo "== Running headless scenario: $sc =="
-    CAD_API_URL="$E2E_API_URL" "$CARGO_TARGET_DIR/debug/cli_adventure_sheet" --headless "$sc"
+    CAD_API_URL="$E2E_API_URL" "$CARGO_TARGET_DIR/debug/cli-adventure-sheet" --headless "$sc"
 done

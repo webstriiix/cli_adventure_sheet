@@ -11,8 +11,7 @@ class CliAdventureSheet < Formula
   depends_on :macos
 
   def install
-    bin.install "cli_adventure_sheet"
-    bin.install_symlink "cli_adventure_sheet" => "cli-adventure-sheet"
+    bin.install "cli-adventure-sheet"
     prefix.install "THIRD-PARTY-LICENSES"
   end
 

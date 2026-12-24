@@ -60,11 +60,10 @@ from the AUR (x86_64):
 yay -S cli-adventure-sheet-bin
 ```
 
-Then start it with either name:
+Then start it:
 
 ```bash
 cli-adventure-sheet
-cli_adventure_sheet
 ```
 
 ## Installing on Windows
@@ -91,7 +90,7 @@ if ($path -notlike "*$programs\cli_adventure_sheet*") { [Environment]::SetEnviro
 ```
 
 Open a new [Windows Terminal](https://aka.ms/terminal) window and run
-`cli_adventure_sheet`. Paste the same lines again to update.
+`cli-adventure-sheet`. Paste the same lines again to update.
 
 ## Installing on macOS
 
@@ -106,10 +105,10 @@ Without Homebrew, paste this in a terminal:
 ```bash
 curl -fL https://github.com/webstriiix/cli_adventure_sheet/releases/latest/download/cli_adventure_sheet-macos-universal.tar.gz | tar -xz
 sudo mkdir -p /usr/local/bin
-sudo mv cli_adventure_sheet/cli_adventure_sheet /usr/local/bin/
+sudo mv cli_adventure_sheet/cli-adventure-sheet /usr/local/bin/
 ```
 
-Then run `cli_adventure_sheet`. Paste the same lines again to update.
+Then run `cli-adventure-sheet`. Paste the same lines again to update.
 
 The Terminal app of macOS 15 and older has no 24-bit color, which the dice need.
 kitty, Ghostty, WezTerm and iTerm2 do.
@@ -125,7 +124,7 @@ This needs Rust 1.97.1 or later.
 git clone https://github.com/webstriiix/cli_adventure_sheet.git
 cd cli_adventure_sheet
 cargo build --release
-./target/release/cli_adventure_sheet
+./target/release/cli-adventure-sheet
 ```
 
 To build a server address into the program:
@@ -146,7 +145,7 @@ never asks for database credentials.
 - Login, offline characters, and the unfinished builder draft are kept
   separately for each server, so you can switch back without logging in again.
 - `CAD_API_URL` overrides the saved address for one run:
-  `CAD_API_URL=https://test.example.com cli_adventure_sheet`.
+  `CAD_API_URL=https://test.example.com cli-adventure-sheet`.
 - The address is stored in `config.json`, in `~/.config/cli-adventure-sheet` on
   Linux, `~/Library/Application Support/com.webstriix.cli-adventure-sheet` on
   macOS, and `%APPDATA%\webstriix\cli-adventure-sheet\config` on Windows.
@@ -295,7 +294,7 @@ until you press `Enter` again.
 ## Logs
 
 Logs are kept in `~/.local/state/cli-adventure-sheet` on Linux;
-`cli_adventure_sheet --help` shows the folder on any system. A log that
+`cli-adventure-sheet --help` shows the folder on any system. A log that
 grows past 1 MB is moved to `<name>.old`. Only your user can read them, but they
 contain character data, so look through them before sharing.
 
