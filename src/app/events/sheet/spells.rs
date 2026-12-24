@@ -45,25 +45,11 @@ pub fn handle_spells_key(app: &mut App, key: KeyEvent) {
                 .max()
                 .unwrap_or(0);
             let max_tab = std::cmp::min((max_level + 1) as usize + 1, 11);
-            if app.spell_level_tab_index + 1 < max_tab {
-                app.spell_level_tab_index += 1;
-            }
-            app.spell_level_filter = match app.spell_level_tab_index {
-                0 => None,
-                n => Some(n as i32 - 1),
-            };
-            app.selected_list_index = 0;
+            app.select_spell_level((app.spell_level_tab_index + 1).min(max_tab - 1));
             return;
         }
         KeyCode::BackTab => {
-            if app.spell_level_tab_index > 0 {
-                app.spell_level_tab_index -= 1;
-            }
-            app.spell_level_filter = match app.spell_level_tab_index {
-                0 => None,
-                n => Some(n as i32 - 1),
-            };
-            app.selected_list_index = 0;
+            app.select_spell_level(app.spell_level_tab_index.saturating_sub(1));
             return;
         }
         KeyCode::Esc | KeyCode::Left => app.sidebar_focused = true,

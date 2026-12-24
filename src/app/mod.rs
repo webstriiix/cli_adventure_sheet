@@ -1,6 +1,6 @@
 //! The app: what is on screen, around the data and rules of the core library.
 
-use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::Frame;
 use ratatui::widgets::{ListState, TableState};
 use uuid::Uuid;
@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::client::ApiClient;
 use crate::ui;
 use crate::ui::dice_screen::DiceScreen;
+use crate::ui::fx::Fx;
 use crate::widgets::text_input::TextInputState;
 use adventure_sheet_core::Core;
 pub use adventure_sheet_core::LevelUpPrompt;
@@ -20,6 +21,7 @@ mod characters;
 pub mod dice;
 pub mod dice_table;
 pub mod events;
+mod mouse;
 mod pickers;
 pub mod server;
 pub mod ui_state;
@@ -35,8 +37,9 @@ mod refresh_tests;
 
 pub use builder_ui::{AsiModalStage, BuilderUi};
 use dice::{DiceTray, RollMenu};
+pub use mouse::{Click, Mouse};
 use ui_state::{
-    AsiMode, AuthMode, DraftResumePrompt, EditSection, FeaturesSubTab, ImportPrompt,
+    AsiMode, AuthMode, DraftResumePrompt, EditSection, FeaturesSubTab, HpPrompt, ImportPrompt,
     MulticlassSection, PickerMode, Screen, SheetTab,
 };
 
@@ -51,6 +54,9 @@ pub struct App {
     // ── Global navigation ────────────────────────────────────────────────────
     pub screen: Screen,
     pub should_quit: bool,
+    pub mouse: Mouse,
+    /// The animations.
+    pub fx: Fx,
 
     // ── Server screen ────────────────────────────────────────────────────────
     pub server_input: TextInputState,
@@ -100,6 +106,9 @@ pub struct App {
     pub spell_detail_modal: Option<(String, String)>,
     /// `Some((title, body))` while the inventory-item modal is open.
     pub inventory_item_detail_modal: Option<(String, String)>,
+
+    /// Asks for damage or healing.
+    pub hp_prompt: Option<HpPrompt>,
 
     // ── Dice ─────────────────────────────────────────────────────────────────
     /// The roll on the table, while its popup is open.
@@ -217,6 +226,8 @@ impl App {
             builder_ui: BuilderUi::default(),
             screen: Screen::Login,
             should_quit: false,
+            mouse: Mouse::default(),
+            fx: Fx::default(),
 
             server_input: TextInputState::new(200),
             server_error: String::new(),
@@ -248,6 +259,7 @@ impl App {
             actions_detail_modal: None,
             spell_detail_modal: None,
             inventory_item_detail_modal: None,
+            hp_prompt: None,
 
             dice: None,
             dice_screen: DiceScreen::default(),
@@ -328,6 +340,7 @@ impl App {
     // ── Render dispatch ──
 
     pub fn render(&mut self, frame: &mut Frame) {
+        self.mouse.clear();
         match self.screen {
             Screen::Server => ui::server::render(self, frame),
             Screen::Login => ui::login::render(self, frame),
@@ -336,37 +349,59 @@ impl App {
             Screen::CharacterSheet => ui::sheet::render(self, frame),
             Screen::EditCharacter => ui::edit_character::render(self, frame),
         }
+        self.mouse.draw_hover(frame.buffer_mut());
+        let now = ui::fx::Snapshot::of(self);
+        self.fx.draw(now, &self.mouse, frame.buffer_mut());
     }
 
     // ── Event dispatch ──
 
     pub fn handle_event(&mut self, event: Event) {
-        if let Event::Key(key) = event {
+        match event {
             // Windows also reports that a key was let go.
-            if key.kind == KeyEventKind::Release {
-                return;
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                self.fx.skip();
+                self.handle_key(key);
             }
-            // Keys typed on the login screen spell out the password.
-            if self.screen != Screen::Login {
-                tracing::debug!("Input event: {key:?}");
-            }
-            if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-                self.should_quit = true;
-                return;
-            }
-
-            match self.screen {
-                Screen::Server => crate::app::events::server::handle_server_key(self, key),
-                Screen::Login => crate::app::events::auth::handle_login_key(self, key),
-                Screen::CharacterList => {
-                    crate::app::events::character_list::handle_char_list_key(self, key)
-                }
-                Screen::CharacterBuilder => crate::ui::builder::handle_key(self, key),
-                Screen::CharacterSheet => crate::app::events::sheet::handle_sheet_key(self, key),
-                Screen::EditCharacter => {
-                    crate::app::events::edit::handle_edit_character_key(self, key)
-                }
-            }
+            Event::Mouse(mouse) => self.handle_mouse(mouse),
+            _ => {}
         }
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) {
+        // Keys typed on the login screen spell out the password.
+        if self.screen != Screen::Login {
+            tracing::debug!("Input event: {key:?}");
+        }
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            self.should_quit = true;
+            return;
+        }
+
+        match self.screen {
+            Screen::Server => crate::app::events::server::handle_server_key(self, key),
+            Screen::Login => crate::app::events::auth::handle_login_key(self, key),
+            Screen::CharacterList => {
+                crate::app::events::character_list::handle_char_list_key(self, key)
+            }
+            Screen::CharacterBuilder => crate::ui::builder::handle_key(self, key),
+            Screen::CharacterSheet => crate::app::events::sheet::handle_sheet_key(self, key),
+            Screen::EditCharacter => crate::app::events::edit::handle_edit_character_key(self, key),
+        }
+    }
+
+    /// Open a tab of the sheet at its top.
+    pub fn open_sheet_tab(&mut self, index: usize) {
+        self.sheet_tab_index = index;
+        self.sheet_tab = SheetTab::ALL[index];
+        self.content_scroll = 0;
+        self.selected_list_index = 0;
+    }
+
+    /// Show the spells of one level: 0 = all, 1 = cantrips, 2 = 1st, ...
+    pub fn select_spell_level(&mut self, tab: usize) {
+        self.spell_level_tab_index = tab;
+        self.spell_level_filter = tab.checked_sub(1).map(|level| level as i32);
+        self.selected_list_index = 0;
     }
 }

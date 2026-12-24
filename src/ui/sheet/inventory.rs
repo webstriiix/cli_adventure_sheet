@@ -6,7 +6,7 @@ use ratatui::{
     widgets::{Paragraph, Row, Table},
 };
 
-use crate::app::App;
+use crate::app::{App, Click};
 use adventure_sheet_core::sheet::creature_size::pounds;
 
 const CURRENCY_NAMES: [&str; 5] = ["PP", "GP", "EP", "SP", "CP"];
@@ -30,6 +30,7 @@ fn render_currency_bar(app: &App, frame: &mut Frame, area: Rect) {
 
     let values = get_currency_values(character);
     let mut spans: Vec<Span> = Vec::new();
+    let mut spots = vec![(2, None)];
     spans.push(Span::raw("  "));
 
     for (i, (name, &val)) in CURRENCY_NAMES.iter().zip(values.iter()).enumerate() {
@@ -45,7 +46,9 @@ fn render_currency_bar(app: &App, frame: &mut Frame, area: Rect) {
             Style::default().fg(color).add_modifier(Modifier::BOLD)
         };
 
-        spans.push(Span::styled(format!("{}: {}", name, val), style));
+        let text = format!("{}: {}", name, val);
+        spots.extend([(text.len(), Some(Click::Currency(i))), (5, None)]);
+        spans.push(Span::styled(text, style));
 
         if i < 4 {
             spans.push(Span::styled("  |  ", Style::default().fg(Color::DarkGray)));
@@ -55,6 +58,7 @@ fn render_currency_bar(app: &App, frame: &mut Frame, area: Rect) {
     let line = Line::from(spans);
     let bar = Paragraph::new(line);
     frame.render_widget(bar, area);
+    app.mouse.add_line(area, spots);
 }
 
 /// "Carried 63 / 225 lb  Push/drag/lift 450 lb  Size Medium"
@@ -121,6 +125,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
             Span::styled(" +/-10", Style::default().fg(Color::DarkGray)),
         ]);
         frame.render_widget(Paragraph::new(hint), chunks[2]);
+        app.mouse.add_hints(frame.buffer_mut(), chunks[2]);
     }
 
     let table_area = chunks[3];
@@ -190,4 +195,29 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let idx = app.selected_list_index;
     app.sheet_table_state.select(Some(idx));
     frame.render_stateful_widget(table, table_area, &mut app.sheet_table_state);
+
+    // Below the header and its margin.
+    let rows = Rect {
+        y: table_area.y + 2,
+        height: table_area.height.saturating_sub(2),
+        ..table_area
+    };
+    let offset = app.sheet_table_state.offset();
+    let count = app.char_inventory.len();
+    let selected = (!app.sidebar_focused).then_some(idx);
+    app.mouse
+        .add_rows(rows, offset, count, selected, Click::Row);
+    // The last two columns are switches.
+    if rows.width > 46 {
+        for (key, x) in [('e', rows.right() - 21), ('t', rows.right() - 10)] {
+            let column = Rect {
+                x,
+                width: 10,
+                ..rows
+            };
+            for (row, i) in column.rows().zip(offset..count) {
+                app.mouse.add(row, Click::Switch(i, key));
+            }
+        }
+    }
 }

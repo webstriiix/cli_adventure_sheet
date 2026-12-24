@@ -6,8 +6,9 @@ use ratatui::{
     widgets::{Paragraph, Row, Table},
 };
 
-use crate::app::App;
+use crate::app::{App, Click};
 use crate::models::rules::SKILLS;
+use crate::ui::fx::SELECTED;
 
 pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     let character = match &app.active_character {
@@ -75,8 +76,8 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
             };
 
             if is_selected {
-                name_style = name_style.bg(Color::Rgb(50, 50, 80));
-                mod_style = mod_style.bg(Color::Rgb(50, 50, 80));
+                name_style = name_style.bg(SELECTED);
+                mod_style = mod_style.bg(SELECTED);
             }
 
             Row::new(vec![
@@ -88,7 +89,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
                     .style(mod_style),
             ])
             .style(if is_selected {
-                Style::default().bg(Color::Rgb(50, 50, 80))
+                Style::default().bg(SELECTED)
             } else {
                 Style::default()
             })
@@ -141,4 +142,14 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
 
     let table = Table::new(rows, widths).header(header);
     frame.render_widget(table, chunks[1]);
+
+    // Below the header and its margin.
+    let rows = Rect {
+        y: chunks[1].y + 2,
+        height: chunks[1].height.saturating_sub(2),
+        ..chunks[1]
+    };
+    let selected = (!app.sidebar_focused).then_some(app.selected_list_index);
+    app.mouse
+        .add_rows(rows, 0, SKILLS.len(), selected, Click::Row);
 }

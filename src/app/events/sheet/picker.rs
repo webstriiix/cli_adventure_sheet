@@ -89,7 +89,7 @@ pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
                 app.picker_selected = 0;
             }
         }
-        KeyCode::Char('f') if app.picker_mode == PickerMode::AsiFeatChoice => {
+        KeyCode::Char('f' | 'F') if app.picker_mode == PickerMode::AsiFeatChoice => {
             // Switch to feat picker (in ASI context — uses available-feats endpoint)
             app.asi_feat_mode = true;
             app.picker_mode = PickerMode::FeatPicker;

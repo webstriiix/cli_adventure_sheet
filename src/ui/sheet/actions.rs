@@ -6,7 +6,7 @@ use ratatui::{
     widgets::{List, ListItem, ListState, Paragraph},
 };
 
-use crate::app::App;
+use crate::app::{App, Click};
 use adventure_sheet_core::sheet::actions_view::{
     ActionRow, ActionsSubTab, Activation, AttackRow, FeatureRow, SharedPool, SpellRef, Uses,
     ordinal,
@@ -27,6 +27,7 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     .split(area);
 
     render_nav_bar(app, frame, chunks[0]);
+    app.mouse.page.set(chunks[1]);
     render_rows(app, frame, chunks[1]);
 }
 
@@ -61,6 +62,12 @@ fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
 
     let p = Paragraph::new(Line::from(line));
     frame.render_widget(p, area);
+
+    let spots = tabs
+        .iter()
+        .flat_map(|(tab, label)| [(label.len(), Some(Click::ActionsTab(*tab))), (3, None)]);
+    app.mouse
+        .add_line(area, std::iter::once((3, None)).chain(spots));
 }
 
 fn render_rows(app: &mut App, frame: &mut Frame, area: Rect) {
@@ -111,7 +118,26 @@ fn render_rows(app: &mut App, frame: &mut Frame, area: Rect) {
     let mut state = ListState::default()
         .with_offset(offset)
         .with_selected(selected_row);
+    let heights: Vec<u16> = items.iter().map(|item| item.height() as u16).collect();
     frame.render_stateful_widget(List::new(items), area, &mut state);
+
+    let mut y = area.y;
+    for (i, height) in heights.iter().enumerate().skip(state.offset()) {
+        let row = Rect::new(area.x, y, area.width, *height).intersection(area);
+        if row.is_empty() {
+            break;
+        }
+        if let Some(cursor) = selectable.iter().position(|row| *row == i) {
+            // Without the blank line below it.
+            let text = u16::from(*height > 1 && row.height == *height);
+            let text = Rect::new(row.x, row.y, row.width, row.height - text);
+            app.mouse.add(text, Click::Row(cursor));
+            if !app.sidebar_focused && Some(i) == selected_row {
+                app.mouse.cursor.set(Some(Rect { height: 1, ..row }));
+            }
+        }
+        y += *height;
+    }
     *app.actions_list_state.offset_mut() = state.offset();
     app.actions_list_state.select(Some(cursor));
 }

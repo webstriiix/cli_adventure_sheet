@@ -8,8 +8,10 @@ use ratatui::{
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
 };
 
-use crate::app::App;
+use crossterm::event::KeyCode;
+
 use crate::app::dice::{DiceTray, RollKind};
+use crate::app::{App, Click};
 use crate::ui::dice_screen::panel;
 
 /// Dice listed one by one in the result; more than this only shows the sum.
@@ -17,7 +19,14 @@ const MAX_LISTED: usize = 12;
 /// Lines below the tray: result, formula, effect or note, and two for the keys.
 const RESULT_LINES: u16 = 5;
 
-fn popup(frame: &mut Frame, area: Rect, width: u16, height: u16, title: &str) -> Rect {
+/// A frame in the middle of the screen. Returns what is inside.
+pub(super) fn popup(
+    app: &App,
+    frame: &mut Frame,
+    area: Rect,
+    (width, height): (u16, u16),
+    title: &str,
+) -> Rect {
     let width = width.min(area.width.saturating_sub(2));
     let height = height.min(area.height);
     let area = Rect::new(
@@ -26,6 +35,8 @@ fn popup(frame: &mut Frame, area: Rect, width: u16, height: u16, title: &str) ->
         width,
         height,
     );
+    app.mouse
+        .open_popup(frame.buffer_mut(), area, Click::Key(KeyCode::Esc));
     framed(frame, area, title)
 }
 
@@ -57,17 +68,35 @@ fn key(name: &str, what: &str) -> [Span<'static>; 2] {
 }
 
 pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
+    let Some(title) = app.dice.as_ref().map(|dice| dice.request.title.clone()) else {
+        return;
+    };
+    let over_app = app.dice.as_ref().is_some_and(|dice| dice.throw.is_some());
+    let inner = if over_app {
+        let panel = panel(area);
+        app.mouse
+            .open_popup(frame.buffer_mut(), panel, Click::Nothing);
+        framed(frame, panel, &title)
+    } else {
+        let inner = popup(app, frame, area, (86, 30), &title);
+        // A picture of the dice cannot unfold with the rest.
+        app.mouse.popup.set(None);
+        inner
+    };
+    // Enter skips the animation, and closes the result.
+    app.mouse.add(area, Click::Key(KeyCode::Enter));
+
     let Some(dice) = &mut app.dice else { return };
     if let Some(throw) = &dice.throw {
         app.dice_screen.render_over(dice, throw, area);
-        let inner = framed(frame, panel(area), &dice.request.title);
         frame.render_widget(
             Paragraph::new(result_lines(dice, inner.width)).centered(),
             inner,
         );
+        let keys = Rect::new(inner.x, inner.y + 3, inner.width, 2).intersection(inner);
+        app.mouse.add_hints(frame.buffer_mut(), keys);
         return;
     }
-    let inner = popup(frame, area, 86, 30, &dice.request.title);
     let [arena, result] =
         Layout::vertical([Constraint::Min(0), Constraint::Length(RESULT_LINES)]).areas(inner);
 
@@ -79,6 +108,8 @@ pub fn render_tray(app: &mut App, frame: &mut Frame, area: Rect) {
         Paragraph::new(result_lines(dice, result.width)).centered(),
         result,
     );
+    let keys = Rect::new(result.x, result.y + 3, result.width, 2).intersection(result);
+    app.mouse.add_hints(frame.buffer_mut(), keys);
 }
 
 fn result_lines(dice: &DiceTray, width: u16) -> Vec<Line<'static>> {
@@ -181,7 +212,7 @@ fn sum(dice: &DiceTray) -> Vec<Span<'static>> {
 
 pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
     let Some(menu) = &app.roll_menu else { return };
-    let inner = popup(frame, area, 54, 26, "Roll");
+    let inner = popup(app, frame, area, (54, 26), "Roll");
     let [search, hint, list, log, keys] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -212,6 +243,7 @@ pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
             ]))
         })
         .collect();
+    let count = items.len();
     if items.is_empty() {
         frame.render_widget(Paragraph::new("   Nothing to roll").style(dim()), list);
     } else {
@@ -220,6 +252,13 @@ pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
             .highlight_style(bold(Color::Yellow))
             .highlight_symbol(" > ");
         frame.render_stateful_widget(items, list, &mut state);
+        app.mouse.add_rows(
+            list,
+            state.offset(),
+            count,
+            Some(menu.selected),
+            Click::MenuRow,
+        );
     }
 
     let results: Vec<String> = app
@@ -236,4 +275,5 @@ pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
     line.extend(key("Enter", "roll"));
     line.extend(key("Esc", "close"));
     frame.render_widget(Paragraph::new(Line::from(line)), keys);
+    app.mouse.add_hints(frame.buffer_mut(), keys);
 }

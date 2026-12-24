@@ -1,12 +1,14 @@
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
+    layout::{Constraint, Layout, Margin},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap},
 };
 
-use crate::app::App;
+use crossterm::event::KeyCode;
+
+use crate::app::{App, Click};
 
 pub fn render(app: &mut App, frame: &mut Frame) {
     let area = frame.area();
@@ -126,6 +128,10 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         let idx = app.selected_char;
         app.char_list_state.select(Some(idx));
         frame.render_stateful_widget(list, chunks[1], &mut app.char_list_state);
+        let rows = chunks[1].inner(Margin::new(1, 1));
+        let (offset, count) = (app.char_list_state.offset(), app.characters.len());
+        app.mouse
+            .add_rows(rows, offset, count, Some(idx), Click::Character);
     }
 
     let mut help_lines = vec![Line::from(vec![
@@ -160,6 +166,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     let help = Paragraph::new(help_lines).style(Style::default().fg(Color::DarkGray));
     frame.render_widget(help, chunks[2]);
+    app.mouse.add_hints(frame.buffer_mut(), chunks[2]);
 
     // Delete confirmation popup
     if app.delete_confirm {
@@ -170,6 +177,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             .unwrap_or("this character");
 
         let popup_area = centered_popup(area, 50, 5);
+        app.mouse
+            .open_popup(frame.buffer_mut(), popup_area, Click::Key(KeyCode::Esc));
         let msg = format!(
             " Delete \"{}\"? (Y to confirm, any other key cancels) ",
             char_name
@@ -201,6 +210,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             ),
         };
         let popup_area = centered_popup(area, 70, 6);
+        app.mouse
+            .open_popup(frame.buffer_mut(), popup_area, Click::Key(KeyCode::Esc));
         let popup = Paragraph::new(msg)
             .style(Style::default().fg(Color::White))
             .wrap(Wrap { trim: false })
@@ -216,15 +227,17 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             );
         frame.render_widget(Clear, popup_area);
         frame.render_widget(popup, popup_area);
+        app.mouse.add_brackets(frame.buffer_mut(), popup_area);
     }
 
     if let Some(prompt) = &app.import_prompt {
-        render_import_prompt(prompt, frame, area);
+        render_import_prompt(app, prompt, frame, area);
     }
 }
 
 /// Popup for importing a character from a JSON file.
 fn render_import_prompt(
+    app: &App,
     prompt: &crate::app::ui_state::ImportPrompt,
     frame: &mut Frame,
     area: ratatui::layout::Rect,
@@ -287,6 +300,9 @@ fn render_import_prompt(
         .sum();
     let height = u16::try_from(rows + 2).unwrap_or(u16::MAX).min(area.height);
     let popup_area = centered_popup(area, 80, height);
+    // A click beside it keeps the typed path.
+    app.mouse
+        .open_popup(frame.buffer_mut(), popup_area, Click::Nothing);
     let popup = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
         Block::default()
             .title(title)
@@ -299,6 +315,7 @@ fn render_import_prompt(
     );
     frame.render_widget(Clear, popup_area);
     frame.render_widget(popup, popup_area);
+    app.mouse.add_brackets(frame.buffer_mut(), popup_area);
 }
 
 fn centered_popup(

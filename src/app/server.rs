@@ -115,7 +115,10 @@ impl App {
         }
         // A fresh app, so nothing loaded from the old server can be shown,
         // cached or sent to the new one.
-        *self = Self::new(ApiClient::for_server(url), rt);
+        let new = Self::new(ApiClient::for_server(url), rt);
+        let old = std::mem::replace(self, new);
+        self.dice_screen = old.dice_screen;
+        self.fx = old.fx;
     }
 }
 
