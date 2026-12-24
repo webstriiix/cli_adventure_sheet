@@ -34,11 +34,12 @@ fn the_rolled_value_ends_up_on_top() {
         for _ in 0..25 {
             let mut dice = roll(expr);
             settle(&mut dice.tray);
-            assert_eq!(dice.turns.len(), dice.tray.dice.len());
-            for (die, turn) in dice.tray.dice.iter().zip(&dice.turns) {
-                let shape = Shape::get(Kind::new(die.sides, die.final_value));
-                let (top, height) = shape.on_top(die.rot * *turn);
-                assert_eq!(top, die.final_value, "d{} at height {height}", die.sides);
+            assert_eq!(dice.turns.len(), pieces(&dice.tray.dice).count());
+            for (piece, turn) in pieces(&dice.tray.dice).zip(&dice.turns) {
+                let shape = Shape::get(piece.kind);
+                let rest = dice.tray.dice[piece.die].rot;
+                let (top, height) = shape.on_top(rest * *turn);
+                assert_eq!(top, piece.value, "{piece:?} at height {height}");
             }
         }
     }
@@ -90,9 +91,9 @@ fn faces_are_numbered_like_real_dice() {
             assert_eq!(number + shape.numbers[i], sides + 1, "d{sides}");
         }
     }
-    let odd = Shape::get(Kind::new(100, 73));
-    assert_eq!(odd.numbers[0], 73);
-    assert!(odd.numbers.iter().all(|n| (1..=100).contains(n)));
+    let odd = Shape::get(Kind::new(30, 23));
+    assert_eq!(odd.numbers[0], 23);
+    assert!(odd.numbers.iter().all(|n| (1..=30).contains(n)));
 }
 
 #[test]
@@ -128,5 +129,26 @@ fn numbers_are_not_mirrored() {
             let [a, b, c] = [0, 1, 2].map(|i| Vec2::from_array(uvs[i]));
             assert!((b - a).perp_dot(c - a) < 0.0, "d{sides}");
         }
+    }
+}
+
+#[test]
+fn a_d100_is_two_d10() {
+    let mut tray = tinhorn_core::app::App::with_seed("d100+d6".into(), 7);
+    for (value, tens, ones) in [
+        (73, "70", "3"),
+        (7, "00", "7"),
+        (10, "10", "0"),
+        (100, "00", "0"),
+    ] {
+        tray.dice[0].final_value = value;
+        let pieces: Vec<Piece> = pieces(&tray.dice).collect();
+        let [a, b, d6] = pieces[..] else {
+            panic!("{pieces:?}")
+        };
+        assert_eq!(a.kind.label(a.value), tens, "{value}");
+        assert_eq!(b.kind.label(b.value), ones, "{value}");
+        assert_eq!((a.die, b.die, d6.die), (0, 0, 1));
+        assert_eq!(d6.kind, Kind::new(6, 1));
     }
 }

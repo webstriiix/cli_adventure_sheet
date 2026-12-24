@@ -14,7 +14,6 @@ use tinhorn_core::view_math::{Camera, Projection, arena_aspect};
 
 use crate::app::dice::DiceTray;
 use crate::app::dice_table::{Surface, Throw};
-use crate::dice_scene::shape::Kind;
 use crate::dice_scene::{DiceScene, DieView, Piece, View};
 use crate::ui::dice_arena;
 use crate::ui::dice_image::{self, SharedFiles};
@@ -286,14 +285,15 @@ fn view_over(dice: &DiceTray, throw: &Throw, (cells, cell): (Size, (u32, u32))) 
     let spots = throw.spots(screen);
     // Room for moving a die by part of a pixel.
     let square = 2 * throw.largest().ceil() as u32 + 4;
-    let columns = (dice.tray.dice.len() as f32).sqrt().ceil().max(1.0) as u32;
-    let rows = (dice.tray.dice.len() as u32).div_ceil(columns).max(1);
+    let columns = (spots.len() as f32).sqrt().ceil().max(1.0) as u32;
+    let rows = (spots.len() as u32).div_ceil(columns).max(1);
     let (width, height) = (columns * square, rows * square);
     let middle = Vec2::new(width as f32, height as f32) / 2.0;
 
     let mut views = Vec::new();
     let mut pieces = Vec::new();
-    for (i, (spot, die)) in spots.iter().zip(&dice.tray.dice).enumerate() {
+    let table = crate::dice_scene::shape::pieces(&dice.tray.dice);
+    for (i, (spot, piece)) in spots.iter().zip(table).enumerate() {
         let from = (i as u32 % columns * square, i as u32 / columns * square);
         let corner = spot.center - square as f32 / 2.0;
         let to = corner.floor();
@@ -302,8 +302,8 @@ fn view_over(dice: &DiceTray, throw: &Throw, (cells, cell): (Size, (u32, u32))) 
             position: Vec3::new(in_picture.x, 0.0, in_picture.y) / UNIT,
             rotation: spot.rotation,
             radius: spot.radius / UNIT,
-            kind: Kind::new(die.sides, die.final_value),
-            color: dice_arena::die_color(die, dice.finished),
+            kind: piece.kind,
+            color: dice_arena::die_color(&dice.tray.dice[piece.die], dice.finished),
         });
         pieces.push(Piece {
             from,
@@ -342,16 +342,17 @@ fn view(dice: &DiceTray, area: Rect, output: Output) -> View {
     };
     let aspect = arena_aspect(cols as f32, rows as f32);
     View {
-        dice: tray
-            .dice
-            .iter()
+        dice: crate::dice_scene::shape::pieces(&tray.dice)
             .zip(&dice.turns)
-            .map(|(die, turn)| DieView {
-                position: die.pos,
-                rotation: die.rot * *turn,
-                radius: DIE_R,
-                kind: Kind::new(die.sides, die.final_value),
-                color: dice_arena::die_color(die, dice.finished),
+            .map(|(piece, turn)| {
+                let die = &tray.dice[piece.die];
+                DieView {
+                    position: piece.center(die, DIE_R),
+                    rotation: die.rot * *turn,
+                    radius: DIE_R * piece.size(),
+                    kind: piece.kind,
+                    color: dice_arena::die_color(die, dice.finished),
+                }
             })
             .collect(),
         camera: dice_arena::camera(tray, aspect, dice.zoom),

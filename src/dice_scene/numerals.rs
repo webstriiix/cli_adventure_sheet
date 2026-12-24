@@ -73,12 +73,8 @@ pub struct Numeral {
 }
 
 impl Numeral {
-    pub fn new(number: u32) -> Self {
-        let digits: Vec<u32> = number
-            .to_string()
-            .chars()
-            .filter_map(|c| c.to_digit(10))
-            .collect();
+    pub fn new(number: &str) -> Self {
+        let digits: Vec<u32> = number.chars().filter_map(|c| c.to_digit(10)).collect();
         let half_width = (digits.len() as f32 * (WIDTH + GAP) - GAP) / 2.0;
         let mut strokes = Vec::new();
         for (i, d) in digits.iter().enumerate() {
@@ -88,7 +84,7 @@ impl Numeral {
             }
         }
         // Like on real dice, a line tells these two apart.
-        if matches!(number, 6 | 9) {
+        if matches!(number, "6" | "9") {
             strokes.push(vec![Vec2::new(-0.26, 0.76), Vec2::new(0.26, 0.76)]);
         }
         Self {

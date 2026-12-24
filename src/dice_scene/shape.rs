@@ -10,6 +10,7 @@ use std::f32::consts::PI;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{Mat3, Quat, Vec2, Vec3};
+use tinhorn_core::app::Die;
 use tinhorn_core::dice_geom;
 
 use super::numerals::Numeral;
@@ -27,14 +28,51 @@ const COLUMNS: u32 = 5;
 pub struct Kind {
     sides: u32,
     odd_value: u32,
+    marks: Marks,
+}
+
+/// What is written on a die instead of its values from 1 up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Marks {
+    Values,
+    /// 00 to 90, where 10 is written as 00.
+    Tens,
+    /// 0 to 9, where 10 is written as 0.
+    Ones,
 }
 
 impl Kind {
+    /// The two d10 that make a d100.
+    pub const TENS: Self = Self::d10(Marks::Tens);
+    pub const ONES: Self = Self::d10(Marks::Ones);
+
+    const fn d10(marks: Marks) -> Self {
+        Self {
+            sides: 10,
+            odd_value: 0,
+            marks,
+        }
+    }
+
     pub fn new(sides: u32, value: u32) -> Self {
         let known = matches!(sides, 4 | 6 | 8 | 10 | 12 | 20);
         Self {
             sides,
             odd_value: if known { 0 } else { value },
+            marks: Marks::Values,
+        }
+    }
+
+    pub fn sides(self) -> u32 {
+        self.sides
+    }
+
+    /// What is written on the face with this value.
+    pub fn label(self, value: u32) -> String {
+        match self.marks {
+            Marks::Values => value.to_string(),
+            Marks::Tens => format!("{:02}", value * 10 % 100),
+            Marks::Ones => (value % 10).to_string(),
         }
     }
 }
@@ -344,7 +382,7 @@ impl Shape {
             }
             let origin = (index as u32 % COLUMNS * TILE, index as u32 / COLUMNS * TILE);
             for (number, center, top, size) in labels {
-                let numeral = Numeral::new(number);
+                let numeral = Numeral::new(&self.kind.label(number));
                 let size = size.min(1.25 * face.room / (2.0 * numeral.half_width));
                 // Pixels per unit of the number.
                 let pixels = size / reach * 0.48 * TILE as f32;
@@ -394,6 +432,53 @@ impl Shape {
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap()
     }
+}
+
+/// A die as it lies on the table. A d100 is two of them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Piece {
+    pub kind: Kind,
+    /// The value of the face on top.
+    pub value: u32,
+    /// Its place in the tray.
+    pub die: usize,
+    /// -1 and 1 for the left and right one of two, 0 for a die of its own.
+    pub side: f32,
+}
+
+impl Piece {
+    /// Radius of a piece in the tray, where two of them share the place of one die.
+    pub fn size(&self) -> f32 {
+        if self.side == 0.0 { 1.0 } else { 0.7 }
+    }
+
+    /// Center of a piece in the tray, for dice of this radius.
+    pub fn center(&self, die: &Die, radius: f32) -> Vec3 {
+        die.pos + Vec3::X * self.side * self.size() * radius
+    }
+}
+
+/// What lies on the table for the dice of a tray, in the same order.
+pub fn pieces(dice: &[Die]) -> impl Iterator<Item = Piece> {
+    dice.iter().enumerate().flat_map(|(die, rolled)| {
+        let value = rolled.final_value;
+        let piece = |kind, value, side| Piece {
+            kind,
+            value,
+            die,
+            side,
+        };
+        // A 10 on these is written as 0, so 00 and 0 is 100.
+        let digit = |digit: u32| if digit == 0 { 10 } else { digit };
+        if rolled.sides == 100 {
+            vec![
+                piece(Kind::TENS, digit(value / 10 % 10), -1.0),
+                piece(Kind::ONES, digit(value % 10), 1.0),
+            ]
+        } else {
+            vec![piece(Kind::new(rolled.sides, value), value, 0.0)]
+        }
+    })
 }
 
 /// The corners of each face of the solid that the physics rolls.
