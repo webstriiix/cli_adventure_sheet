@@ -1,0 +1,12 @@
+{
+  "name": "Banner",
+  "about": "Shadows and ink on a misty battlefield",
+  "cut_titles": false,
+  "figure": true,
+  "turn": 330,
+  "dice": "stage",
+  "fonts": [
+    { "family": "Libre Bodoni", "weight": 500, "file": "libre-bodoni-500.woff2", "license": "libre-bodoni-OFL.txt" },
+    { "family": "Noto Serif SC", "weight": 700, "file": "noto-serif-sc-700.woff2", "license": "noto-serif-sc-OFL.txt" }
+  ]
+}

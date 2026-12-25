@@ -19,6 +19,16 @@ HERE = Path(__file__).parent
 FORMAT = 1
 
 
+def styled(folder):
+    """The style sheet of a theme, with its pictures in it."""
+
+    def inside(link):
+        picture = base64.b64encode((folder / "images" / link[1]).read_bytes()).decode()
+        return f"url(data:image/webp;base64,{picture})"
+
+    return re.sub(r"url\(images/([\w-]+\.webp)\)", inside, (folder / "style.css").read_text())
+
+
 def packed(folder):
     about = json.loads((folder / "theme.json").read_text())
     fonts = folder / "fonts"
@@ -27,7 +37,7 @@ def packed(folder):
         **about,
         "format": FORMAT,
         "id": folder.name,
-        "style": (folder / "style.css").read_text(),
+        "style": styled(folder),
         "fonts": [
             {
                 "family": font["family"],

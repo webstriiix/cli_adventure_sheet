@@ -31,6 +31,7 @@ from GitHub when the player taps them, and need no internet after that. "Fewer
 animations" turns off what moves, and so does the setting of the phone.
 
 - `Poster` is loud, slanted, and in the color of the character's class.
+- `Banner` shows shadows and ink on a misty battlefield, on pale paper.
 
 All themes share the same screens. A theme is a folder in [`themes/`](themes) with a
 style sheet and a few settings, and runs no code:
@@ -39,7 +40,8 @@ style sheet and a few settings, and runs no code:
    only variables: colors, corners, and the font. A test checks that none is missing.
 2. Add a `theme.json` like [the one of Poster](themes/poster/theme.json), and the
    fonts as WOFF2 files with their licenses if it has any. The app refuses a style
-   sheet that loads something from elsewhere.
+   sheet that loads something from elsewhere. Pictures go into `images/` as WebP;
+   `pack.py` puts them where the style sheet says `url(images/<name>.webp)`.
 3. To go further, write rules after the variables. They come after the layout in
    `assets/main.css`, so they can change it. `.app` has the class of the character
    in `data-class` and `low`, `half` or `good` in `data-health`.
