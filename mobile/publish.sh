@@ -5,7 +5,7 @@
 # Without an APK it only publishes the themes.
 set -euo pipefail
 
-apk=$(realpath -m "${1:-}")
+apk=${1:+$(realpath "$1")}
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
@@ -22,7 +22,7 @@ python3 themes/pack.py "$out"
 gh release upload android --clobber "$out"/theme-*.json
 gh release upload android --clobber "$out"/themes-*.json
 
-if [ $# -gt 0 ]; then
+if [ -n "$apk" ]; then
   version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
   name="adventure-sheet-$version.apk"
   cp "$apk" "$out/$name"
