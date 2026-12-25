@@ -29,3 +29,6 @@ later. For the AUR, see [aur/README.md](aur/README.md).
 
 Chocolatey checks every version before people can install it. Moderators may ask
 for changes by email and on the page of the package.
+
+Until the first version is approved, Chocolatey refuses newer ones. The job then
+prints a warning; run it again after the approval.

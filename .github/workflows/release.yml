@@ -355,4 +355,11 @@ jobs:
             exit 0
           }
           choco push (Get-Item *.nupkg).Name --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
-          exit $LASTEXITCODE
+          $code = $LASTEXITCODE
+          # Until moderators approve the first version, Chocolatey refuses the next
+          # ones with the error 403.
+          if ($code -and -not (choco search cli-adventure-sheet --exact --limit-output --source https://community.chocolatey.org/api/v2/)) {
+            echo "::warning::Chocolatey has not approved any version yet. Re-run this job once it has."
+            exit 0
+          }
+          exit $code
