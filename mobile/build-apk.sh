@@ -10,8 +10,11 @@ cd "$(dirname "$0")"
 
 # dx also makes a debug APK here. Its Gradle project is what matters: with our
 # icon and colors in it, it gives a release APK that no key has signed.
-dx build --android --release --target "$target"
 project=target/dx/adventure_sheet_mobile/release/android/app
+# The manifest names a file in xml/, which that debug APK needs too.
+mkdir -p "$project/app/src/main/res"
+cp -r android/res/xml "$project/app/src/main/res/"
+dx build --android --release --target "$target"
 cp -r android/res "$project/app/src/main/"
 # dx numbers every version 1. The number of the workflow run tells APKs apart.
 sed -i "s/versionCode = 1$/versionCode = ${GITHUB_RUN_NUMBER:-1}/" "$project/app/build.gradle.kts"

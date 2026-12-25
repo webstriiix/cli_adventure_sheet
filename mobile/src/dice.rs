@@ -10,6 +10,7 @@ use adventure_sheet_dice::{self as dice, Part, Rolled, stage};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use glam::Vec2;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -27,7 +28,8 @@ const WRITING_D10: [f32; 2] = [0.95, 1.2];
 const WRITTEN: f32 = 0.6;
 
 /// How a theme shows the dice.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum DiceShow {
     /// Solid dice roll over the screen like over a table.
     Table,

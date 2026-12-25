@@ -8,6 +8,7 @@ use adventure_sheet_core::{Core, Wake};
 use uuid::Uuid;
 
 use crate::dice::Dice;
+use crate::downloads::Shelf;
 use crate::theme::Look;
 
 mod tabs;
@@ -30,6 +31,8 @@ pub struct View {
     /// The last results, newest first.
     pub roll_log: Vec<String>,
     pub look: Look,
+    /// What can be downloaded.
+    pub shelf: Shelf,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]

@@ -1246,6 +1246,43 @@ textarea {
   font-size: 14px;
 }
 
+.themes .get {
+  margin-top: 2px;
+  color: var(--expert);
+  font-weight: 600;
+}
+
+/* ── A new version of the app ─────────────────────────────────────────── */
+
+.update {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  margin-bottom: 12px;
+  padding: 8px 16px;
+  overflow: hidden;
+  border-color: var(--good);
+  text-align: left;
+}
+
+.update small {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+/* How much is there. */
+.update i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: var(--good);
+}
+
 .calm *, .calm *::before, .calm *::after {
   transition: none !important;
 }

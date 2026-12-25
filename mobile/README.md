@@ -26,17 +26,20 @@ that could not be sent stay on the phone until then.
 ## Themes
 
 The player picks a theme on the list of characters or under More, and it is kept on
-the phone. `Poster` is loud, slanted, and in the color of the character's class;
-`Plain` is calm and dark. "Fewer animations" turns off what moves, and so does the
-setting of the phone.
+the phone. `Plain`, calm and dark, is part of the app. The others are downloaded
+from GitHub when the player taps them, and need no internet after that. "Fewer
+animations" turns off what moves, and so does the setting of the phone.
 
-All themes share the same screens. A theme is a style sheet and an entry in
-[`src/theme.rs`](src/theme.rs), and runs no code:
+- `Poster` is loud, slanted, and in the color of the character's class.
 
-1. Copy [`assets/themes/plain.css`](assets/themes/plain.css). It holds only
-   variables: colors, corners, and the font. A test checks that none is missing.
-2. Add it to `THEMES`, with its fonts as WOFF2 files if it has any. The page loads
-   nothing from the internet.
+All themes share the same screens. A theme is a folder in [`themes/`](themes) with a
+style sheet and a few settings, and runs no code:
+
+1. Copy [`assets/plain.css`](assets/plain.css) to `themes/<id>/style.css`. It holds
+   only variables: colors, corners, and the font. A test checks that none is missing.
+2. Add a `theme.json` like [the one of Poster](themes/poster/theme.json), and the
+   fonts as WOFF2 files with their licenses if it has any. The app refuses a style
+   sheet that loads something from elsewhere.
 3. To go further, write rules after the variables. They come after the layout in
    `assets/main.css`, so they can change it. `.app` has the class of the character
    in `data-class` and `low`, `half` or `good` in `data-health`.
@@ -45,8 +48,8 @@ All themes share the same screens. A theme is a style sheet and an entry in
    [`src/screens/moment.rs`](src/screens/moment.rs). Each has four empty `b`
    elements to shape, and most have a text. Without rules they stay hidden.
 
-5. Choose how the 3D dice are shown with `dice` in `THEMES`. `DiceShow::Table` rolls
-   solid dice over the screen, above a panel with the result. `DiceShow::Stage` turns
+5. Choose how the 3D dice are shown with `dice` in `theme.json`. `table` rolls
+   solid dice over the screen, above a panel with the result. `stage` turns
    large dice of paper to the player. Their colors are `--die`, `--die-deep`, and
    `--die-dark` for the sides, `--die-top` for the side with the result, `--die-ink`,
    `--die-top-ink`, and `--die-line`. `--die-font` is the font of their numbers.
@@ -67,6 +70,26 @@ cargo run --features desktop
 The window uses the saved server and login of the terminal app, if there are any.
 `python3 smoke/fake_server.py 8099` starts a server with made-up characters at
 `localhost:8099`; the password is `secret`, with any email address.
+
+## Downloads
+
+The app looks for themes and for a new version of itself in the
+[release `android`](https://github.com/webstriiix/cli_adventure_sheet/releases/tag/android).
+A new version shows a button on the list of characters, which downloads the APK and
+opens Android's question whether to install it. The first time, Android also asks
+whether this app may install others. It only accepts an APK with the same signature.
+
+A push to `feature-android` publishes the themes there. It also publishes the APK if
+the `version` in `Cargo.toml` is new, and the repository has the secrets
+`ANDROID_KEY` (the key store in base64) and `ANDROID_KEY_PASSWORD`. `publish.sh` does
+the same by hand.
+
+When a change of the layout breaks the themes, raise `FORMAT` in `src/theme.rs` and
+`themes/pack.py`. Apps from before the change then keep the older themes.
+
+To try downloads without GitHub, build the app with
+`ADVENTURE_SHEET_DOWNLOADS=http://localhost:8099/downloads`; the made-up server above
+has them.
 
 ## Building an APK
 

@@ -91,6 +91,10 @@ def start_app():
     )
 
 
+def installed_at():
+    return re.search(r"lastUpdateTime=.*", shell("dumpsys", "package", PACKAGE))[0]
+
+
 def play(picture):
     start_app()
     wait_for("Server address")
@@ -104,6 +108,22 @@ def play(picture):
     picture("login")
     shell("input", "keyevent", "ENTER")
 
+    tap_target = wait_for("Mira Thornwick")
+    picture("characters-plain")
+
+    print("A theme is downloaded, and put on")
+    tap(wait_for("^Theme$"))
+    picture("theme-offered")
+    tap(wait_for("^Poster"))
+    # Only a theme that is on the phone has no size.
+    end = time.time() + 60
+    while any("Download" in text and "Poster" in text for text, *_ in nodes()):
+        if time.time() > end:
+            raise SystemExit("The theme did not arrive")
+        time.sleep(1)
+    picture("theme-downloaded")
+    shell("input", "keyevent", "BACK")
+    time.sleep(1)
     tap_target = wait_for("Mira Thornwick")
     picture("characters")
     tap(tap_target)
@@ -291,6 +311,25 @@ def play(picture):
     wait_for("49/69")
     picture("restarted")
 
+    print("The update button installs a new version")
+    before = installed_at()
+    shell("appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow")
+    # The permission can close the app.
+    start_app()
+    tap(wait_for("^Update to 99.0.0"))
+    # The button of Android's own dialog.
+    install = wait_for("^(Update|UPDATE|Install|INSTALL)$", seconds=120)
+    picture("update")
+    tap(install)
+    end = time.time() + 120
+    while installed_at() == before:
+        if time.time() > end:
+            raise SystemExit("The update was not installed")
+        time.sleep(2)
+    picture("updated")
+    start_app()
+    wait_for("49/69")
+
 
 def print_app_log(log):
     """What the app itself logged, and why it crashed if it did."""
@@ -311,7 +350,7 @@ def main():
     def picture(name):
         (pictures / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
-    server = subprocess.Popen([sys.executable, HERE / "fake_server.py", str(PORT)])
+    server = subprocess.Popen([sys.executable, HERE / "fake_server.py", str(PORT), "0", apk])
     try:
         adb("install", "-r", apk)
         adb("logcat", "-c")

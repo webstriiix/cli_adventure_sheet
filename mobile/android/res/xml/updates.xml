@@ -1,0 +1,4 @@
+<!-- What the installer of Android may read: see `folder.rs`. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

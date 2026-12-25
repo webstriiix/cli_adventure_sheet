@@ -1,6 +1,7 @@
 name: Android
 
-# Builds the Android app and plays through it on an emulator.
+# Builds the Android app and plays through it on an emulator. A push to
+# feature-android also publishes the themes, and the APK if its version is new.
 
 on:
   push:
@@ -40,8 +41,12 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        # Phones, and the emulator below.
-        target: [aarch64-linux-android, x86_64-linux-android]
+        include:
+          # Phones.
+          - target: aarch64-linux-android
+          # The emulator below, which downloads from the made-up server.
+          - target: x86_64-linux-android
+            downloads: http://10.0.2.2:8099/downloads
     steps:
       - uses: actions/checkout@v7
       - run: rustup target add ${{ matrix.target }}
@@ -58,7 +63,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/dx.tar.gz" -C "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      - run: mobile/build-apk.sh ${{ matrix.target }} adventure-sheet-${{ matrix.target }}-unsigned.apk
+      - name: Build
+        run: |
+          if [ -n "$DOWNLOADS" ]; then export ADVENTURE_SHEET_DOWNLOADS="$DOWNLOADS"; fi
+          mobile/build-apk.sh ${{ matrix.target }} adventure-sheet-${{ matrix.target }}-unsigned.apk
+        env:
+          DOWNLOADS: ${{ matrix.downloads }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -98,3 +108,40 @@ jobs:
         with:
           name: pictures
           path: pictures
+
+  publish:
+    if: github.event_name == 'push' && github.ref_name == 'feature-android'
+    needs: [check, emulator]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: aarch64-linux-android
+
+      - name: Sign the APK, if its version is new and the key is here
+        env:
+          KEY: ${{ secrets.ANDROID_KEY }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' mobile/Cargo.toml | head -1)
+          if gh release view android --json assets --jq '.assets[].name' | grep -qx "adventure-sheet-$version.apk"; then
+            echo "::notice::Version $version is already published"
+          elif [ -z "$KEY" ]; then
+            echo "::warning::The secret ANDROID_KEY is missing, so no APK is published"
+          else
+            base64 -d <<< "$KEY" > "$RUNNER_TEMP/key.jks"
+            "$(ls -d "$ANDROID_HOME"/build-tools/3*/ | tail -1)apksigner" sign \
+              --ks "$RUNNER_TEMP/key.jks" --ks-pass env:KEY_PASSWORD --min-sdk-version 23 \
+              --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+              --out app.apk ./*-unsigned.apk
+            rm "$RUNNER_TEMP/key.jks"
+          fi
+
+      - name: Publish
+        run: |
+          if [ -f app.apk ]; then mobile/publish.sh app.apk; else mobile/publish.sh; fi
