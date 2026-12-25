@@ -679,6 +679,8 @@ section .themes button:not([aria-pressed="true"]) { --quiet: #c3bfba; --expert: 
 @keyframes banner-ink { from { opacity: 0; transform: scale(1.35); } }
 /* A long list is laid out and drawn as it scrolls in. */
 .sheet .card { content-visibility: auto; contain-intrinsic-size: auto 70px; }
+/* Older WebViews keep a counter inside such a card, so every feature would be number 0. */
+.sheet section > details:has(> :is(.rules, p)) { content-visibility: visible; }
 
 /* ── Moments ──────────────────────────────────────────────────────────── */
 

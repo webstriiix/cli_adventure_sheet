@@ -355,8 +355,10 @@ def play(picture):
         if time.time() > end:
             raise SystemExit("The update was not installed")
         time.sleep(2)
+    # Android's dialog is in front of the app until the installation has ended.
+    opened = wait_for("^(Open|OPEN)$")
     picture("updated")
-    start_app()
+    tap(opened)
     wait_for("49/69")
 
 
