@@ -1,0 +1,800 @@
+/* Shadows on a misty battlefield: pale paper with washed ink, dark bars with torn
+   ends, and six-sided marks on the color of the character's class. Everything that
+   moves here only uses `transform`, `clip-path` and `opacity`, and stops by itself, so
+   an open sheet does not use the battery.
+
+   `pack.py` puts the pictures into the style sheet. Each is named once, here. */
+:root {
+  --day: url(images/day.webp);
+  --night: url(images/night.webp);
+  --washed: url(images/paper.webp);
+  --warrior: url(images/warrior.webp);
+  --scholar: url(images/scholar.webp);
+  --ranger: url(images/ranger.webp);
+  /* Bars that stretch between their torn ends: on both sides, or on the right only. */
+  --torn: url(images/bar.webp);
+  /* Behind the seams between the parts of a bar, which would show as thin lines. */
+  --torn-middle: linear-gradient(#1e1b20, #1e1b20) center / calc(100% - 60px) calc(100% - 12px) no-repeat;
+  --torn-right: url(images/left.webp);
+  --torn-light: url(images/light.webp);
+  --torn-red: url(images/blood.webp);
+  /* A sheet of ink that covers the screen, torn on both sides. */
+  --sheet: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path fill="%23151317" d="M0.9 -1.0 2.1 -0.1 0.6 -0.1 1.8 0.7 7.2 0.7 9.5 2.7 4.8 2.7 5.7 3.6 1.0 3.6 1.6 4.4 7.5 4.4 9.9 6.5 1.7 6.5 2.7 8.3 6.6 8.3 9.2 9.9 0.8 9.9 2.6 11.9 4.6 11.9 5.1 13.5 0.8 13.5 3.6 14.8 4.9 14.8 5.8 16.8 5.2 16.8 7.8 18.9 4.6 18.9 5.8 20.8 3.9 20.8 4.4 22.3 7.3 22.3 7.4 23.3 5.6 23.3 6.5 23.9 4.2 23.9 5.3 25.3 1.8 25.3 3.0 27.5 5.7 27.5 6.5 28.4 6.7 28.4 7.7 29.5 8.1 29.5 8.4 30.9 2.1 30.9 4.4 31.5 2.1 31.5 3.1 33.1 4.1 33.1 4.3 33.9 8.1 33.9 10.9 35.6 8.6 35.6 8.7 37.3 8.7 37.3 11.0 38.3 8.5 38.3 10.4 39.5 2.6 39.5 3.2 41.4 1.2 41.4 2.4 42.6 3.0 42.6 3.0 44.8 1.5 44.8 3.9 45.4 2.6 45.4 2.9 46.5 3.8 46.5 4.4 48.6 0.5 48.6 1.0 49.2 1.3 49.2 1.5 50.9 2.2 50.9 5.2 52.2 4.8 52.2 7.1 52.9 8.9 52.9 10.3 54.1 3.7 54.1 3.8 55.0 2.2 55.0 4.9 56.3 4.5 56.3 4.6 58.2 2.2 58.2 2.8 59.1 7.8 59.1 8.3 60.0 8.4 60.0 10.0 60.6 3.6 60.6 6.3 62.8 7.1 62.8 9.4 64.4 0.8 64.4 1.5 65.7 8.1 65.7 10.9 67.7 5.9 67.7 8.3 68.8 7.3 68.8 8.9 70.4 6.2 70.4 7.0 72.0 8.6 72.0 8.8 74.0 8.7 74.0 10.7 76.2 8.1 76.2 8.5 76.8 6.0 76.8 6.2 78.9 5.7 78.9 7.4 79.7 8.3 79.7 9.0 81.5 8.3 81.5 8.3 82.0 1.0 82.0 3.5 84.0 7.9 84.0 9.6 85.8 1.8 85.8 3.8 87.8 8.0 87.8 10.3 88.9 4.7 88.9 4.8 90.2 5.4 90.2 6.8 90.7 5.5 90.7 5.9 92.7 6.9 92.7 8.5 93.8 7.5 93.8 10.0 94.3 4.9 94.3 6.0 95.0 2.8 95.0 3.5 96.8 8.7 96.8 9.0 98.1 5.6 98.1 8.2 98.8 3.9 98.8 6.5 100.2 0.6 100.2 3.2 102.0 97.3 101.0 94.8 100.2 92.8 100.2 92.3 98.9 98.4 98.9 98.0 97.0 97.0 97.0 95.3 95.6 93.6 95.6 93.6 93.6 95.1 93.6 93.6 92.6 95.6 92.6 95.4 90.8 92.4 90.8 91.3 89.9 91.1 89.9 89.2 88.1 94.5 88.1 93.6 86.5 95.8 86.5 93.1 84.4 92.2 84.4 89.8 83.4 96.0 83.4 95.6 81.9 96.7 81.9 94.8 80.0 99.3 80.0 98.8 79.3 98.4 79.3 95.7 77.4 94.8 77.4 93.8 76.3 99.2 76.3 98.0 74.8 98.4 74.8 96.4 72.7 97.3 72.7 97.2 71.6 91.5 71.6 89.0 71.1 92.7 71.1 89.9 69.2 94.7 69.2 93.3 68.4 91.6 68.4 89.3 67.0 98.9 67.0 97.0 64.8 93.3 64.8 91.4 63.2 97.3 63.2 94.5 61.3 94.6 61.3 91.9 60.1 97.2 60.1 96.5 58.4 94.4 58.4 91.4 57.3 96.4 57.3 95.2 55.3 97.4 55.3 96.2 53.4 98.3 53.4 96.7 52.9 94.5 52.9 93.4 51.2 94.4 51.2 93.9 49.1 91.2 49.1 88.3 48.5 94.6 48.5 93.6 46.4 97.7 46.4 97.0 45.7 92.0 45.7 89.6 43.7 97.9 43.7 97.0 42.9 98.5 42.9 96.2 40.8 95.1 40.8 92.2 39.1 95.3 39.1 94.8 38.2 99.7 38.2 98.8 37.5 99.4 37.5 96.5 36.8 92.0 36.8 89.9 35.8 94.1 35.8 91.2 34.1 93.5 34.1 91.8 32.1 93.5 32.1 91.8 30.4 98.6 30.4 96.1 29.1 99.4 29.1 98.9 27.7 97.7 27.7 96.5 25.8 92.2 25.8 91.3 24.1 96.2 24.1 96.1 22.9 99.8 22.9 96.9 20.9 98.6 20.9 96.0 20.2 97.9 20.2 96.3 18.3 93.5 18.3 93.0 17.0 91.0 17.0 88.9 15.1 91.6 15.1 90.4 13.0 92.5 13.0 90.7 11.1 94.4 11.1 91.7 10.4 94.2 10.4 91.5 9.4 99.7 9.4 97.8 7.8 92.3 7.8 90.3 6.9 91.9 6.9 90.1 5.9 92.5 5.9 89.8 4.8 92.1 4.8 90.1 2.8 94.6 2.8 93.0 1.1 96.8 1.1 96.6 -1.1Z"/></svg>');
+  --diamond: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path fill="none" stroke="%23141215" stroke-width="1.2" d="M9 1 17 9 9 17 1 9Z"/><path fill="%23141215" d="M9 4.4 13.6 9 9 13.6 4.4 9Z"/></svg>');
+
+  color-scheme: light;
+  --font: 500 17px/1.35 "Libre Bodoni", "Noto Serif", Georgia, serif;
+  --glyphs: 700 1em/1 "Noto Serif SC", serif;
+
+  --page: #dbd9d5;
+  --card: #1f1c21;
+  --bar: #131115;
+  --notice: #1f1c21;
+  --line: transparent;
+
+  --text: #141215;
+  --quiet: #4b464a;
+  --hint: #6e686c;
+  --off: #6e686c;
+
+  --red: #b3352c;
+  --primary: #1f1c21;
+  --roll: transparent;
+  --good: #14605d;
+  --half: #774a00;
+  --low: #a3221a;
+  --expert: #774a00;
+
+  --corner: 0;
+  --sheet-corner: 0;
+  --chip-corner: 0;
+
+  --white: linear-gradient(#fdfcfa, #cfcbc6);
+  --black: linear-gradient(#2e2a31, #18151a);
+  --hexagon: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  --cut-corner: polygon(0 0, calc(100% - 34px) 0, 100% 34px, 100% 100%, 0 100%);
+  /* Past the edges of the screen, where a cut would leave a thin line. */
+  --notch-below: polygon(-2px -2px, calc(100% + 2px) -2px, calc(100% + 2px) 100%, 56% 100%, calc(56% - 12px) calc(100% - 9px), -2px calc(100% - 9px));
+  --ease: cubic-bezier(.2, .7, .3, 1);
+}
+
+.app {
+  --accent: #4c7f95;
+  --deep: #21404f;
+  --glyph: "術";
+  --shadow: var(--scholar);
+  isolation: isolate;
+  background: var(--page);
+  font-synthesis: none;
+
+  /* The dice: ink in the color of the class, with pale edges. */
+  --die: var(--accent);
+  --die-deep: var(--deep);
+  --die-dark: #121013;
+  --die-ink: #cfcbc6;
+  --die-line: #f6f4f0;
+  --die-top: color-mix(in srgb, var(--deep) 80%, #000);
+  --die-top-ink: #fff;
+  --die-font: "Libre Bodoni", serif;
+}
+.app[data-class="artificer"] { --accent: #94703f; --deep: #4b3619; --glyph: "工"; }
+.app[data-class="barbarian"] { --accent: #a13a45; --deep: #5a1c2a; --glyph: "猛"; --shadow: var(--warrior); }
+.app[data-class="bard"] { --accent: #96587f; --deep: #4d2540; --glyph: "樂"; }
+.app[data-class="cleric"] { --accent: #8a7f4f; --deep: #45401f; --glyph: "聖"; --shadow: var(--ranger); }
+.app[data-class="druid"] { --accent: #5a8360; --deep: #2b4a34; --glyph: "林"; --shadow: var(--ranger); }
+.app[data-class="fighter"] { --accent: #a5553a; --deep: #58291a; --glyph: "武"; --shadow: var(--warrior); }
+.app[data-class="monk"] { --accent: #46868a; --deep: #1c4549; --glyph: "拳"; --shadow: var(--ranger); }
+.app[data-class="paladin"] { --accent: #6b6fa3; --deep: #2f3259; --glyph: "義"; --shadow: var(--warrior); }
+.app[data-class="ranger"] { --accent: #728348; --deep: #38441d; --glyph: "弓"; --shadow: var(--ranger); }
+.app[data-class="rogue"] { --accent: #77707e; --deep: #37323d; --glyph: "影"; --shadow: var(--ranger); }
+.app[data-class="warlock"] { --accent: #7d5a97; --deep: #3b264d; --glyph: "契"; }
+.app[data-class="wizard"] { --accent: #4a6f9c; --deep: #1f3654; --glyph: "智"; }
+
+/* Behind the bars of the phone. */
+body { background: #131115; }
+
+.app::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background: var(--washed) center / 100% 100%;
+}
+.app[data-health="low"]::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, transparent 35%, #8e1f1799);
+}
+
+/* White on dark, wherever a dark piece lies on the paper. */
+.bar, .tabs, .tab-title, .hp, .about, .conditions, .pair > button, .marks, .card, .chips button,
+.coins button, .bonuses li, .senses > div, .slots > li, .facts > div, .stats > div, .stats,
+section > .rules, .characters button, .notice, .update, .wake, .death, .dialog, .dice, .moment {
+  --text: #f6f4f0;
+  --quiet: #c3bfba;
+  --hint: #a29da0;
+  --off: #a29da0;
+  --good: #8bd8d3;
+  --half: #f0cf8e;
+  --low: #ff9f8b;
+  --expert: #f0cf8e;
+  color: var(--text);
+}
+
+button { border: 0; transition: transform .12s; }
+button:active:not(:disabled) { transform: scale(.98); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: -3px;
+}
+
+/* ── Bars ─────────────────────────────────────────────────────────────── */
+
+.bar {
+  min-height: 70px;
+  padding-bottom: 14px;
+  border: 0;
+  background: linear-gradient(90deg, #1b191d, #131115 55%, #1b191d);
+  clip-path: var(--notch-below);
+}
+.bar h1 { font-size: 23px; font-weight: 500; line-height: 1.2; }
+.bar p { font-size: 14px; }
+.bar-dice, .bar-hp, .back { background: none; }
+.back { color: var(--quiet); }
+.bar-hp { padding: 0 4px; font-size: 21px; font-weight: 500; }
+.bar-hp small { font-size: 13px; }
+
+.tabs {
+  padding-top: 9px;
+  border: 0;
+  background: linear-gradient(90deg, #1b191d, #131115 50%, #1b191d);
+  clip-path: polygon(-2px 9px, 44% 9px, calc(44% + 12px) 0, calc(100% + 2px) 0, calc(100% + 2px) calc(100% + 2px), -2px calc(100% + 2px));
+}
+.tabs button { position: relative; z-index: 0; gap: 4px; font-size: 13px; transition: color .18s; }
+.tabs button[aria-current="page"] { font-weight: 500; }
+.tabs svg, .tabs button[aria-current="page"] svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.6; }
+.tabs button + button::after { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: #45414a; }
+.tabs button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 2px 1px;
+  background: linear-gradient(90deg, transparent, #a79db3 25% 75%, transparent);
+  opacity: 0;
+  transition: opacity .22s;
+}
+.tabs button[aria-current="page"]::before { opacity: .5; }
+
+/* A large sign over the name of the tab. */
+.tab-title {
+  display: block;
+  margin: 8px -4px 18px;
+  padding: 12px 40px 15px;
+  border: 0 solid;
+  background: var(--torn-middle);
+  border-image: var(--torn) 24 112 fill / 8px 38px;
+  font-size: 24px;
+  line-height: 1.15;
+  text-align: center;
+}
+.tab-title::before {
+  content: "技";
+  display: block;
+  color: #fffdf6;
+  font: var(--glyphs);
+  font-size: 44px;
+  line-height: 1.12;
+  text-shadow: 0 0 14px #ffeab59e, 0 0 3px #ffeab5;
+}
+.app:has(.tabs :nth-child(2)[aria-current]) .tab-title::before { content: "戰"; }
+.app:has(.tabs :nth-child(3)[aria-current]) .tab-title::before { content: "術"; }
+.app:has(.tabs :nth-child(4)[aria-current]) .tab-title::before { content: "具"; }
+.app:has(.tabs :nth-child(6)[aria-current]) .tab-title::before { content: "記"; }
+
+/* ── Pieces ───────────────────────────────────────────────────────────── */
+
+section h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 28px 0 12px;
+  color: var(--text);
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-shadow: 0 0 6px #e4e2de, 0 0 3px #e4e2de;
+}
+section h2::before { content: ""; flex: none; width: 18px; height: 18px; background: var(--diamond) center / contain; }
+section h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--text), transparent); }
+/* The first letter of a flex box cannot be styled by itself. */
+.group { text-transform: capitalize; }
+section h3 { color: var(--quiet); font-size: 17px; font-weight: 500; }
+
+.card, .bonuses li, .senses > div, .slots > li, .facts > div, .notice, .update, .wake, section > .rules, .marks {
+  border: 0 solid;
+  background: var(--torn-middle);
+  border-image: var(--torn) 24 112 fill / 8px 38px;
+}
+.card { margin-bottom: 6px; padding: 12px 24px 13px 20px; }
+.row-name { font-size: 18px; font-weight: 500; line-height: 1.2; }
+.row-facts, .summary, .shares { font-size: 15px; }
+details.card { padding: 0; }
+summary { padding: 12px 48px 13px 20px; }
+details::before { right: 28px; }
+details > .rules, details > p, details > .chips.wrap { padding: 0 24px 16px 20px; }
+.rules { line-height: 1.5; }
+.rules p + p { margin-top: 12px; }
+.rules .rules-title { margin-top: 18px; font-size: 19px; font-weight: 500; }
+.rules .rules-title + p { margin-top: 4px; }
+section > .rules { padding: 14px 26px 16px 22px; }
+.numbers, .themes b, .slots b, .coins button, .wake a { font-weight: 500; }
+
+/* A number that can be rolled on its own is white. */
+button.row-numbers, .roll-wide {
+  background: var(--white);
+  color: #141215;
+  font-size: 15px;
+}
+button.row-numbers { min-width: 72px; clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px)); }
+.row-numbers strong { color: inherit; font-size: 22px; font-weight: 500; }
+button.row-numbers:active, .roll-wide:active { background: var(--accent); color: #fff; }
+
+/* Here the whole bar can be tapped. */
+.bonuses li { position: relative; }
+.bonuses .bonus-roll::after { content: ""; position: absolute; inset: 0; }
+.bonuses .bonus-roll { background: none; color: inherit; text-align: right; }
+.bonuses .bonus-roll:active { transform: none; }
+.bonuses li:active { background: linear-gradient(#faf9f6, #faf9f6) center / calc(100% - 60px) calc(100% - 12px) no-repeat; border-image-source: var(--torn-light); --text: #141215; --quiet: #4b464a; --good: #14605d; --expert: #774a00; color: var(--text); }
+.bonuses li, .senses > div { min-height: 50px; margin-bottom: 4px; padding: 3px 22px 4px 18px; }
+.bonus-name, .senses dt { font-size: 17px; }
+.bonuses .quiet { font-size: 14px; }
+.bonus-roll, .bonuses strong, .senses dd { padding: 0; font-size: 21px; font-weight: 500; }
+.saves { column-gap: 4px; }
+.saves li { gap: 8px; padding: 3px 16px 4px 14px; }
+.saves .bonus-name { font-size: 15px; }
+.saves .bonus-roll { min-width: 34px; font-size: 19px; }
+.training { flex: none; width: 9px; height: 9px; margin: 0 2px; font-size: 0; rotate: 45deg; box-shadow: 0 0 0 1px var(--quiet); }
+.training.good, .training.expert { background: currentColor; box-shadow: 0 0 0 1px var(--text); }
+.training.expert { box-shadow: 0 0 0 2px #1e1b20, 0 0 0 3px currentColor; }
+
+.facts > div { margin-bottom: 4px; padding: 10px 24px 11px 20px; }
+.facts dt { font-size: 15px; }
+
+.primary, .dialog .primary:not(:disabled), .dialog .heal:not(:disabled), .death .primary, .dice-buttons .primary {
+  background: var(--white);
+  color: #141215;
+  font-size: 18px;
+  font-weight: 500;
+  box-shadow: inset 5px 0 var(--red);
+}
+main > .primary, form .primary, .section .primary { background: var(--black); color: #f6f4f0; }
+.primary:disabled { background: #c6c3be; color: #5d575b; box-shadow: none; }
+input, textarea { border: 0; background: #f3f1ee; color: #141215; caret-color: var(--red); box-shadow: inset 0 -2px #141215; }
+input::placeholder, textarea::placeholder { color: #6e686c; }
+input[type="checkbox"] { flex: none; box-shadow: none; accent-color: var(--red); }
+.centered h1 { font-size: 34px; font-weight: 500; text-align: center; }
+.plain { color: inherit; }
+.account button { font-size: 16px; }
+
+.pair { gap: 6px; margin-top: 6px; }
+.pair > button, .conditions, .chips button, .coins button { background: var(--black); }
+.conditions { margin-top: 6px; }
+.label { font-size: 14px; }
+.chips { gap: 3px; margin-bottom: 14px; }
+.chips.wrap { gap: 6px; }
+.chips button { font-size: 16px; }
+.chips button[aria-pressed="true"], .choices button[aria-pressed="true"],
+.inspiration[aria-pressed="true"], .themes button[aria-pressed="true"], .picker button[aria-pressed="true"] {
+  --quiet: #4b464a;
+  --expert: #774a00;
+  background: var(--white);
+  color: #141215;
+  font-weight: 500;
+  box-shadow: inset 0 -3px var(--red);
+}
+
+.counter button { background: var(--white); color: #141215; }
+.counter button:disabled { background: #37333a; color: var(--off); }
+.slots > li { margin: 0 0 4px; padding: 5px 22px 6px 18px; }
+.pips { gap: 9px; margin: 0 5px; vertical-align: 0; }
+.pip { width: 12px; height: 12px; border: 1px solid #a29da0; border-radius: 0; rotate: 45deg; }
+.pip.on { border-color: #fff; background: linear-gradient(135deg, #fff, #8fdcd6); }
+.marks { min-height: 56px; padding: 0 14px 0 20px; }
+.marks .pip { width: 16px; height: 16px; }
+.low .pip.on { background: linear-gradient(135deg, #fff, #e0584a); }
+/* A spent use lights up once more. A transition, so that only a change shows it. */
+.pip::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  background: #d9fffb;
+  opacity: 0;
+  transform: scale(3);
+  transition: transform .4s ease-out, opacity .4s ease-in;
+}
+.pip.on::after { opacity: 1; transform: scale(0); transition: none; }
+
+/* ── The first tab ────────────────────────────────────────────────────── */
+
+/* The hit points belong to the bar at the top. */
+.app:has(.sheet > .hp) .bar { min-height: 62px; padding-bottom: 6px; clip-path: none; }
+.sheet:has(> .hp) { padding-top: 0; }
+.sheet > .about { margin: -1px -16px 0; background: #131115; }
+.about { padding: 0 20px; color: var(--quiet); }
+.sheet > .hp {
+  position: relative;
+  z-index: 1;
+  width: calc(100% + 32px);
+  margin: -1px -16px 0;
+  padding: 8px 20px 24px;
+  background: linear-gradient(90deg, #1b191d, #131115 55%, #1b191d);
+  clip-path: var(--notch-below);
+}
+.sheet > .hp:active { transform: none; }
+.hp-numbers { color: var(--quiet); }
+.hp-numbers strong { color: var(--text); font-size: 38px; font-weight: 500; }
+.hp-bar { height: 9px; border-radius: 0; background: #3b373e; clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 9px 100%); }
+.hp-bar span { border-radius: 0; background: linear-gradient(#b9efe9, #5fb5b2 60%, #3f8c8d); transition: width .5s var(--ease); }
+.hp.low .hp-bar span { background: linear-gradient(#f49a83, #c03d2e); }
+
+/* The shadow of someone of the class, over the valley. */
+.hero {
+  position: relative;
+  height: 384px;
+  margin: -9px -16px 0;
+  overflow: hidden;
+  -webkit-mask: linear-gradient(#000 82%, transparent);
+  mask: linear-gradient(#000 82%, transparent);
+}
+.hero::before { content: ""; position: absolute; inset: 0; background: var(--day) 63% 0 / auto 122%; }
+.hero::after {
+  content: var(--glyph);
+  position: absolute;
+  top: 6px;
+  right: 104px;
+  color: #fff;
+  font: var(--glyphs);
+  font-size: 150px;
+  opacity: .42;
+}
+.figure {
+  position: absolute;
+  z-index: 1;
+  right: 14px;
+  bottom: -8px;
+  display: block;
+  width: 60%;
+  height: 356px;
+  background: var(--shadow) right bottom / contain no-repeat;
+}
+.figure g { display: none; }
+.hero .stats {
+  position: absolute;
+  z-index: 2;
+  top: 62px;
+  left: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  width: 190px;
+  margin: 0;
+  border: 0;
+  background: none;
+}
+.hero .stats > div {
+  display: grid;
+  grid-template-columns: 50px 1fr;
+  align-items: center;
+  align-content: center;
+  min-height: 54px;
+  padding: 2px 26px 3px 16px;
+  border: 0 solid;
+  background: linear-gradient(#151316, #151316) 0 center / calc(100% - 30px) calc(100% - 12px) no-repeat;
+  border-image: var(--torn-right) 24 120 24 8 fill / 8px 40px 8px 3px;
+  text-align: left;
+}
+.hero .stats dt { order: 2; padding-left: 8px; color: var(--text); font-size: 15px; line-height: 1.15; }
+.hero .stats dd { display: contents; font-size: 28px; font-weight: 500; }
+.hero .stats small { order: 3; grid-column: 2; padding-left: 8px; font-size: 13px; line-height: 1.1; }
+.hero .stats .bonus-roll { min-height: 0; padding: 0; background: none; color: inherit; font-size: 28px; font-weight: 500; text-align: left; }
+.hero + .pair { position: relative; margin-top: -26px; }
+
+/* The numbers above the spells. */
+main > .stats { margin: 0 0 8px; padding: 0 12px; border: 0 solid; border-image: var(--torn) 24 112 fill / 8px 38px; background: var(--torn-middle); }
+.stats > div + div { border: 0; }
+main > .stats dd { font-size: 23px; font-weight: 500; }
+
+/* Six marks in a ring, on the color of the class. */
+.abilities {
+  position: relative;
+  display: block;
+  height: 428px;
+  overflow: hidden;
+  clip-path: var(--cut-corner);
+  background:
+    url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 16 82 33V67L50 84 18 67V33Z" fill="none" stroke="%23f4f2ee" stroke-width="4" vector-effect="non-scaling-stroke"/></svg>') 0 0 / 100% 100%,
+    radial-gradient(130% 60% at 20% 0, #ffffff1f, transparent),
+    radial-gradient(90% 50% at 90% 100%, #0000006e, transparent),
+    radial-gradient(70% 40% at 0 80%, #0000004d, transparent),
+    var(--deep);
+}
+.abilities::before {
+  content: var(--glyph);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font: var(--glyphs);
+  font-size: 128px;
+  opacity: .17;
+}
+.abilities li {
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  justify-content: center;
+  width: 108px;
+  height: 120px;
+  margin: -60px -54px;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(#f3f1ee, #d3d0cb);
+  color: #141215;
+  clip-path: var(--hexagon);
+}
+.abilities li:nth-child(2) { top: 33%; left: 82%; }
+.abilities li:nth-child(3) { top: 67%; left: 82%; }
+.abilities li:nth-child(4) { top: 84%; }
+.abilities li:nth-child(5) { top: 67%; left: 18%; }
+.abilities li:nth-child(6) { top: 33%; left: 18%; }
+.abilities .label { color: inherit; font-size: 14px; line-height: 1.2; }
+.abilities .score { color: #4b464a; font-size: 14px; line-height: 1.2; }
+.abilities .bonus-roll { min-height: 36px; background: none; font-size: 32px; font-weight: 500; line-height: 1.1; }
+.abilities li:active { background: #fff; }
+
+.death { margin: 0; padding: 12px 24px 22px 22px; border: 0 solid; border-image: var(--torn-red) 24 112 fill / 8px 38px; background: linear-gradient(#5a120e, #5a120e) center / calc(100% - 60px) calc(100% - 12px) no-repeat; }
+.hp + .death { margin-top: 8px; }
+.death + .hero { margin-top: 8px; }
+.death h2 { margin-top: 0; text-shadow: none; }
+.death h2::before { display: none; }
+.death .marks { margin-top: 0; padding: 0; border-image: none; background: none; }
+
+/* What the character has learned: marks on a line, on the color of the class. */
+.sheet > section:has(> details > :is(.rules, p)) {
+  --text: #f6f4f0;
+  position: relative;
+  margin-top: 16px;
+  padding: 1px 14px 20px;
+  counter-reset: learned;
+  clip-path: var(--cut-corner);
+  background:
+    linear-gradient(#f4f2ee, #f4f2ee) 35px 64px / 4px 100% no-repeat,
+    radial-gradient(130% 60% at 20% 0, #ffffff1f, transparent),
+    radial-gradient(90% 60% at 90% 100%, #0000006e, transparent),
+    var(--deep);
+}
+section:has(> details > :is(.rules, p)) h2 { margin: 16px 20px 14px 0; text-shadow: none; }
+section:has(> details > :is(.rules, p)) h2::before { display: none; }
+section > details:has(> :is(.rules, p)) {
+  margin-bottom: 10px;
+  border-image: none;
+  background: linear-gradient(#141216d9, #141216d9) 23px 0 / calc(100% - 23px) 100% no-repeat;
+  counter-increment: learned;
+}
+details:has(> :is(.rules, p)) summary { position: relative; min-height: 58px; justify-content: center; padding: 8px 48px 9px 60px; }
+details:has(> :is(.rules, p)) summary::before {
+  content: counter(learned);
+  position: absolute;
+  top: 3px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 52px;
+  background: linear-gradient(#fdfcfa, #b7b3af);
+  color: #141215;
+  font-size: 19px;
+  clip-path: var(--hexagon);
+}
+details > :is(.rules, p) { padding: 2px 18px 16px 60px; }
+
+/* ── The list of characters ───────────────────────────────────────────── */
+
+.characters { gap: 8px; }
+.characters button {
+  min-height: 128px;
+  align-content: end;
+  padding: 0 24px 15px 18px;
+  background:
+    linear-gradient(90deg, #131115f5 40%, #131115c0) 0 100% / 100% 74px no-repeat,
+    var(--day) 62% 16% / 150%;
+  clip-path: var(--cut-corner);
+}
+.characters li:nth-child(even) button { background-position: 0 100%, 20% 20%; }
+.character-name { overflow: hidden; font-size: 21px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.character-hp { align-self: end; padding-left: 12px; font-size: 21px; font-weight: 500; line-height: 48px; }
+.update { padding: 8px 28px 9px 22px; }
+.update i { left: 20px; }
+
+/* ── From below ───────────────────────────────────────────────────────── */
+
+.backdrop { background: rgb(15 13 16 / 50%); }
+.dialog {
+  padding-top: 28px;
+  background: linear-gradient(#242026, #131115 320px);
+  clip-path: polygon(0 0, calc(100% - 40px) 0, 100% 40px, 100% 100%, 0 100%);
+  animation: banner-up .3s cubic-bezier(.2, .9, .3, 1);
+}
+@keyframes banner-up { from { opacity: 0; transform: translateY(50px); } }
+.dialog h2 { padding: 0 34px 8px 0; font-size: 26px; font-weight: 500; line-height: 1.2; border-bottom: 1px solid #6c666e; margin-bottom: 10px; }
+.dialog .numbers { color: var(--good); font-size: 20px; }
+.dialog button { background: linear-gradient(#3e3a42, #2a262d); }
+.dialog .counter button:not(:disabled) { background: var(--white); }
+.dialog button:disabled { background: #2a272c; color: var(--off); }
+.dialog .damage:not(:disabled) { background: linear-gradient(#a8382d, #7d1f17); color: #fff; font-size: 18px; }
+.dialog input:not([type="checkbox"]) { background: none; color: var(--text); font-size: 40px; box-shadow: inset 0 -2px #8d878c; }
+.dialog > .close { margin-top: 12px; background: #131115; }
+.dialog :is(.chips, .choices, .themes, .picker) button[aria-pressed="true"] { background: var(--white); }
+.dialog .primary:disabled, .dialog .heal:disabled { font-size: 18px; }
+.dialog-hp strong { font-size: 44px; font-weight: 500; }
+.picker button { font-size: 18px; font-weight: 500; }
+.themes button { background: var(--black); color: #f6f4f0; }
+section .themes button:not([aria-pressed="true"]) { --quiet: #c3bfba; --expert: #f0cf8e; }
+
+/* ── A roll, over the valley ──────────────────────────────────────────── */
+
+.dice.open {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 39%, transparent 30%, rgb(20 18 21 / 40%) 90%),
+    linear-gradient(transparent 58%, #131115 86%),
+    var(--day) 63% 0 / auto 112%;
+}
+.app:not(.calm) .dice.open { animation: banner-fade .2s; }
+@keyframes banner-fade { from { opacity: 0; } }
+#dice-table { height: 100%; }
+
+/* Only the buttons are in the way of a tap on the table. */
+.dice-result {
+  inset: 0;
+  max-width: none;
+  height: auto;
+  padding: 0 16px calc(18px + env(safe-area-inset-bottom));
+  overflow: hidden;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.dice-result button { pointer-events: auto; background: linear-gradient(#3e3a42, #2a262d); }
+.dice-result h2, .dice-sum {
+  border: 0 solid;
+  background: var(--torn-middle);
+  border-image: var(--torn) 24 112 fill / 8px 38px;
+}
+.dice-result h2 {
+  position: absolute;
+  top: calc(4.5vh + env(safe-area-inset-top));
+  left: 16px;
+  right: 16px;
+  padding: 13px 40px 14px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.app:not(.calm) .rolling h2 { animation: banner-down .32s .09s ease-out backwards; }
+@keyframes banner-down { from { opacity: 0; transform: translateY(-12px); } }
+/* Read aloud, but not shown: the dice say it. */
+.rolling p, .dice-sum em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dice-result .wide { margin-top: auto; background: linear-gradient(#3e3a42, #2a262d); }
+
+.dice-total {
+  position: absolute;
+  top: 60vh;
+  left: 0;
+  right: 0;
+  display: block;
+  color: #fff;
+  font-size: clamp(52px, 11.5vh, 100px);
+  line-height: 1.05;
+  text-shadow: 0 0 2px #141216, 0 0 5px #141216, 0 0 26px #141216, 0 0 40px #141216;
+}
+.dice-sum {
+  align-self: center;
+  max-width: 100%;
+  margin: 73vh 0 0;
+  padding: 8px 40px 10px;
+  font-size: 19px;
+}
+.dice-sum strong { color: inherit; font: inherit; }
+.dice-sum small { font-size: .85em; }
+.dice-result .quiet, .dice-result .half { margin-top: 4px; font-size: 16px; }
+.dice-sum ~ .dice-buttons { margin-top: auto; }
+.dice-buttons ~ .dice-buttons { margin-top: 8px; }
+.dice-buttons { gap: 8px; }
+.dice-buttons button { min-height: 52px; font-size: 17px; }
+.dice-buttons .plain { background: #1f1c21; }
+.dice-buttons .primary { background: var(--white); }
+.dice-total, .dice-sum { animation: banner-land .3s ease-out backwards; }
+@keyframes banner-land { from { opacity: 0; transform: scale(1.35); } }
+
+.dice-verdict {
+  position: absolute;
+  top: 14.5vh;
+  left: 0;
+  right: 0;
+  display: block;
+  color: #fff;
+  font-size: clamp(38px, 12.5vw, 56px);
+  line-height: 1.1;
+  text-shadow: 0 0 3px #4a0d08, 0 0 14px #7a1a10, 0 0 30px #7a1a10;
+}
+
+@media (max-height: 720px) {
+  .dice-total { top: 56vh; }
+  .dice-sum { margin-top: 67vh; }
+  .dice-buttons button { min-height: 46px; }
+}
+
+/* A natural 20: the shadow stands before the sun, then the sky is red. */
+.natural-20.open {
+  background:
+    radial-gradient(circle at 50% 41%, #fff7e8 125px, #ffe2bd 150px, transparent 160px),
+    linear-gradient(transparent 58%, #140405 86%),
+    linear-gradient(#c5382bcc, #c5382bcc),
+    var(--day) 63% 0 / auto 112%;
+}
+.app:not(.calm) .natural-20 :is(.dice-total, .dice-sum, .dice-verdict) { animation: banner-land .32s .95s ease-out backwards; }
+/* A natural 1: the light goes. */
+.natural-1.open { background: linear-gradient(#0f0e11a6, #0f0e11a6), linear-gradient(transparent 58%, #131115 86%), var(--day) 63% 0 / auto 112%; }
+.natural-1 .dice-verdict { color: #dcd9d5; text-shadow: 0 0 3px #000, 0 0 20px #000; }
+.app:not(.calm) .natural-1 .dice-verdict { animation: banner-down .7s ease-out backwards; }
+
+/* ── How a screen comes in ────────────────────────────────────────────── */
+
+/* One after another, and only what fits on the screen: every piece that moves costs
+   the phone a layer of its own. */
+.app:not(.calm) :is(.sheet > :not(section, .hero, .hp, .about), .sheet > section:nth-of-type(-n + 2) > *, .characters > li):nth-child(-n + 10) {
+  animation: banner-draw .45s var(--ease) backwards;
+}
+@keyframes banner-draw { from { opacity: 0; transform: translateX(-26px); } }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(2) { animation-delay: 34ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(3) { animation-delay: 68ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(4) { animation-delay: 102ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(5) { animation-delay: 136ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(6) { animation-delay: 170ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(7) { animation-delay: 204ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(8) { animation-delay: 238ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(9) { animation-delay: 272ms; }
+.app:not(.calm) :is(.sheet, .sheet > section, .characters) > :nth-child(10) { animation-delay: 306ms; }
+.app:not(.calm) .figure { animation: banner-stride .9s cubic-bezier(.15, .7, .25, 1) backwards; }
+@keyframes banner-stride { from { opacity: 0; transform: translateX(50px); } }
+.app:not(.calm) .hero .stats > div { animation: banner-draw .45s .15s var(--ease) backwards; }
+.app:not(.calm) .hero .stats > :nth-child(2) { animation-delay: .22s; }
+.app:not(.calm) .hero .stats > :nth-child(3) { animation-delay: .29s; }
+.app:not(.calm) .hero .stats > :nth-child(4) { animation-delay: .36s; }
+.app:not(.calm) .tab-title::before { animation: banner-ink .6s .1s backwards; }
+@keyframes banner-ink { from { opacity: 0; transform: scale(1.35); } }
+/* A long list is laid out and drawn as it scrolls in. */
+.sheet .card { content-visibility: auto; contain-intrinsic-size: auto 70px; }
+
+/* ── Moments ──────────────────────────────────────────────────────────── */
+
+.moment { display: block; }
+.moment b { position: absolute; }
+.moment p { position: absolute; top: 34%; left: 0; right: 0; line-height: 1; text-align: center; }
+
+/* Ink that sweeps over the screen: another tab, another screen. */
+.turn b:first-child, .curtain b:first-child {
+  inset: -2% -45%;
+  background: var(--sheet) 0 0 / 100% 100%;
+  transform: translateX(160%);
+}
+.turn b:first-child { animation: banner-sweep .64s backwards; }
+.back-turn { transform: scaleX(-1); }
+@keyframes banner-sweep {
+  0% { transform: translateX(-160%); animation-timing-function: cubic-bezier(.3, .6, .4, 1); }
+  48%, 54% { transform: none; animation-timing-function: cubic-bezier(.6, 0, .7, .4); }
+  100% { transform: translateX(160%); }
+}
+.curtain b:first-child { animation: banner-uncover .36s cubic-bezier(.6, 0, .7, .4) backwards; }
+@keyframes banner-uncover { from { transform: none; } }
+
+.damage-taken p, .healed p {
+  color: #fff;
+  font-size: 100px;
+  text-shadow: 0 0 2px #0e4d4b, 0 0 6px #0e4d4b, 0 0 24px #0e4d4b, 0 0 40px #0e4d4b;
+  animation: banner-pop .95s ease-out both;
+}
+.damage-taken p { text-shadow: 0 0 2px #7d150e, 0 0 6px #7d150e, 0 0 24px #7d150e, 0 0 40px #7d150e; }
+@keyframes banner-pop {
+  0% { opacity: 0; transform: scale(1.9); }
+  16% { opacity: 1; transform: none; }
+  70% { opacity: 1; transform: scale(1.03); }
+  100% { opacity: 0; transform: translateY(-50px); }
+}
+.damage-taken b:nth-child(1) {
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, #a8261c33, #8b1a12f0);
+  animation: banner-flash .52s ease-out both;
+}
+@keyframes banner-flash { 0%, 100% { opacity: 0; } 16% { opacity: 1; } 40% { opacity: .8; } }
+.damage-taken b:nth-child(2) {
+  top: 44%;
+  left: -15%;
+  width: 130%;
+  height: 6px;
+  background: #fff;
+  rotate: -24deg;
+  clip-path: polygon(0 50%, 60% 0, 100% 50%, 60% 100%);
+  animation: banner-slash .36s ease-out both;
+}
+@keyframes banner-slash { from { transform: translateX(-110%); } 45% { transform: none; } to { transform: translateX(110%); } }
+/* The numbers shake, not the page: a moved page would carry its fixed bars along. */
+.app:has(.damage-taken) .hero, .app:has(.worst) :is(#dice-table, .dice-result) { animation: banner-shake .36s; }
+.app:has(.best) :is(#dice-table, .dice-result) { animation: banner-shake .36s .95s; }
+@keyframes banner-shake {
+  15% { transform: translate(9px, -5px); }
+  30% { transform: translate(-9px, 5px); }
+  50% { transform: translate(6px, -4px); }
+  70% { transform: translate(-5px, 3px); }
+}
+
+/* A natural 20. */
+.best {
+  background: radial-gradient(circle at 50% 36%, #f7efe2 min(58vw, 230px), transparent calc(min(58vw, 230px) + 2px)), #b52f24;
+  animation: banner-charge 1.05s both;
+}
+@keyframes banner-charge { 0%, 100% { opacity: 0; } 12%, 86% { opacity: 1; } }
+.best::before {
+  content: var(--glyph);
+  position: absolute;
+  top: 5%;
+  left: 0;
+  right: 0;
+  color: #b52f24;
+  font: var(--glyphs);
+  font-size: min(82vw, 330px);
+  text-align: center;
+  opacity: .16;
+}
+.best b:nth-child(1) {
+  top: 13%;
+  left: 50%;
+  width: 640px;
+  height: 100%;
+  margin-left: -350px;
+  background: var(--shadow) 50% 0 / auto 100% no-repeat;
+  animation: banner-stand 1.05s cubic-bezier(.1, .7, .3, 1) both;
+}
+@keyframes banner-stand { from { transform: translateX(60px); } to { transform: translateX(-10px) scale(1.06); } }
+.best::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#131115 8%, transparent 8.2% 91.8%, #131115 92%); }
+
+/* A rest. */
+.rest { background: #0b0e17 var(--night) 66% 0 / auto 112%; animation: banner-night 1.9s both; }
+@keyframes banner-night { 0%, 100% { opacity: 0; } 14%, 84% { opacity: 1; } }
+.rest::before {
+  content: "息";
+  position: absolute;
+  top: 34%;
+  left: 0;
+  right: 0;
+  color: #fff;
+  font: var(--glyphs);
+  font-size: 92px;
+  text-align: center;
+  text-shadow: 0 0 22px #b9cdf5;
+  animation: banner-ink .6s .25s backwards;
+}
+.rest p { top: 49%; font-size: 32px; text-shadow: 0 0 12px #0b0e17; animation: banner-fade .5s .5s backwards; }
+
+.calm .dialog, .calm .dice-total, .calm .dice-sum { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after { animation: none !important; transition: none !important; }
+  .app .moment { display: none; }
+  .app .passing { animation: pass 5s forwards !important; }
+  .app .spinner { animation: spin 2s linear infinite !important; }
+}

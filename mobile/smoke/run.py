@@ -91,6 +91,16 @@ def start_app():
     )
 
 
+def download(theme):
+    tap(wait_for(f"^{theme}"))
+    # Only a theme that is on the phone has no size.
+    end = time.time() + 60
+    while any("Download" in text and theme in text for text, *_ in nodes()):
+        if time.time() > end:
+            raise SystemExit(f"The theme {theme} did not arrive")
+        time.sleep(1)
+
+
 def installed_at():
     return re.search(r"lastUpdateTime=.*", shell("dumpsys", "package", PACKAGE))[0]
 
@@ -114,13 +124,7 @@ def play(picture):
     print("A theme is downloaded, and put on")
     tap(wait_for("^Theme$"))
     picture("theme-offered")
-    tap(wait_for("^Poster"))
-    # Only a theme that is on the phone has no size.
-    end = time.time() + 60
-    while any("Download" in text and "Poster" in text for text, *_ in nodes()):
-        if time.time() > end:
-            raise SystemExit("The theme did not arrive")
-        time.sleep(1)
+    download("Poster")
     picture("theme-downloaded")
     shell("input", "keyevent", "BACK")
     time.sleep(1)
@@ -170,6 +174,31 @@ def play(picture):
     tap(wait_for("^Stats$"))
     wait_for("Hit points")
     picture("sheet-plain")
+    tap(wait_for("^More$"))
+    tap(wait_for("^Theme$"))
+    tap(wait_for("^Poster"))
+    print("Every screen in the third theme")
+    download("Banner")
+    picture("banner-more")
+    for tab, content in [
+        ("Actions", "Bent Sword"),
+        ("Items", "Ring of Tea"),
+        ("Spells", "Spell slots"),
+        ("Features", "Page Turner"),
+        ("Stats", "Hit points"),
+    ]:
+        tap(wait_for(f"^{tab}$"))
+        wait_for(content)
+        picture(f"banner-{tab.lower()}")
+    shell("input", "swipe", "500", "1700", "500", "700", "600")
+    time.sleep(2)
+    picture("banner-abilities")
+    tap(wait_for("^Actions$"))
+    tap(wait_for("^Roll Bent Sword attack"))
+    wait_for("^Again$")
+    picture("banner-dice")
+    shell("input", "keyevent", "BACK")
+    time.sleep(1)
     tap(wait_for("^More$"))
     tap(wait_for("^Theme$"))
     tap(wait_for("^Poster"))
