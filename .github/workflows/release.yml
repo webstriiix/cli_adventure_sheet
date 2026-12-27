@@ -45,7 +45,7 @@ jobs:
       - name: Pack
         run: |
           mkdir -p "$NAME" dist
-          cp target/release/cli-adventure-sheet README.md LICENSE "$NAME/"
+          cp target/release/cli-adventure-sheet README.md LICENSE-MIT LICENSE-APACHE "$NAME/"
           packaging/third-party-licenses.sh > "$NAME/THIRD-PARTY-LICENSES"
           tar -czf "dist/$NAME-x86_64-linux.tar.gz" "$NAME"
           sum=$(sha256sum "dist/$NAME-x86_64-linux.tar.gz" | cut -d ' ' -f 1)
@@ -132,8 +132,8 @@ jobs:
       - name: Pack
         run: |
           mkdir -p dist windows/cli_adventure_sheet macos/cli_adventure_sheet
-          cp bin/bin-windows-*/* README.md LICENSE windows/cli_adventure_sheet/
-          cp bin/bin-macos-*/* README.md LICENSE macos/cli_adventure_sheet/
+          cp bin/bin-windows-*/* README.md LICENSE-MIT LICENSE-APACHE windows/cli_adventure_sheet/
+          cp bin/bin-macos-*/* README.md LICENSE-MIT LICENSE-APACHE macos/cli_adventure_sheet/
           packaging/third-party-licenses.sh x86_64-pc-windows-msvc > windows/cli_adventure_sheet/THIRD-PARTY-LICENSES.txt
           packaging/third-party-licenses.sh aarch64-apple-darwin x86_64-apple-darwin > macos/cli_adventure_sheet/THIRD-PARTY-LICENSES
           # Artifacts lose the permission to run.
@@ -151,7 +151,12 @@ jobs:
           sed "s/@VERSION@/$version/" packaging/chocolatey/cli-adventure-sheet.nuspec > packages/cli-adventure-sheet.nuspec
           cd packages/tools
           cp ../../windows/cli_adventure_sheet/{cli-adventure-sheet.exe,THIRD-PARTY-LICENSES.txt} .
-          cp ../../LICENSE LICENSE.txt
+          {
+            printf 'Licensed under either of the two licenses below, at your option.\n\n'
+            cat ../../LICENSE-MIT
+            printf '\n----\n\n'
+            cat ../../LICENSE-APACHE
+          } > LICENSE.txt
           sed "s/@VERSION@/$version/; s/@SHA256@/$(sum cli-adventure-sheet.exe)/" \
             ../../packaging/chocolatey/VERIFICATION.txt > VERIFICATION.txt
           ! grep -r @ --include='*.rb' --include='*.nuspec' --include=VERIFICATION.txt ..
