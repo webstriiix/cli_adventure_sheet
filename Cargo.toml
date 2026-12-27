@@ -5,7 +5,7 @@ members = ["crates/core"]
 name = "cli_adventure_sheet"
 version = "0.10.1"
 edition = "2024"
-license = "AGPL-3.0-only"
+license = "MIT OR Apache-2.0"
 # Bevy needs it.
 rust-version = "1.97.1"
 

@@ -13,4 +13,8 @@ file inside the official release archive:
 
   @SHA256@
 
-LICENSE.txt is https://github.com/webstriiix/cli_adventure_sheet/blob/v@VERSION@/LICENSE
+LICENSE.txt holds the two licenses the program is offered under, at your
+option. They are
+
+  https://github.com/webstriiix/cli_adventure_sheet/blob/v@VERSION@/LICENSE-APACHE
+  https://github.com/webstriiix/cli_adventure_sheet/blob/v@VERSION@/LICENSE-MIT

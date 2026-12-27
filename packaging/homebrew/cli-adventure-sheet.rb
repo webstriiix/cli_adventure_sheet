@@ -6,7 +6,7 @@ class CliAdventureSheet < Formula
   url "https://github.com/webstriiix/cli_adventure_sheet/releases/download/v@VERSION@/cli_adventure_sheet-macos-universal.tar.gz"
   version "@VERSION@"
   sha256 "@SHA256@"
-  license "AGPL-3.0-only"
+  license any_of: ["MIT", "Apache-2.0"]
 
   depends_on :macos
 
