@@ -30,6 +30,8 @@ provided, so you need a server of your own, or an account on someone else's.
 - **Inventory**: equip and attune items, and keep track of coins.
 - **Character import**: create a finished character from a
   [JSON file](#importing-a-character).
+- **Export for the table**: save the open character as a
+  [JSON file for Adventure Table](#exporting-for-a-virtual-tabletop).
 - **Accounts**: characters are stored on the server, so you can open them from
   another computer. Spent uses of most class features are kept only on the
   computer where you marked them.
@@ -176,6 +178,7 @@ The bottom line of each screen shows its keys. The most useful ones:
 | Sheet | `↑` `↓`, `Enter`, `Esc` | Choose a tab, open it, go back |
 | Sheet | `R` | Open the list of rolls, or type dice such as `2d6+3` |
 | Menu, Core Stats | `-` / `+` | Take damage / heal, or set temporary HP |
+| Sheet | `x` | Save the character as a JSON file for a virtual tabletop |
 | Sheet | `m` | Switch the animations off or on; the right end of the bottom line shows which |
 | Skills, Actions, Spells | `r` | Roll the selected row |
 | Dice | `Enter`, `Esc` | Skip the animation, close |
@@ -290,6 +293,20 @@ until you press `Enter` again.
 - Past ability score choices are not saved, because `abilities` already
   includes them.
 - If a step fails, the half-created character is deleted again.
+
+## Exporting for a virtual tabletop
+
+Press `x` on a character sheet. The app saves `<name> (Adventure Table).json` in your
+Downloads folder and shows where. In Adventure Table, choose "Import a character" and
+then "Json".
+
+The file has the numbers of this moment: hit points, armor class, speed, initiative,
+saving throws, attacks, and the prepared spells that deal damage or heal, with the
+spell slots that are left. Export again after a change; the newer file replaces the
+older one. Eldritch Blast and similar spells count as one beam.
+
+This is another format than that of [importing a character](#importing-a-character), so
+the file cannot be imported here again.
 
 ## Logs
 

@@ -2,6 +2,7 @@ mod actions;
 pub mod common;
 mod core_stats;
 mod dice;
+mod export;
 mod features;
 mod hp;
 mod inventory;
@@ -156,7 +157,7 @@ fn only_reads(app: &App, key: KeyEvent) -> bool {
 }
 
 /// `-` and `+` change the HP where they have no other use, and `m` switches the
-/// animations off and on.
+/// animations off and on. `x` saves the character for a virtual tabletop.
 fn handle_global_key(app: &mut App, key: KeyEvent) -> bool {
     let in_popup = app.actions_detail_modal.is_some()
         || app.spell_detail_modal.is_some()
@@ -169,6 +170,7 @@ fn handle_global_key(app: &mut App, key: KeyEvent) -> bool {
         KeyCode::Char('-') if free => app.open_hp_prompt(false),
         KeyCode::Char('+' | '=') if free => app.open_hp_prompt(true),
         KeyCode::Char('m') => app.status_msg = app.fx.switch(),
+        KeyCode::Char('x') => app.status_msg = export::save(app),
         _ => return false,
     }
     true
