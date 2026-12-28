@@ -351,6 +351,8 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             Span::raw(" edit character  "),
             Span::styled("E", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" raw edit  "),
+            Span::styled("x", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" export  "),
             Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" back  "),
             Span::styled("q", Style::default().add_modifier(Modifier::BOLD)),

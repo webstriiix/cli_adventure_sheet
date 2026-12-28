@@ -312,7 +312,7 @@ impl Core {
             .collect()
     }
 
-    fn attacks_per_action(&self) -> i32 {
+    pub(crate) fn attacks_per_action(&self) -> i32 {
         self.class_feature_texts()
             .iter()
             .map(|f| match f.name.to_lowercase().as_str() {
@@ -352,7 +352,7 @@ impl Core {
                 }
             }
         }
-        weapons.extend(self.spell_attack_rows());
+        weapons.extend(self.spell_attack_rows("action"));
         weapons.extend(unarmed);
         weapons
     }
@@ -364,11 +364,12 @@ impl Core {
             .find(|i| i.name == name)
     }
 
-    fn spell_attack_rows(&self) -> Vec<AttackRow> {
+    /// Spells with this casting time that roll to hit or ask for a saving throw.
+    pub(crate) fn spell_attack_rows(&self, unit: &str) -> Vec<AttackRow> {
         let casters = self.spellcasting_classes();
         self.castable_spells(false)
             .into_iter()
-            .filter(|s| spell_unit(s) == "action")
+            .filter(|s| spell_unit(s) == unit)
             .filter_map(|spell| {
                 let damage = self.cantrip_bonus(spell, spell_damage(spell, self.total_level())?);
                 let caster = casters
@@ -431,7 +432,7 @@ impl Core {
 
     /// Cantrips and prepared spells, by level then name. A Wizard can also cast
     /// unprepared rituals straight from the spellbook.
-    fn castable_spells(&self, include_spellbook_rituals: bool) -> Vec<&Spell> {
+    pub(crate) fn castable_spells(&self, include_spellbook_rituals: bool) -> Vec<&Spell> {
         let spellbook_rituals = include_spellbook_rituals
             && (self.char_class_name.eq_ignore_ascii_case("wizard")
                 || self
@@ -932,7 +933,7 @@ fn weapon_notes(item: &Item) -> String {
 
 // ── Reading 5e-tools spell data ─────────────────────────────────────────────
 
-fn spell_unit(spell: &Spell) -> &str {
+pub(crate) fn spell_unit(spell: &Spell) -> &str {
     spell
         .casting_time
         .as_ref()
@@ -962,7 +963,7 @@ pub fn ordinal(n: i32) -> String {
     }
 }
 
-fn spell_text(spell: &Spell) -> String {
+pub(crate) fn spell_text(spell: &Spell) -> String {
     spell
         .entries
         .iter()
@@ -974,7 +975,7 @@ fn spell_text(spell: &Spell) -> String {
 }
 
 /// Every string inside a 5e-tools entry, tags included.
-fn raw_strings(value: &Value, out: &mut String) {
+pub(crate) fn raw_strings(value: &Value, out: &mut String) {
     match value {
         Value::String(s) => {
             out.push_str(s);
@@ -1115,7 +1116,7 @@ fn spell_is_on_class_list(spell: &Spell, class: &str) -> bool {
     })
 }
 
-fn spell_range(spell: &Spell) -> String {
+pub(crate) fn spell_range(spell: &Spell) -> String {
     let Some(range) = &spell.range else {
         return "--".into();
     };

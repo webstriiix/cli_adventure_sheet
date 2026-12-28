@@ -15,6 +15,7 @@ pub mod inventory;
 pub mod levelup;
 pub mod multiclass;
 pub mod spells;
+pub mod table_file;
 pub mod temp_hp;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_sheets;
