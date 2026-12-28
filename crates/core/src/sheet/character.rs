@@ -506,6 +506,24 @@ impl Core {
         self.spells_dirty = true;
     }
 
+    /// Features per class. Falls back to the single-class lists when no
+    /// per-class sections were built.
+    pub fn class_sections(&self) -> Vec<ClassFeatureSection> {
+        if !self.char_class_sections.is_empty() {
+            return self.char_class_sections.clone();
+        }
+        if self.char_class_features.is_empty() && self.char_subclass_features.is_empty() {
+            return Vec::new();
+        }
+        vec![ClassFeatureSection {
+            class_name: self.char_class_name.clone(),
+            class_level: self.active_total_level.unwrap_or(1),
+            subclass_name: self.char_subclass_name.clone(),
+            features: self.char_class_features.clone(),
+            subclass_features: self.char_subclass_features.clone(),
+        }]
+    }
+
     /// The notes of the open character, without the tag that lists its skills.
     pub fn notes_text(&self) -> String {
         let raw = self

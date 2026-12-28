@@ -2,6 +2,7 @@ mod actions;
 pub mod background_info;
 pub(crate) mod core_stats;
 mod dice;
+mod export;
 pub mod features;
 mod hp;
 mod info_page;
@@ -80,6 +81,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     if app.hp_prompt.is_some() {
         hp::render(app, frame, area);
+    }
+    if app.export_menu.is_some() {
+        export::render(app, frame, area);
     }
     if app.roll_menu.is_some() {
         dice::render_menu(app, frame, area);

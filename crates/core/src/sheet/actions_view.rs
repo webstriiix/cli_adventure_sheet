@@ -131,9 +131,9 @@ pub struct FeatureRow {
 }
 
 /// A feature text as written in the compendium.
-struct FeatureText {
-    name: String,
-    text: String,
+pub(crate) struct FeatureText {
+    pub(crate) name: String,
+    pub(crate) text: String,
     /// Level in the class that grants it, or the character level.
     level: i32,
     feat_id: Option<i32>,
@@ -480,7 +480,7 @@ impl Core {
     // ── Features ───────────────────────────────────────────────────────────
 
     /// Every class feature, species trait and feat.
-    fn feature_texts(&self) -> Vec<FeatureText> {
+    pub(crate) fn feature_texts(&self) -> Vec<FeatureText> {
         let total_level = self.total_level();
         let traits = self
             .char_race_traits
@@ -514,7 +514,7 @@ impl Core {
 
     /// Class features, species traits and feats that are activated or have
     /// limited uses. Passive features belong to the Features & Traits tab.
-    fn activatable_features(&self) -> Vec<FeatureRow> {
+    pub(crate) fn activatable_features(&self) -> Vec<FeatureRow> {
         let texts = self.feature_texts();
         let pools: Vec<SharedPool> = texts.iter().filter_map(|f| self.dice_pool(f)).collect();
 
@@ -883,7 +883,7 @@ fn push_features(rows: &mut Vec<ActionRow>, features: &[FeatureRow], activation:
 
 /// The part of the action economy a feature text says it uses. When it names
 /// more than one, the first mention wins, so each feature is listed once.
-fn activation_in_text(text: &str) -> Option<Activation> {
+pub(crate) fn activation_in_text(text: &str) -> Option<Activation> {
     const PHRASES: &[(&str, Activation)] = &[
         ("as a bonus action", Activation::Bonus),
         ("take a bonus action", Activation::Bonus),
@@ -943,7 +943,7 @@ pub(crate) fn spell_unit(spell: &Spell) -> &str {
         .unwrap_or("action")
 }
 
-fn is_ritual(spell: &Spell) -> bool {
+pub(crate) fn is_ritual(spell: &Spell) -> bool {
     spell.ritual.unwrap_or(false)
 }
 
@@ -1144,7 +1144,7 @@ pub(crate) fn spell_range(spell: &Spell) -> String {
     }
 }
 
-fn spell_components(spell: &Spell) -> String {
+pub(crate) fn spell_components(spell: &Spell) -> String {
     let has = |key: &str| {
         spell
             .components

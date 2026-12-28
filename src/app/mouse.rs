@@ -444,6 +444,7 @@ impl App {
             || self.spell_detail_modal.is_some()
             || self.inventory_item_detail_modal.is_some()
             || self.hp_prompt.is_some()
+            || self.export_menu.is_some()
             || self.roll_menu.is_some()
             || self.dice.is_some()
     }

@@ -18,6 +18,7 @@ pub mod builder;
 pub mod client;
 pub mod import;
 pub mod models;
+pub mod pdf;
 pub mod refresh;
 pub mod sheet;
 mod state;
