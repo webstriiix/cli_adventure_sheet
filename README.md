@@ -230,6 +230,10 @@ choose yourself:
 `image` and `blocks` also accept a graphics driver that runs on the CPU, which is
 slow.
 
+Bevy and the graphics driver take a few hundred MiB of memory. They run in a second
+process that starts with a roll and ends 20 seconds after the last one, so the first
+roll after a while takes a moment longer to start.
+
 ## Importing a character
 
 On the character list, press `I`, type the path of a JSON file, and press

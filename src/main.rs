@@ -8,6 +8,7 @@ mod widgets;
 mod headless;
 
 use std::io;
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use crossterm::{
@@ -40,18 +41,21 @@ Environment:
   CAD_DICE     how to draw the dice, instead of choosing by terminal and GPU:
                image, blocks, or simple (without the GPU)";
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
         Some("--version" | "-V") => {
             println!("cli-adventure-sheet {}", env!("CARGO_PKG_VERSION"));
-            return Ok(());
+            return Ok(ExitCode::SUCCESS);
         }
         Some("--help" | "-h") => {
             println!("{HELP}");
             if let Some(dir) = utils::logs::log_dir() {
                 println!("\nLogs are kept in {}.", dir.display());
             }
-            return Ok(());
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some(dice_scene::process::ARGUMENT) => {
+            return Ok(dice_scene::process::main(std::env::args().skip(2)));
         }
         _ => {}
     }
@@ -126,7 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("Error: {e}");
     }
 
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 /// A crash of the app would otherwise leave a shell that shows no typed text
@@ -151,18 +155,19 @@ fn run_loop(
     let mut last_frame = Instant::now();
     while !app.should_quit {
         app.poll_refreshes();
-        if app.screen == Screen::CharacterSheet {
-            // Takes a moment, so it is ready before the first roll.
-            app.dice_screen.start();
-        }
         terminal.draw(|frame| app.render(frame))?;
         app.dice_screen.flush(terminal.backend_mut())?;
+        app.dice_screen.rest();
 
         // When to draw again even without a key press or mouse event.
         let moving = app.dice_animating();
         let dice = (moving || app.dice_screen.pending()).then(|| app.dice_screen.frame());
         let refresh = app.refreshing().then_some(REFRESH_POLL);
-        let Some(wait) = [dice, app.fx.wait(), refresh].into_iter().flatten().min() else {
+        let Some(wait) = [dice, app.fx.wait(), refresh, app.dice_screen.until_rest()]
+            .into_iter()
+            .flatten()
+            .min()
+        else {
             app.handle_event(crossterm::event::read()?);
             let now = Instant::now();
             handle_waiting_events(app, now, now)?;

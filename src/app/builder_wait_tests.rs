@@ -116,6 +116,11 @@ fn shown_class(app: &App) -> Option<&str> {
 
 #[test]
 fn the_class_step_does_not_wait_for_the_server() {
+    // Tests that move the folders would hide the saved copy.
+    adventure_sheet_core::test_env::ensure();
+    let _env = adventure_sheet_core::test_env::ENV_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (url, requests) = start_server();
     let mut first = app(&url, &rt);
