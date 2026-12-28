@@ -3,7 +3,7 @@ members = ["crates/core"]
 
 [package]
 name = "cli_adventure_sheet"
-version = "0.10.1"
+version = "0.11.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 # Bevy needs it.
