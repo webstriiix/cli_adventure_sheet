@@ -39,6 +39,7 @@ fn settle(tray: &mut Tray) {
 /// A roll in progress or finished, shown in a popup.
 pub struct DiceTray {
     pub request: RollRequest,
+    seed: u64,
     pub tray: Tray,
     /// For each piece, how its faces are turned inside its body so that the rolled
     /// value is on top in the end. Has exploding dice too.
@@ -56,7 +57,10 @@ pub struct DiceTray {
 
 impl DiceTray {
     pub fn new(request: RollRequest) -> Self {
-        let seed = uuid::Uuid::new_v4().as_u64_pair().0;
+        Self::with_seed(request, uuid::Uuid::new_v4().as_u64_pair().0)
+    }
+
+    fn with_seed(request: RollRequest, seed: u64) -> Self {
         // The same seed rolls the same way, so a second tray tells how the dice
         // will lie.
         let mut ahead = Tray::with_seed(request.expr(), seed);
@@ -69,6 +73,7 @@ impl DiceTray {
             tray: Tray::with_seed(request.expr(), seed),
             turns: pieces(&ahead.dice).map(turn).collect(),
             request,
+            seed,
             zoom: 0.0,
             finished: false,
             effect: String::new(),
@@ -89,10 +94,20 @@ impl DiceTray {
             tray,
             turns: Vec::new(),
             request,
+            seed,
             zoom: 1.0,
             finished: false,
             effect: String::new(),
             throw: Some(throw),
+        }
+    }
+
+    /// Go on without Bevy, which has failed. The values stay the same.
+    fn move_to_popup(&mut self) {
+        if self.finished {
+            self.throw = None;
+        } else {
+            *self = Self::with_seed(self.request.clone(), self.seed);
         }
     }
 
@@ -180,6 +195,8 @@ impl App {
 
     pub fn open_roll_menu(&mut self) {
         self.status_msg.clear();
+        // Takes a moment, so it is ready when a roll is chosen.
+        self.dice_screen.start();
         self.roll_menu = Some(RollMenu::default());
     }
 
@@ -193,6 +210,7 @@ impl App {
         }
         self.status_msg.clear();
         self.roll_menu = None;
+        self.dice_screen.start();
         self.dice = Some(match self.dice_screen.surface() {
             Some(surface) => DiceTray::over_app(request, surface),
             None => DiceTray::new(request),
@@ -236,12 +254,16 @@ impl App {
 
     /// Move the dice on by `dt` seconds.
     pub fn tick_dice(&mut self, dt: f32) {
+        // Without a picture the start of the roll would never be seen.
+        if self.dice_screen.waiting() {
+            return;
+        }
         let Some(dice) = &mut self.dice else { return };
+        if dice.throw.is_some() && self.dice_screen.failed() {
+            dice.move_to_popup();
+            return;
+        }
         if let Some(throw) = &mut dice.throw {
-            // Without a picture the start of the throw would never be seen.
-            if self.dice_screen.waiting() {
-                return;
-            }
             throw.advance(dt.min(MAX_TICK));
             if !dice.finished && throw.finished() {
                 self.finish_roll();

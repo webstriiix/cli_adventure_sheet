@@ -37,7 +37,7 @@ tracing-appender = "0.2"
 # Physics and geometry of the 3D dice. It has no renderer: Bevy draws them, or
 # the app itself where there is no GPU.
 tinhorn-core = "0.2"
-glam = "0.33"
+glam = { version = "0.33", features = ["serde"] }
 # The version of tinhorn-core, for dice that roll over the whole app.
 rapier3d = "0.34"
 # Only the renderer: no window, sound or input, so it links no system library and

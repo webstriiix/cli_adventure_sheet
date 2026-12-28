@@ -10,6 +10,7 @@ use std::f32::consts::PI;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{Mat3, Quat, Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 use tinhorn_core::app::Die;
 use tinhorn_core::dice_geom;
 
@@ -24,7 +25,7 @@ const COLUMNS: u32 = 5;
 
 /// The look of a die. Dice with an unusual number of sides are cubes that carry
 /// the rolled value, so they differ by value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Kind {
     sides: u32,
     odd_value: u32,
@@ -32,7 +33,7 @@ pub struct Kind {
 }
 
 /// What is written on a die instead of its values from 1 up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 enum Marks {
     Values,
     /// 00 to 90, where 10 is written as 00.

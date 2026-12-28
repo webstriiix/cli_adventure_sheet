@@ -89,17 +89,32 @@ impl DiceScreen {
         }
     }
 
-    /// Start Bevy in the background, once.
+    /// Start Bevy in the background for a roll that comes soon. It ends by itself.
     pub fn start(&mut self) {
-        if self.output != Output::Simple && self.scene.is_none() {
-            self.scene = Some(DiceScene::start(self.any_adapter));
+        if self.output != Output::Simple {
+            let any_adapter = self.any_adapter;
+            self.scene
+                .get_or_insert_with(|| DiceScene::new(any_adapter))
+                .start();
+        }
+    }
+
+    /// How long until [`Self::rest`] has something to do.
+    pub fn until_rest(&self) -> Option<Duration> {
+        self.scene.as_ref()?.until_rest()
+    }
+
+    /// End Bevy some time after the last roll.
+    pub fn rest(&mut self) {
+        if let Some(scene) = &mut self.scene {
+            scene.rest();
         }
     }
 
     /// Time between two frames of rolling dice.
     pub fn frame(&self) -> Duration {
         match self.output {
-            Output::Image if self.scene.as_ref().is_some_and(DiceScene::ready) => IMAGE_FRAME,
+            Output::Image if self.uses_bevy() => IMAGE_FRAME,
             _ => BLOCK_FRAME,
         }
     }
@@ -109,22 +124,30 @@ impl DiceScreen {
         self.visible && self.scene.as_ref().is_some_and(DiceScene::pending)
     }
 
+    /// Whether Bevy draws the dice, even if it is still starting.
+    pub fn uses_bevy(&self) -> bool {
+        self.scene.as_ref().is_some_and(|scene| !scene.failed())
+    }
+
+    /// Whether Bevy was tried and does not work.
+    pub fn failed(&self) -> bool {
+        self.scene.as_ref().is_some_and(DiceScene::failed)
+    }
+
     /// Whether the first picture of a new roll is still on its way.
     pub fn waiting(&self) -> bool {
-        let scene = self.scene.as_ref();
-        scene.is_some_and(|scene| scene.ready() && scene.latest().is_none())
+        self.uses_bevy() && self.scene.as_ref().is_some_and(|s| s.latest().is_none())
     }
 
     /// The screen, when dice can roll over the whole app: that takes a terminal
-    /// that shows images and Bevy, which must have started.
+    /// that shows images and Bevy, which must not have failed.
     pub fn surface(&mut self) -> Option<Surface> {
         if self.output != Output::Image {
             return None;
         }
         let scene = self.scene.as_mut()?;
-        // The warm-up picture is only looked for when there is a roll.
         scene.receive();
-        if !scene.ready() {
+        if scene.failed() {
             return None;
         }
         let (cells, cell) = cells()?;
@@ -181,8 +204,8 @@ impl DiceScreen {
         let picture = self.scene.as_ref().and_then(DiceScene::latest);
         self.drawn = true;
         match picture {
-            // For a frame after the popup opens.
-            None if self.scene.as_ref().is_some_and(DiceScene::ready) => {}
+            // Until the first picture is here.
+            None if self.uses_bevy() => {}
             None => dice_arena::render(&dice.tray, dice.finished, dice.zoom, area, buf),
             Some(picture) if self.output == Output::Image => {
                 let key = (area, picture.serial);
