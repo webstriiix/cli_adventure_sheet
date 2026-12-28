@@ -218,6 +218,18 @@ fn the_wait_before_a_roll_does_not_skip_its_animation() {
 }
 
 #[test]
+fn a_roll_keeps_its_values_when_bevy_fails() {
+    let app = app();
+    let mut dice = DiceTray::over_app(app.initiative_roll(), surface());
+    let total = dice.total();
+    dice.move_to_popup();
+    assert!(dice.throw.is_none());
+    assert!(!dice.finished, "it rolls in the popup");
+    settle(&mut dice.tray);
+    assert_eq!(dice.total(), total);
+}
+
+#[test]
 fn every_key_of_an_attack_is_readable() {
     let mut app = app();
     let attack = RollRequest {

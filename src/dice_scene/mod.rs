@@ -1,24 +1,25 @@
 //! Draws the dice on the GPU with Bevy.
 //!
-//! Bevy runs on its own thread without a window. The app sends it where the dice
-//! and the camera are, and gets pictures back a frame or two later. Anything that
-//! goes wrong ends the thread, and the app draws the dice itself again.
+//! Bevy runs in its own process without a window, and only around a roll. The app
+//! sends it where the dice and the camera are, and gets pictures back a frame or two
+//! later. Anything that goes wrong ends the process, and the app draws the dice
+//! itself.
 
 mod numerals;
+pub mod process;
 mod scene;
 pub mod shape;
 
-use std::sync::Once;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use glam::{Quat, Vec3};
+use process::Process;
+use serde::{Deserialize, Serialize};
 use shape::Kind;
 use tinhorn_core::physics::DIE_R;
-use tinhorn_core::view_math::{Camera, arena_camera};
+use tinhorn_core::view_math::{Camera, Projection, arena_camera};
 
-/// Name of the thread, which the panic hook looks for.
-const THREAD: &str = "dice-scene";
 /// How often a view with a new die is drawn. The die can miss the first picture,
 /// because its data is still on the way to the GPU.
 const DRAWS: u32 = 3;
@@ -26,10 +27,12 @@ const DRAWS: u32 = 3;
 const IN_FLIGHT: usize = 2;
 /// After this long a picture is not coming back.
 const LOST: Duration = Duration::from_secs(2);
-/// Longest wait for the thread when the app quits.
-const QUIT: Duration = Duration::from_secs(3);
+/// Longest wait for the first picture. A roll waits for it.
+const START: Duration = Duration::from_secs(10);
+/// How long Bevy stays ready for another roll. It takes a few hundred MiB.
+const REST: Duration = Duration::from_secs(20);
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DieView {
     pub position: Vec3,
     pub rotation: Quat,
@@ -41,9 +44,10 @@ pub struct DieView {
 }
 
 /// Everything that decides what a picture looks like.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct View {
     pub dice: Vec<DieView>,
+    #[serde(with = "camera")]
     pub camera: Camera,
     /// 0 to 1, for a natural 20.
     pub flash: f32,
@@ -57,7 +61,7 @@ pub struct View {
 }
 
 /// A square of a picture and where it goes on the screen, in pixels.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Piece {
     pub from: (u32, u32),
     /// Can be partly off the screen.
@@ -79,13 +83,16 @@ impl PartialEq for View {
     }
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
     /// Three bytes per pixel, row by row from the top, or four with `pieces`.
+    #[serde(skip)]
     pub rgb: Vec<u8>,
     pub pieces: Vec<Piece>,
     /// The camera it was drawn with, to place what goes on top.
+    #[serde(with = "camera")]
     pub camera: Camera,
     /// Counts up, so a picture that was already shown can be skipped.
     pub serial: u64,
@@ -109,45 +116,94 @@ impl Picture {
     }
 }
 
-/// The running renderer.
-pub struct DiceScene {
-    /// `None` only while dropping.
-    views: Option<Sender<(u64, View)>>,
+/// `Camera` comes from a library that cannot save it.
+mod camera {
+    use super::{Camera, Projection, Vec3};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(camera: &Camera, serializer: S) -> Result<S::Ok, S::Error> {
+        let Projection::Perspective { fov_y, near, far } = camera.projection;
+        let place = [camera.position, camera.target, camera.up];
+        (place, [fov_y, near, far]).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Camera, D::Error> {
+        let (place, [fov_y, near, far]) = <([Vec3; 3], [f32; 3])>::deserialize(deserializer)?;
+        let [position, target, up] = place;
+        Ok(Camera {
+            position,
+            target,
+            up,
+            projection: Projection::Perspective { fov_y, near, far },
+        })
+    }
+}
+
+struct Renderer {
+    process: Process,
     pictures: Receiver<Picture>,
+    started: Instant,
+    /// The warm-up is over: a picture that has the dice in it has arrived.
+    ready: bool,
+}
+
+/// Pictures of dice. Bevy runs only while they are needed.
+pub struct DiceScene {
+    any_adapter: bool,
+    renderer: Option<Renderer>,
     sent: u64,
     /// The first view of this roll.
     first: u64,
     view: Option<View>,
     latest: Option<Picture>,
-    /// The warm-up is over: a picture that has the dice in it has arrived.
-    ready: bool,
+    /// Pictures so far, from every process.
+    received: u64,
+    /// When there was last something to draw.
+    used: Instant,
+    /// Bevy does not work here, so it is not started again.
     failed: bool,
 }
 
 impl DiceScene {
-    /// Start Bevy in the background. `any_adapter` also accepts a driver that
-    /// draws on the CPU, which is slower than the app's own renderer.
-    pub fn start(any_adapter: bool) -> Self {
-        log_panics();
-        let (views, view_receiver) = channel();
-        let (picture_sender, pictures) = channel();
-        let spawned = std::thread::Builder::new()
-            .name(THREAD.into())
-            .spawn(move || {
-                if let Err(reason) = run(&view_receiver, &picture_sender, any_adapter) {
-                    tracing::warn!("dice are drawn without Bevy: {reason}");
-                }
-            });
+    /// `any_adapter` also accepts a driver that draws on the CPU, which is slower
+    /// than the app's own renderer.
+    pub fn new(any_adapter: bool) -> Self {
         Self {
-            views: Some(views),
-            pictures,
+            any_adapter,
+            renderer: None,
             sent: 0,
             first: 1,
             view: None,
             latest: None,
-            ready: false,
-            failed: spawned.is_err(),
+            received: 0,
+            used: Instant::now(),
+            failed: false,
         }
+    }
+
+    /// Start Bevy in the background if it is not running.
+    pub fn start(&mut self) {
+        self.used = Instant::now();
+        if self.failed || self.renderer.is_some() {
+            return;
+        }
+        match Process::start(self.any_adapter) {
+            Ok((process, pictures)) => {
+                self.renderer = Some(Renderer {
+                    process,
+                    pictures,
+                    started: Instant::now(),
+                    ready: false,
+                });
+            }
+            Err(reason) => self.fail(&reason.to_string()),
+        }
+    }
+
+    fn fail(&mut self, reason: &str) {
+        tracing::warn!("dice are drawn without Bevy: {reason}");
+        self.failed = true;
+        self.renderer = None;
     }
 
     /// Ask for a picture of `view`.
@@ -155,31 +211,37 @@ impl DiceScene {
         if self.failed || self.view.as_ref() == Some(&view) {
             return;
         }
+        self.start();
+        let Some(renderer) = &mut self.renderer else {
+            return;
+        };
         self.sent += 1;
-        let sent = self
-            .views
-            .as_ref()
-            .is_some_and(|v| v.send((self.sent, view.clone())).is_ok());
-        self.failed |= !sent;
+        if let Err(reason) = renderer.process.send(self.sent, &view) {
+            self.fail(&reason.to_string());
+        }
         self.view = Some(view);
     }
 
     /// Take in the pictures that have arrived.
     pub fn receive(&mut self) {
-        loop {
-            match self.pictures.try_recv() {
-                Ok(picture) => {
-                    self.ready |= picture.last;
+        while let Some(renderer) = &mut self.renderer {
+            match renderer.pictures.try_recv() {
+                Ok(mut picture) => {
+                    renderer.ready |= picture.last;
+                    self.received += 1;
+                    picture.serial = self.received;
                     // Pictures of a roll that was closed can still arrive.
-                    if self.ready && picture.view >= self.first {
+                    if renderer.ready && picture.view >= self.first {
                         self.latest = Some(picture);
                     }
                 }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.failed = true;
+                Err(TryRecvError::Empty) => {
+                    if !renderer.ready && renderer.started.elapsed() > START {
+                        self.fail("the first picture takes too long");
+                    }
                     break;
                 }
+                Err(TryRecvError::Disconnected) => self.fail("it has ended"),
             }
         }
     }
@@ -196,10 +258,8 @@ impl DiceScene {
         self.view = None;
     }
 
-    /// Whether Bevy draws the dice, even if the picture of a new roll is not here
-    /// yet.
-    pub fn ready(&self) -> bool {
-        self.ready && !self.failed
+    pub fn failed(&self) -> bool {
+        self.failed
     }
 
     /// Whether a better picture of the current view is still to come.
@@ -207,40 +267,20 @@ impl DiceScene {
         let done = |p: &Picture| p.view == self.sent && p.last;
         !self.failed && !self.latest.as_ref().is_some_and(done)
     }
-}
 
-impl Drop for DiceScene {
-    /// Wait for the thread, because a graphics driver can crash when the process
-    /// ends in the middle of a frame.
-    fn drop(&mut self) {
-        self.views = None;
-        let end = Instant::now() + QUIT;
-        while let Err(RecvTimeoutError::Timeout) | Ok(_) =
-            self.pictures.recv_timeout(Duration::from_millis(50))
-        {
-            if Instant::now() > end {
-                break;
-            }
+    /// How long until Bevy has been idle for so long that [`Self::rest`] ends it.
+    /// `None` when it is not running or still has something to draw.
+    pub fn until_rest(&self) -> Option<Duration> {
+        let busy = self.view.is_some() && self.pending();
+        (self.renderer.is_some() && !busy).then(|| REST.saturating_sub(self.used.elapsed()))
+    }
+
+    /// Give the memory of an idle Bevy back. The last picture stays.
+    pub fn rest(&mut self) {
+        if self.until_rest() == Some(Duration::ZERO) {
+            self.renderer = None;
         }
     }
-}
-
-/// Bevy panics without a GPU. The message belongs in the log, not on top of the
-/// app.
-fn log_panics() {
-    static HOOK: Once = Once::new();
-    HOOK.call_once(|| {
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            let thread = std::thread::current();
-            let name = thread.name().unwrap_or_default();
-            if name == THREAD || name.contains("Task Pool") {
-                tracing::error!("{name}: {info}");
-            } else {
-                previous(info);
-            }
-        }));
-    });
 }
 
 /// Something with everything a roll has in it.
