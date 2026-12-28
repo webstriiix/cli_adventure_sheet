@@ -9,7 +9,6 @@ use ratatui::{
 use crate::app::ui_state::FeaturesSubTab;
 use crate::app::{App, Click};
 use crate::models::features::Feature;
-use adventure_sheet_core::ClassFeatureSection;
 
 pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     let chunks = Layout::vertical([
@@ -65,24 +64,6 @@ fn render_nav_bar(app: &App, frame: &mut Frame, area: Rect) {
     app.mouse.add_line(area, spots);
 }
 
-/// Per-class sections to render. Falls back to the legacy single-class lists
-/// when no per-class sections were built.
-fn class_sections(app: &App) -> Vec<ClassFeatureSection> {
-    if !app.char_class_sections.is_empty() {
-        return app.char_class_sections.clone();
-    }
-    if app.char_class_features.is_empty() && app.char_subclass_features.is_empty() {
-        return Vec::new();
-    }
-    vec![ClassFeatureSection {
-        class_name: app.char_class_name.clone(),
-        class_level: app.active_total_level.unwrap_or(1),
-        subclass_name: app.char_subclass_name.clone(),
-        features: app.char_class_features.clone(),
-        subclass_features: app.char_subclass_features.clone(),
-    }]
-}
-
 /// Subclass display name for a section's subclass feature, e.g. `Sculpt Spells - Evoker`.
 fn subclass_display_name(name: &str, subclass: &str) -> String {
     if subclass.is_empty() {
@@ -106,7 +87,7 @@ fn temp_hp_span(app: &App, text: &str) -> Span<'static> {
 }
 
 fn render_all(app: &mut App, frame: &mut Frame, area: Rect) {
-    let sections = class_sections(app);
+    let sections = app.class_sections();
     let has_features = sections
         .iter()
         .any(|s| !s.features.is_empty() || !s.subclass_features.is_empty());
@@ -246,7 +227,7 @@ fn render_all(app: &mut App, frame: &mut Frame, area: Rect) {
 }
 
 fn render_class_features(app: &mut App, frame: &mut Frame, area: Rect) {
-    let sections = class_sections(app);
+    let sections = app.class_sections();
     let has_any = sections
         .iter()
         .any(|s| !s.features.is_empty() || !s.subclass_features.is_empty());

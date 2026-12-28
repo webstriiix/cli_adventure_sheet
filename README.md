@@ -30,6 +30,8 @@ provided, so you need a server of your own, or an account on someone else's.
 - **Inventory**: equip and attune items, and keep track of coins.
 - **Character import**: create a finished character from a
   [JSON file](#importing-a-character).
+- **Printed sheet**: save the open character as a
+  [PDF to print](#printing-a-character).
 - **Export for the table**: save the open character as a
   [JSON file for Adventure Table](#exporting-for-a-virtual-tabletop).
 - **Accounts**: characters are stored on the server, so you can open them from
@@ -178,7 +180,7 @@ The bottom line of each screen shows its keys. The most useful ones:
 | Sheet | `↑` `↓`, `Enter`, `Esc` | Choose a tab, open it, go back |
 | Sheet | `R` | Open the list of rolls, or type dice such as `2d6+3` |
 | Menu, Core Stats | `-` / `+` | Take damage / heal, or set temporary HP |
-| Sheet | `x` | Save the character as a JSON file for a virtual tabletop |
+| Sheet | `x` | Save the character as a PDF, or as a JSON file for a virtual tabletop |
 | Sheet | `m` | Switch the animations off or on; the right end of the bottom line shows which |
 | Skills, Actions, Spells | `r` | Roll the selected row |
 | Dice | `Enter`, `Esc` | Skip the animation, close |
@@ -298,9 +300,28 @@ until you press `Enter` again.
   includes them.
 - If a step fails, the half-created character is deleted again.
 
+## Printing a character
+
+Press `x` on a character sheet and then `p`. The app saves
+`<name> (Character Sheet).pdf` in your Downloads folder and shows where. Saving again
+replaces the older file.
+
+The pages are US Letter: the main page, features and equipment, more room for both, the
+character's story, and spells. Long texts go on extra pages, and a character without
+spells has no page for them. Current hit points and death saves stay empty, to fill in
+with a pencil.
+
+The story comes from lines in the Notes tab such as `Alignment: Neutral Good`, `Age: 34`,
+`Ideal: ...`, `Backstory: ...`, `Allies: ...` and `Player: ...` for your own name. Other
+notes are printed as they are. Only the letters of western European languages can be
+printed; others lose their accents or become a question mark, and the app then says so.
+
+The file contains the rules text that your server sends, so do not publish it when your
+server has books that are not free.
+
 ## Exporting for a virtual tabletop
 
-Press `x` on a character sheet. The app saves `<name> (Adventure Table).json` in your
+Press `x` on a character sheet and then `j`. The app saves `<name> (Adventure Table).json` in your
 Downloads folder and shows where. In Adventure Table, choose "Import a character" and
 then "Json".
 

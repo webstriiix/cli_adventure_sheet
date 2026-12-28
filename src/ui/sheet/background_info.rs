@@ -8,28 +8,7 @@ use super::info_page::InfoPage;
 use crate::app::App;
 use crate::models::compendium::Background;
 use crate::utils::{clean_5etools_markup, clean_entry_to_lines, proficiency::granted};
-
-/// Labels the character builder and importer write into the notes.
-const CHARACTERISTICS: [&str; 18] = [
-    "Alignment",
-    "Pronouns",
-    "Gender",
-    "Age",
-    "Height",
-    "Weight",
-    "Eyes",
-    "Skin",
-    "Hair",
-    "Size",
-    "Faith",
-    "Appearance",
-    "Personality",
-    "Personality Traits",
-    "Ideal",
-    "Bond",
-    "Flaw",
-    "Backstory",
-];
+use adventure_sheet_core::sheet::characteristics::characteristics;
 
 pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     let character = match &app.active_character {
@@ -181,38 +160,5 @@ fn size_name(code: &str) -> &str {
         "H" => "Huge",
         "G" => "Gargantuan",
         other => other,
-    }
-}
-
-/// `Label: value` lines in the notes, in the order they were written.
-fn characteristics(notes: &str) -> Vec<(&'static str, &str)> {
-    notes
-        .lines()
-        .filter_map(|line| {
-            let (label, value) = line.split_once(':')?;
-            let label = label.trim().trim_end_matches('s');
-            let known = CHARACTERISTICS
-                .iter()
-                .find(|known| known.trim_end_matches('s').eq_ignore_ascii_case(label))?;
-            let value = value.trim();
-            (!value.is_empty()).then_some((*known, value))
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn characteristics_come_from_labelled_note_lines() {
-        let notes = "[SKILLS:arcana]\nAlignment: Neutral Good\nBonds: My library: all of it\nFlaw:\nSession 3: met a dragon";
-        assert_eq!(
-            characteristics(notes),
-            [
-                ("Alignment", "Neutral Good"),
-                ("Bond", "My library: all of it")
-            ]
-        );
     }
 }

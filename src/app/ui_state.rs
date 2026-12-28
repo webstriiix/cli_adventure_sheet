@@ -128,6 +128,31 @@ pub enum ImportPrompt {
     Review(Box<PreparedImport>),
 }
 
+/// What the open character can be saved as.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ExportKind {
+    Pdf,
+    TableFile,
+}
+
+impl ExportKind {
+    pub const ALL: [ExportKind; 2] = [ExportKind::Pdf, ExportKind::TableFile];
+
+    pub fn key(self) -> char {
+        match self {
+            ExportKind::Pdf => 'p',
+            ExportKind::TableFile => 'j',
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ExportKind::Pdf => "PDF character sheet, to print",
+            ExportKind::TableFile => "JSON for Adventure Table",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HpKind {
     Damage,

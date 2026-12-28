@@ -222,7 +222,7 @@ fn short(name: &str) -> String {
 }
 
 /// A name without what some systems refuse in the name of a file.
-fn file_name(name: &str) -> String {
+pub(crate) fn file_name(name: &str) -> String {
     let kept = short(name).replace(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c), "_");
     let kept = kept.trim().trim_start_matches('.');
     if kept.is_empty() {
@@ -369,7 +369,7 @@ fn area(range: &str, text: &str) -> Option<Value> {
 }
 
 /// The number before the first of some words.
-fn before(text: &str, words: &[&str]) -> Option<u32> {
+pub(crate) fn before(text: &str, words: &[&str]) -> Option<u32> {
     words.iter().find_map(|word| {
         let start = &text[..text.find(word)?];
         start

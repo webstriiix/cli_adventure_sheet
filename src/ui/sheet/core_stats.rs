@@ -337,24 +337,11 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     ));
     frame.render_widget(senses_header, chunks[6]);
 
-    // Passive Perception: 10 + WIS mod + prof bonus if proficient in Perception
-    let (perc_prof, _, perc_mod) = app.skill_check(character, "perception", "wis");
-    let (invest_prof, _, invest_mod) = app.skill_check(character, "investigation", "int");
-    let (insight_prof, _, insight_mod) = app.skill_check(character, "insight", "wis");
+    let (perc_prof, _, _) = app.skill_check(character, "perception", "wis");
+    let (invest_prof, _, _) = app.skill_check(character, "investigation", "int");
+    let (insight_prof, _, _) = app.skill_check(character, "insight", "wis");
 
-    // Check observant feat
-    let has_observant = app.char_feats.iter().any(|cf| {
-        app.all_feats
-            .iter()
-            .find(|f| f.id == cf.feat_id)
-            .map(|f| f.name.eq_ignore_ascii_case("observant"))
-            .unwrap_or(false)
-    });
-    let observant_bonus = if has_observant { 5 } else { 0 };
-
-    let passive_perception = 10 + perc_mod + observant_bonus;
-    let passive_insight = 10 + insight_mod;
-    let passive_investigation = 10 + invest_mod + observant_bonus;
+    let [passive_perception, passive_insight, passive_investigation] = app.passive_senses();
 
     let senses_text = Paragraph::new(vec![
         Line::from(vec![

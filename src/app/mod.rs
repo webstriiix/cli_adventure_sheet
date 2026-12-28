@@ -113,6 +113,8 @@ pub struct App {
 
     /// Asks for damage or healing.
     pub hp_prompt: Option<HpPrompt>,
+    /// The selected row of the export menu, while it is open.
+    pub export_menu: Option<usize>,
 
     // ── Dice ─────────────────────────────────────────────────────────────────
     /// The roll on the table, while its popup is open.
@@ -265,6 +267,7 @@ impl App {
             spell_detail_modal: None,
             inventory_item_detail_modal: None,
             hp_prompt: None,
+            export_menu: None,
 
             dice: None,
             dice_screen: DiceScreen::default(),
