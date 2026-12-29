@@ -62,7 +62,8 @@ pub fn render(app: &App, frame: &mut Frame) {
         }),
     ]))
     .style(Style::default().fg(Color::DarkGray));
-    frame.render_widget(help, chunks[2]);
+    let hints = crate::ui::shortcuts::render_hint(app, frame, chunks[2]);
+    frame.render_widget(help, hints);
 
     let error = Paragraph::new(app.server_error.as_str())
         .style(Style::default().fg(Color::Red))

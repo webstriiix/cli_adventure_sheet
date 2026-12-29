@@ -113,6 +113,9 @@ pub fn render(app: &App, frame: &mut Frame) {
     ])
     .style(Style::default().fg(Color::DarkGray));
     frame.render_widget(help, chunks[help_idx]);
+    // On the second line, which has room for it.
+    let second = chunks[help_idx].rows().nth(1).unwrap_or_default();
+    crate::ui::shortcuts::render_hint(app, frame, second);
     // ... other code ...
     // Status message
     let status_idx = field_count + 2;

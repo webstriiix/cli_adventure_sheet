@@ -71,7 +71,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         EditSection::LevelUpChoice => "↑↓ select  Enter confirm  Esc skip",
     };
     let help = Paragraph::new(section_hint).style(Style::default().fg(Color::DarkGray));
-    frame.render_widget(help, outer[2]);
+    let hints = crate::ui::shortcuts::render_hint(app, frame, outer[2]);
+    frame.render_widget(help, hints);
 
     // Level-up overlay (rendered on top of everything else)
     if app.edit_section == EditSection::LevelUpChoice {

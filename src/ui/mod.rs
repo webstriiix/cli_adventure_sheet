@@ -10,6 +10,7 @@ pub mod fx;
 pub mod login;
 pub mod server;
 pub mod sheet;
+pub mod shortcuts;
 pub mod wake;
 
 #[cfg(test)]

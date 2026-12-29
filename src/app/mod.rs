@@ -9,6 +9,7 @@ use crate::client::ApiClient;
 use crate::ui;
 use crate::ui::dice_screen::DiceScreen;
 use crate::ui::fx::Fx;
+use crate::ui::shortcuts::Shortcuts;
 use crate::widgets::text_input::TextInputState;
 use adventure_sheet_core::Core;
 pub use adventure_sheet_core::LevelUpPrompt;
@@ -56,6 +57,8 @@ pub struct App {
     pub screen: Screen,
     pub should_quit: bool,
     pub mouse: Mouse,
+    /// The list of every key, while it is open.
+    pub shortcuts: Option<Shortcuts>,
     /// The animations.
     pub fx: Fx,
 
@@ -233,6 +236,7 @@ impl App {
             screen: Screen::Login,
             should_quit: false,
             mouse: Mouse::default(),
+            shortcuts: None,
             fx: Fx::default(),
 
             server_input: TextInputState::new(200),
@@ -357,6 +361,7 @@ impl App {
             Screen::CharacterSheet => ui::sheet::render(self, frame),
             Screen::EditCharacter => ui::edit_character::render(self, frame),
         }
+        ui::shortcuts::render(self, frame);
         ui::wake::render(self, frame);
         self.mouse.draw_hover(frame.buffer_mut());
         let now = ui::fx::Snapshot::of(self);
@@ -389,6 +394,10 @@ impl App {
 
         if key.code == wake::KEY && self.wake().is_some() {
             self.wake_server();
+            return;
+        }
+
+        if ui::shortcuts::handle_key(self, key) {
             return;
         }
 

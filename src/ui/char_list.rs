@@ -165,8 +165,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     }
 
     let help = Paragraph::new(help_lines).style(Style::default().fg(Color::DarkGray));
-    frame.render_widget(help, chunks[2]);
-    app.mouse.add_hints(frame.buffer_mut(), chunks[2]);
+    let hints = crate::ui::shortcuts::render_hint(app, frame, chunks[2]);
+    frame.render_widget(help, hints);
+    app.mouse.add_hints(frame.buffer_mut(), hints);
 
     // Delete confirmation popup
     if app.delete_confirm {
