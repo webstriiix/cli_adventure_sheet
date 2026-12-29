@@ -12,6 +12,8 @@ pub mod proficiency;
 pub(crate) mod skills;
 pub(crate) mod spells;
 
+pub(crate) use dice::popup;
+
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect},
@@ -320,6 +322,7 @@ fn render_animation_switch(app: &App, frame: &mut Frame, area: Rect) -> Rect {
 }
 
 fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
+    let area = crate::ui::shortcuts::render_hint(app, frame, area);
     let area = render_animation_switch(app, frame, area);
     let help = if app.editing_notes {
         Line::from(vec![
@@ -352,9 +355,7 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             Span::styled("-/+", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" damage/heal  "),
             Span::styled("e", Style::default().add_modifier(Modifier::BOLD)),
-            Span::raw(" edit character  "),
-            Span::styled("E", Style::default().add_modifier(Modifier::BOLD)),
-            Span::raw(" raw edit  "),
+            Span::raw(" edit  "),
             Span::styled("x", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" export  "),
             Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
@@ -446,16 +447,12 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             SheetTab::CoreStats => Line::from(vec![
                 Span::styled("r", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" roll  "),
-                Span::styled("i", Style::default().add_modifier(Modifier::BOLD)),
-                Span::raw(" inspiration  "),
                 Span::styled("s/d", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" death saves  "),
                 Span::styled("h/H", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" hit dice/type  "),
                 Span::styled("S/L", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" short/long rest  "),
-                Span::styled("c", Style::default().add_modifier(Modifier::BOLD)),
-                Span::raw(" conditions  "),
                 Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" back"),
             ]),

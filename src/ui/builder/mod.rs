@@ -204,7 +204,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             theme::warning_text(),
         )));
     }
-    frame.render_widget(Paragraph::new(footer_lines), outer[2]);
+    let hints = crate::ui::shortcuts::render_hint(app, frame, outer[2]);
+    frame.render_widget(Paragraph::new(footer_lines), hints);
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {

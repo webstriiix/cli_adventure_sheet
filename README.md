@@ -169,7 +169,9 @@ character list to update it now, for example after importing new content.
 
 ## Keys
 
-The bottom line of each screen shows its keys. The most useful ones:
+Press `?` for a list of every key, with those of the open tab first, and type to
+search it. Where text is typed, such as in the builder, press `F1`. The bottom line
+of each screen shows its own keys. The most useful ones:
 
 | Where | Key | Action |
 |---|---|---|

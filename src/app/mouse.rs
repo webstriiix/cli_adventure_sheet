@@ -439,7 +439,8 @@ impl App {
     }
 
     pub fn popup_open(&self) -> bool {
-        self.picker_mode != PickerMode::None
+        self.shortcuts.is_some()
+            || self.picker_mode != PickerMode::None
             || self.actions_detail_modal.is_some()
             || self.spell_detail_modal.is_some()
             || self.inventory_item_detail_modal.is_some()

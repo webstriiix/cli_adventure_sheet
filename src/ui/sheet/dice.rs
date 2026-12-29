@@ -20,7 +20,7 @@ const MAX_LISTED: usize = 12;
 const RESULT_LINES: u16 = 5;
 
 /// A frame in the middle of the screen. Returns what is inside.
-pub(super) fn popup(
+pub(crate) fn popup(
     app: &App,
     frame: &mut Frame,
     area: Rect,
