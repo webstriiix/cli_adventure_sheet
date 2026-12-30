@@ -194,6 +194,7 @@ const SECTIONS: &[Section] = &[
             ("Type", "Search"),
             ("Up/Down", "Choose"),
             ("Tab, Shift+Tab", "Mode of the d20 rolls, in the roll list"),
+            ("1-9", "Roll at that slot level, in the slot list"),
             ("Enter", "Confirm"),
             ("Esc", "Close"),
         ],
@@ -348,7 +349,9 @@ fn current(app: &App) -> &'static str {
         Screen::CharacterSheet => match app.picker_mode {
             PickerMode::AsiFeatChoice => "Ability score improvement",
             PickerMode::None if app.hp_prompt.is_some() => "Damage and healing",
-            PickerMode::None if app.roll_menu.is_some() => "Lists to choose from",
+            PickerMode::None if app.roll_menu.is_some() || app.slot_menu.is_some() => {
+                "Lists to choose from"
+            }
             PickerMode::None if app.sidebar_focused => "Sheet menu",
             PickerMode::None => match app.sheet_tab {
                 SheetTab::Proficiency | SheetTab::Background => "Prof. & Training, Background",

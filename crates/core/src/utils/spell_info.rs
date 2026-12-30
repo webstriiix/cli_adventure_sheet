@@ -4,6 +4,7 @@
 //! fields, so the Spells tab derives them from the 5e-tools entries.
 
 use crate::models::compendium::Spell;
+use crate::sheet::actions_view::raw_strings;
 
 const ABILITIES: [(&str, &str); 6] = [
     ("strength", "STR"),
@@ -101,6 +102,19 @@ pub fn adds_spell_modifier(spell: &Spell) -> bool {
                 .iter()
                 .any(|p| after.starts_with(p))
         })
+}
+
+/// What a higher slot adds for every level, from "{@scaledamage 8d6|3-9|1d6}".
+pub fn higher_dice(spell: &Spell) -> Option<String> {
+    let mut raw = String::new();
+    raw_strings(spell.entries_higher_lvl.as_ref()?, &mut raw);
+    let tag = ["{@scaledamage ", "{@scaledice "]
+        .iter()
+        .find_map(|tag| raw.split_once(tag))?
+        .1;
+    let parts: Vec<_> = tag.split('}').next()?.split('|').collect();
+    // "2-9" is every level, and "2,4,6" only some.
+    (!parts.get(1)?.contains(',')).then(|| parts.get(2).map(ToString::to_string))?
 }
 
 /// Cantrip dice for this level, from "levels 5 ({@damage 2d10}), 11 (...)".

@@ -544,6 +544,177 @@ fn esc_back_stays_visible_at_120_columns_on_the_three_tabs() {
     }
 }
 
+/// A prepared spell of `level` that deals 2d6 and one more 1d6 per level above it.
+/// `attack` makes it a spell attack, so it is on the attack table too.
+fn add_blast(app: &mut App, id: i32, level: i32, attack: bool) {
+    let verb = if attack {
+        "Make a ranged spell attack for"
+    } else {
+        "Deal"
+    };
+    app.all_spells.push(
+        serde_json::from_value(json!({
+            "id": id, "name": "Test Blast", "source_id": 1, "level": level, "school": "V",
+            "casting_time": [{"number": 1, "unit": "action"}],
+            "entries": [format!("{verb} {{@damage 2d6}} Fire damage.")],
+            "entries_higher_lvl": [{"type": "entries", "entries": ["More: {@scaledamage 1d6|2-9|1d6}."]}],
+            "classes": [{"name": "Wizard"}],
+        }))
+        .unwrap(),
+    );
+    app.char_spells.push(CharacterSpell {
+        spell_id: id,
+        is_prepared: true,
+        ..Default::default()
+    });
+}
+
+/// Slots of levels 1 to 3: four, three and two of them.
+fn with_slots(app: &mut App) {
+    app.char_spell_slots = vec![vec![4, 3, 2]; 5];
+}
+
+#[test]
+fn a_spell_with_one_slot_level_rolls_at_once() {
+    let mut app = app();
+    add_blast(&mut app, 7, 1, false);
+    app.char_spell_slots = vec![vec![0, 0, 2]; 5];
+    app.sheet_tab = SheetTab::Spells;
+    press(&mut app, "r");
+    assert!(app.slot_menu.is_none());
+    assert_eq!(request(&app).title, "Test Blast damage (level 3)");
+    assert_eq!(request(&app).expr(), "4d6");
+}
+
+#[test]
+fn several_slot_levels_open_a_list_and_a_digit_rolls_at_once() {
+    let mut app = app();
+    add_blast(&mut app, 7, 1, false);
+    with_slots(&mut app);
+    app.sheet_tab = SheetTab::Spells;
+    press(&mut app, "r");
+    assert!(app.dice.is_none());
+    let menu = app.slot_menu.as_ref().expect("the list of levels");
+    let levels: Vec<i32> = menu.options.iter().map(|(c, _)| c.level).collect();
+    assert_eq!(levels, [1, 2, 3]);
+    assert_eq!(menu.selected, 0);
+
+    press(&mut app, "3");
+    assert!(app.slot_menu.is_none());
+    assert_eq!(request(&app).title, "Test Blast damage (level 3)");
+}
+
+#[test]
+fn enter_rolls_the_chosen_level_and_esc_closes_the_list() {
+    let mut app = app();
+    add_blast(&mut app, 7, 1, false);
+    with_slots(&mut app);
+    app.sheet_tab = SheetTab::Spells;
+    press(&mut app, "r");
+    press(&mut app, "\x1b");
+    assert!(app.slot_menu.is_none());
+    assert!(app.dice.is_none());
+
+    press(&mut app, "r");
+    press_code(&mut app, KeyCode::Down);
+    press(&mut app, "\n");
+    assert_eq!(request(&app).title, "Test Blast damage (level 2)");
+}
+
+#[test]
+fn the_list_shows_each_level_with_the_slots_left() {
+    let mut app = app();
+    add_blast(&mut app, 7, 1, false);
+    with_slots(&mut app);
+    app.sheet_tab = SheetTab::Spells;
+    press(&mut app, "r");
+    let text = screen(&mut app, 100, 34);
+    assert!(text.contains("Level 1"), "{text}");
+    assert!(text.contains("2/2 slots"), "{text}");
+    assert!(
+        text.contains("Up/Down select  Enter roll  Esc close"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_cantrip_rolls_at_once_without_a_list() {
+    let mut app = app();
+    add_spell(
+        &mut app,
+        3,
+        "Test Ray",
+        0,
+        "Deal {@damage 1d10} Fire damage.",
+    );
+    with_slots(&mut app);
+    app.sheet_tab = SheetTab::Spells;
+    press(&mut app, "r");
+    assert!(app.slot_menu.is_none());
+    assert_eq!(request(&app).expr(), "1d10");
+}
+
+#[test]
+fn a_mode_picked_before_the_list_goes_to_every_level() {
+    let mut app = app();
+    add_blast(&mut app, 7, 1, true);
+    with_slots(&mut app);
+    attack_spellcasting(&mut app);
+    app.sheet_tab = SheetTab::Actions;
+    press(&mut app, "A");
+    let menu = app.slot_menu.as_ref().expect("the list of levels");
+    assert!(
+        menu.options
+            .iter()
+            .all(|(_, request)| request.mode == D20Mode::Advantage)
+    );
+}
+
+/// Gives the character a spell attack bonus of +8, as a Wizard with INT 20 has.
+fn attack_spellcasting(app: &mut App) {
+    app.active_sheet_spellcasting = vec![
+        serde_json::from_value(json!({
+            "class_id": 1, "class_name": "Wizard", "ability": "int",
+            "save_dc": 16, "attack_bonus": 8,
+        }))
+        .unwrap(),
+    ];
+}
+
+#[test]
+fn an_attack_spell_on_the_actions_tab_offers_the_same_levels() {
+    let mut app = app();
+    add_blast(&mut app, 7, 1, true);
+    with_slots(&mut app);
+    attack_spellcasting(&mut app);
+    app.sheet_tab = SheetTab::Actions;
+    press(&mut app, "r");
+    let menu = app.slot_menu.as_ref().expect("the list of levels");
+    let titles: Vec<&str> = menu.options.iter().map(|(_, r)| r.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Test Blast attack",
+            "Test Blast attack (level 2)",
+            "Test Blast attack (level 3)",
+        ]
+    );
+}
+
+#[test]
+fn critical_damage_of_an_upcast_attack_keeps_the_spell_name() {
+    let mut app = app();
+    add_blast(&mut app, 7, 1, true);
+    with_slots(&mut app);
+    attack_spellcasting(&mut app);
+    app.sheet_tab = SheetTab::Actions;
+    press(&mut app, "r2\n");
+    press(&mut app, "c\n");
+    assert_eq!(request(&app).title, "Test Blast critical damage");
+    // Level 2 is 3d6 (2d6 and one more 1d6), and a critical hit doubles it.
+    assert_eq!(request(&app).expr(), "6d6");
+}
+
 #[test]
 fn the_popup_fits_any_terminal() {
     let mut app = app();

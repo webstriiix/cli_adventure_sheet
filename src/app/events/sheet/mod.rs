@@ -19,7 +19,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 pub use actions::{handle_actions_key, select_sub_tab};
 pub use common::handle_default_content_key;
 pub use core_stats::handle_core_stats_key;
-pub use dice::{handle_dice_key, handle_roll_menu_key};
+pub use dice::{handle_dice_key, handle_roll_menu_key, handle_slot_menu_key};
 pub use features::handle_features_key;
 pub use hp::handle_hp_key;
 pub use inventory::handle_inventory_key;
@@ -61,6 +61,10 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
     }
     if app.roll_menu.is_some() {
         handle_roll_menu_key(app, key);
+        return;
+    }
+    if app.slot_menu.is_some() {
+        handle_slot_menu_key(app, key);
         return;
     }
     if handle_roll_key(app, key) {

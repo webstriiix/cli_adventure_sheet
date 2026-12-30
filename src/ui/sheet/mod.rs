@@ -90,6 +90,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     if app.roll_menu.is_some() {
         dice::render_menu(app, frame, area);
     }
+    if app.slot_menu.is_some() {
+        dice::render_slots(app, frame, area);
+    }
     if app.dice.is_some() {
         dice::render_tray(app, frame, area);
     }

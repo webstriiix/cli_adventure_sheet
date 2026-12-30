@@ -6,7 +6,8 @@ use serde_json::{Map, Value, json};
 
 use crate::Core;
 use crate::models::compendium::Spell;
-use crate::sheet::actions_view::{AttackRow, raw_strings, spell_range, spell_text, spell_unit};
+use crate::sheet::actions_view::{AttackRow, spell_range, spell_text, spell_unit};
+use crate::utils::spell_info::higher_dice;
 
 /// The longest name that the format allows.
 const LONGEST_NAME: usize = 60;
@@ -270,19 +271,6 @@ fn average(dice: &str) -> i32 {
         sides => count * (sides + 1),
     };
     terms.iter().map(one).sum()
-}
-
-/// What a higher slot adds for every level, from "{@scaledamage 8d6|3-9|1d6}".
-fn higher_dice(spell: &Spell) -> Option<String> {
-    let mut raw = String::new();
-    raw_strings(spell.entries_higher_lvl.as_ref()?, &mut raw);
-    let tag = ["{@scaledamage ", "{@scaledice "]
-        .iter()
-        .find_map(|tag| raw.split_once(tag))?
-        .1;
-    let parts: Vec<_> = tag.split('}').next()?.split('|').collect();
-    // "2-9" is every level, and "2,4,6" only some.
-    (!parts.get(1)?.contains(',')).then(|| parts.get(2).map(ToString::to_string))?
 }
 
 /// `dice` with `more` added so many times.

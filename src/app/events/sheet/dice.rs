@@ -27,6 +27,42 @@ pub fn handle_dice_key(app: &mut App, key: KeyEvent) {
     }
 }
 
+/// Keys of the slot list of a spell: the arrows choose, Enter rolls the chosen
+/// level, and 1-9 roll at that level straight away.
+pub fn handle_slot_menu_key(app: &mut App, key: KeyEvent) {
+    let Some(menu) = &mut app.slot_menu else {
+        return;
+    };
+    let index = match key.code {
+        KeyCode::Esc => {
+            app.slot_menu = None;
+            return;
+        }
+        KeyCode::Up => {
+            menu.selected = menu.selected.saturating_sub(1);
+            return;
+        }
+        KeyCode::Down => {
+            menu.selected = (menu.selected + 1).min(menu.options.len().saturating_sub(1));
+            return;
+        }
+        KeyCode::Enter => menu.selected,
+        KeyCode::Char(c @ '1'..='9') => {
+            let level = c as i32 - '0' as i32;
+            match menu
+                .options
+                .iter()
+                .position(|(choice, _)| choice.level == level)
+            {
+                Some(index) => index,
+                None => return,
+            }
+        }
+        _ => return,
+    };
+    app.pick_slot(index);
+}
+
 /// Keys of the roll menu: typing searches, so only the arrows and Tab move.
 pub fn handle_roll_menu_key(app: &mut App, key: KeyEvent) {
     if app.roll_menu.is_none() {

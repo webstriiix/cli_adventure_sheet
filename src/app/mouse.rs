@@ -423,7 +423,7 @@ impl App {
     fn click_row(&mut self, i: usize, right: bool) {
         self.select_row(i);
         match self.selected_roll() {
-            Ok(Some(request)) if !right => self.start_roll(request),
+            Ok(Some(_)) if !right => self.roll_selected(None),
             _ => {
                 self.status_msg.clear();
                 self.press(KeyCode::Char('K'));
@@ -447,6 +447,7 @@ impl App {
             || self.hp_prompt.is_some()
             || self.export_menu.is_some()
             || self.roll_menu.is_some()
+            || self.slot_menu.is_some()
             || self.dice.is_some()
     }
 
