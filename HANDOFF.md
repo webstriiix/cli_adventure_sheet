@@ -4,14 +4,16 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
 
 ## Status
 
-- Versi terakhir: **0.14.0** (30 Des 2026), terbit di GitHub, AUR, dan Homebrew. Di
-  Chocolatey masih menunggu moderator.
-- `main` berisi 0.15.0, terbit setelah pemilik push tag `v0.15.0`. Isinya: pilihan level
-  slot saat melempar spell yang tumbuh dengan slot, serta condition dan konsentrasi yang
-  tersimpan di server lewat `GET` dan `PUT` `/characters/{id}/conditions` dan
-  `/characters/{id}/concentration`. Server yang belum punya endpoint itu (404) tetap
-  dipakai, dan keduanya disimpan di komputer saja.
-- Branch `feat/exhaustion-level` berisi 0.16.0, belum di-merge. Isinya:
+- Versi terakhir di GitHub, AUR, dan Homebrew: **0.15.0**. Di Chocolatey masih menunggu
+  moderator.
+- 0.15.0 berisi pilihan level slot saat melempar spell yang tumbuh dengan slot, serta
+  condition dan konsentrasi yang tersimpan di server lewat `GET` dan `PUT`
+  `/characters/{id}/conditions` dan `/characters/{id}/concentration`. Server yang belum
+  punya endpoint itu (404) tetap dipakai, dan keduanya disimpan di komputer saja.
+- Server online berjalan commit `5df9cda` (deploy 30 Des 2026, 16.20 WIB), yang sudah
+  menyimpan level Exhaustion.
+- `main` berisi 0.16.0, terbit setelah pemilik push tag `v0.16.0`.
+  Isinya:
   - level Exhaustion 0 sampai 6, disimpan di server lewat `/characters/{id}/conditions`
     (field `exhaustion`);
   - memengaruhi d20 dan kecepatan menurut edisi: 2024 (class utama dari sumber `XPHB`)
@@ -21,9 +23,11 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
     condition itu, sesuai edisi. Teksnya kalimat sendiri di
     `crates/core/src/sheet/condition_text.rs`, bukan dari buku;
   - speed di Core Stats: total dan rincian baris demi baris dari satu daftar di
-    `crates/core/src/sheet/speed.rs` (species, subrace, lineage, class, feat, armor berat,
-    Exhaustion, condition). `K` atau klik pada kotak SPEED membukanya. Efek sementara
-    seperti Bladesong belum dihitung.
+    `crates/core/src/sheet/speed.rs` (species, subrace, lineage, class, feat, armor
+    berat, Exhaustion, condition). `K` atau klik pada kotak SPEED membukanya. Efek
+    sementara seperti Bladesong belum dihitung;
+  - pilihan level slot untuk Flame Blade (2014), Spiritual Weapon (2014), dan Spirit
+    Shroud.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
 - 804 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
