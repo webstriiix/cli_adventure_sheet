@@ -79,7 +79,7 @@ fn k_opens_a_condition_and_only_closing_keys_close_it() {
     app.picker_selected = row;
 
     press(&mut app, "K");
-    let (title, body) = app.condition_detail_modal.clone().unwrap();
+    let (title, body) = app.core_stats_detail_modal.clone().unwrap();
     assert_eq!(title, "Poisoned (2014 rules)");
     assert!(body.starts_with("• "));
 
@@ -87,18 +87,18 @@ fn k_opens_a_condition_and_only_closing_keys_close_it() {
     press_key(&mut app, KeyCode::Down);
     assert_eq!(app.content_scroll, 1);
     assert_eq!(app.picker_selected, row);
-    assert!(app.condition_detail_modal.is_some());
+    assert!(app.core_stats_detail_modal.is_some());
 
     // Any other key closes the text; the list stays open on the same row.
     press(&mut app, "z");
-    assert!(app.condition_detail_modal.is_none());
+    assert!(app.core_stats_detail_modal.is_none());
     assert_eq!(app.picker_selected, row);
     assert_eq!(app.picker_mode, PickerMode::ConditionPicker);
     assert!(app.picker_search.is_empty());
 
     press(&mut app, "K");
     press_key(&mut app, KeyCode::Esc);
-    assert!(app.condition_detail_modal.is_none());
+    assert!(app.core_stats_detail_modal.is_none());
     assert_eq!(app.picker_mode, PickerMode::ConditionPicker);
     press_key(&mut app, KeyCode::Esc);
     assert_eq!(app.picker_mode, PickerMode::None);

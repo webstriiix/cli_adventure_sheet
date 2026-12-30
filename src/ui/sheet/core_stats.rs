@@ -75,7 +75,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     for (i, (label, value)) in [
         ("  AC", format!("{ac}")),
         ("  INIT", init_text),
-        ("  SPEED", format!("{speed} ft")),
+        ("  SPEED [K]", format!("{speed} ft")),
         ("  HIT DICE", hd_str),
     ]
     .iter()
@@ -93,6 +93,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         frame.render_widget(para, inner);
     }
     app.mouse.add(combat_cols[1], Click::Initiative);
+    app.mouse.add(combat_cols[2], Click::Speed);
     app.mouse.add(combat_cols[3], Click::HitDice);
 
     // ── HP + Inspiration + Death Saves ───────────────────────────────────────

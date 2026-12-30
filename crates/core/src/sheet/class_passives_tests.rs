@@ -446,6 +446,16 @@ fn the_total_in_the_description_is_the_speed() {
 }
 
 #[test]
+fn a_condition_that_stops_movement_stops_the_flying_speed_too() {
+    let mut core = hero();
+    of_race(&mut core, race("Tiefling", json!({"fly": 30, "walk": 30})));
+    core.conditions = vec!["Grappled".into()];
+    assert!(has_line(&core, "Flying: 0 ft"));
+    // The export keeps the flying speed as it is.
+    assert_eq!(core.other_speeds(), [("Flying", 30)]);
+}
+
+#[test]
 fn initiative_collects_bonuses_and_advantage() {
     let init = |core: &Core| {
         let i = core.initiative();

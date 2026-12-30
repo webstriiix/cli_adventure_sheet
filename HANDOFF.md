@@ -19,10 +19,14 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
   - istirahat panjang mengurangi satu level;
   - tombol `K` di popup condition (atau klik kanan) menampilkan apa yang dilakukan
     condition itu, sesuai edisi. Teksnya kalimat sendiri di
-    `crates/core/src/sheet/condition_text.rs`, bukan dari buku.
+    `crates/core/src/sheet/condition_text.rs`, bukan dari buku;
+  - speed di Core Stats: total dan rincian baris demi baris dari satu daftar di
+    `crates/core/src/sheet/speed.rs` (species, subrace, lineage, class, feat, armor berat,
+    Exhaustion, condition). `K` atau klik pada kotak SPEED membukanya. Efek sementara
+    seperti Bladesong belum dihitung.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
-- 745 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- 804 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
@@ -87,9 +91,12 @@ Jangan diubah atau ditawarkan ulang tanpa diminta.
 - **Animasi:** `src/ui/fx.rs` membandingkan keadaan antar frame lalu mengubah buffer yang
   sudah jadi, jadi layar baru tidak perlu tahu soal animasi.
 - **Windows:** event tombol dilepas harus diabaikan, kalau tidak setiap ketikan jadi dobel.
-- **Exhaustion:** `Core::speed()` sudah memakai level, `Core::base_speed()` tidak. Ekspor
-  PDF dan JSON harus memakai `base_speed()`. Nama "Exhaustion" ada di `conditions` tepat
-  kalau level di atas 0.
+- **Speed:** semua bagian speed ada di `own_speed_parts` (`sheet/speed.rs`). `speed()`
+  menambah Exhaustion dan condition, `base_speed()` hanya bagian dari pilihan karakter.
+  Ekspor JSON, PDF, dan rincian speed terbang memakai `base_speed()` atau `other_speeds()`.
+  Syarat STR armor berat ditulis di `speed.rs` karena server tidak mengirimnya; ubah di
+  sana kalau aturan atau data berubah.
+- **Exhaustion:** nama "Exhaustion" ada di `conditions` tepat kalau level di atas 0.
 - **Dua format JSON:** format impor (`I`) tidak sama dengan format export untuk meja virtual
   (`x` lalu `j`), dan keduanya tidak saling bisa dibuka.
 - **Server tidur:** hosting gratis bisa menjawab 429 atau 502 berisi HTML. Pengenalannya ada

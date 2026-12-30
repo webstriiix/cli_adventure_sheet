@@ -158,9 +158,9 @@ impl Core {
     /// The server does not send the requirement, so the names are checked here.
     /// The 2014 dwarves are not held back by it.
     fn heavy_armor_parts(&self) -> Vec<SpeedPart> {
-        let dwarf_2014 = self
-            .chosen_race()
-            .is_some_and(|r| r.name == "Dwarf" && !r.source_slug.eq_ignore_ascii_case("XPHB"));
+        let dwarf_2014 = self.chosen_race().is_some_and(|r| {
+            r.name.starts_with("Dwarf") && !r.source_slug.eq_ignore_ascii_case("XPHB")
+        });
         let Some(strength) = self.active_character.as_ref().map(|c| c.strength) else {
             return Vec::new();
         };
@@ -315,14 +315,19 @@ impl Core {
         let mut lines: Vec<String> = self.speed_parts().iter().map(describe).collect();
         lines.push(format!("Total: {} ft", self.speed()));
 
+        // Exhaustion and conditions reach the other movement types too, but not
+        // the parts of the own speed, which the flying speed does not have.
+        let own = self.own_speed_parts().len();
+        let status = self.speed_parts()[own..].to_vec();
         let others = self.other_speeds();
         if !others.is_empty() {
             lines.push(String::new());
-            lines.extend(
-                others
+            lines.extend(others.iter().map(|(label, feet)| {
+                let feet = status
                     .iter()
-                    .map(|(label, feet)| format!("{label}: {feet} ft")),
-            );
+                    .fold(*feet as i32, |feet, part| apply(feet, part.change));
+                format!("{label}: {feet} ft")
+            }));
         }
 
         let worn = self.worn();

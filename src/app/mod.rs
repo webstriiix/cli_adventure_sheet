@@ -111,8 +111,9 @@ pub struct App {
     pub actions_detail_modal: Option<(String, String)>,
     /// `Some((title, body))` while the spell-detail modal is open.
     pub spell_detail_modal: Option<(String, String)>,
-    /// `Some((title, body))` while the description of a condition is open.
-    pub condition_detail_modal: Option<(String, String)>,
+    /// `Some((title, body))` while a condition's description or the speed's
+    /// details are open, both from the Core Stats tab and the conditions list.
+    pub core_stats_detail_modal: Option<(String, String)>,
     /// `Some((title, body))` while the inventory-item modal is open.
     pub inventory_item_detail_modal: Option<(String, String)>,
 
@@ -273,7 +274,7 @@ impl App {
 
             actions_detail_modal: None,
             spell_detail_modal: None,
-            condition_detail_modal: None,
+            core_stats_detail_modal: None,
             inventory_item_detail_modal: None,
             hp_prompt: None,
             export_menu: None,

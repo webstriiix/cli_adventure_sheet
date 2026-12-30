@@ -57,8 +57,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         render_picker_overlay(app, frame, area);
     }
 
-    // The description of a condition, over the conditions list
-    if let Some((ref name, ref description)) = app.condition_detail_modal {
+    // The details of a condition or of the speed, over what is open
+    if let Some((ref name, ref description)) = app.core_stats_detail_modal {
         note_modal(app, frame, area);
         render_action_detail_modal(name, description, app.content_scroll as u16, frame, area);
     }

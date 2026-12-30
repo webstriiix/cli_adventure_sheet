@@ -18,7 +18,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 pub use actions::{handle_actions_key, select_sub_tab};
 pub use common::handle_default_content_key;
-pub use core_stats::handle_core_stats_key;
+pub use core_stats::{handle_core_stats_key, open_speed_detail};
 pub use dice::{handle_dice_key, handle_roll_menu_key, handle_slot_menu_key};
 pub use features::handle_features_key;
 pub use hp::handle_hp_key;
@@ -57,6 +57,11 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
     }
     if app.dice.is_some() {
         handle_dice_key(app, key);
+        return;
+    }
+    // The details of a speed or a condition, over the Core Stats tab
+    if app.core_stats_detail_modal.is_some() {
+        core_stats::handle_core_stats_detail_key(app, key);
         return;
     }
     if app.roll_menu.is_some() {
@@ -148,6 +153,7 @@ pub fn handle_sheet_key(app: &mut App, key: KeyEvent) {
 fn only_reads(app: &App, key: KeyEvent) -> bool {
     let in_popup = app.actions_detail_modal.is_some()
         || app.spell_detail_modal.is_some()
+        || app.core_stats_detail_modal.is_some()
         || app.inventory_item_detail_modal.is_some();
     match key.code {
         _ if in_popup => true,
@@ -171,6 +177,7 @@ fn only_reads(app: &App, key: KeyEvent) -> bool {
 fn handle_global_key(app: &mut App, key: KeyEvent) -> bool {
     let in_popup = app.actions_detail_modal.is_some()
         || app.spell_detail_modal.is_some()
+        || app.core_stats_detail_modal.is_some()
         || app.inventory_item_detail_modal.is_some();
     if in_popup {
         return false;
@@ -193,6 +200,7 @@ fn handle_global_key(app: &mut App, key: KeyEvent) -> bool {
 fn handle_roll_key(app: &mut App, key: KeyEvent) -> bool {
     let in_popup = app.actions_detail_modal.is_some()
         || app.spell_detail_modal.is_some()
+        || app.core_stats_detail_modal.is_some()
         || app.inventory_item_detail_modal.is_some()
         || app.editing_proficiencies;
     let taken = app.sheet_tab == SheetTab::Features && !app.sidebar_focused;

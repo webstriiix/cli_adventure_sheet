@@ -15,18 +15,18 @@ fn open_condition_detail(app: &mut App) {
         "2014"
     };
     let body = app.condition_description(name);
-    app.condition_detail_modal = Some((format!("{name} ({rules} rules)"), body));
+    app.core_stats_detail_modal = Some((format!("{name} ({rules} rules)"), body));
     app.content_scroll = 0;
 }
 
 pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
     // While a description is open, Up/Down scroll it and any other key closes
     // it. The conditions list stays open on the same row.
-    if app.condition_detail_modal.is_some() {
+    if app.core_stats_detail_modal.is_some() {
         match key.code {
             KeyCode::Up => app.content_scroll = app.content_scroll.saturating_sub(1),
             KeyCode::Down => app.content_scroll += 1,
-            _ => app.condition_detail_modal = None,
+            _ => app.core_stats_detail_modal = None,
         }
         return;
     }

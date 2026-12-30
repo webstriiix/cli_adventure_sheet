@@ -74,6 +74,7 @@ const SECTIONS: &[Section] = &[
             ("-", "Take damage"),
             ("+", "Heal"),
             ("i", "Inspiration on or off"),
+            ("K", "Where the speed comes from"),
             ("s", "Death save success"),
             ("d", "Death save failure"),
             ("h", "Spend a hit die"),
