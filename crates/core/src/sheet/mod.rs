@@ -17,6 +17,7 @@ pub mod feats;
 pub mod inventory;
 pub mod levelup;
 pub mod multiclass;
+pub mod speed;
 pub mod spells;
 pub mod table_file;
 pub mod temp_hp;

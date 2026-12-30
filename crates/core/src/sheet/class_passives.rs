@@ -12,9 +12,9 @@ use crate::models::rules;
 use crate::utils::weapon_properties::parse_property_code;
 
 /// A feature together with the class that grants it.
-struct Passive {
-    class_level: i32,
-    text: String,
+pub(crate) struct Passive {
+    pub(crate) class_level: i32,
+    pub(crate) text: String,
 }
 
 /// Armor and shield currently equipped.
@@ -63,7 +63,7 @@ impl Core {
     /// The feature as granted by `class`, if the character has it. The class
     /// matters: Barbarian, Monk and the College of Dance each have their own
     /// "Unarmored Defense".
-    fn passive(&self, class: &str, name: &str) -> Option<Passive> {
+    pub(crate) fn passive(&self, class: &str, name: &str) -> Option<Passive> {
         let wanted = |class_name: &str, feature: &str| {
             class_name.eq_ignore_ascii_case(class) && feature.eq_ignore_ascii_case(name)
         };
@@ -100,7 +100,7 @@ impl Core {
             })
     }
 
-    fn has_passive(&self, class: &str, name: &str) -> bool {
+    pub(crate) fn has_passive(&self, class: &str, name: &str) -> bool {
         self.passive(class, name).is_some()
     }
 
@@ -111,11 +111,11 @@ impl Core {
             .find(|f| f.name.eq_ignore_ascii_case(name))
     }
 
-    fn has_feat(&self, name: &str) -> bool {
+    pub(crate) fn has_feat(&self, name: &str) -> bool {
         self.feat(name).is_some()
     }
 
-    fn character_level(&self) -> i32 {
+    pub(crate) fn character_level(&self) -> i32 {
         self.active_total_level.unwrap_or_else(|| {
             self.active_character
                 .as_ref()
@@ -182,59 +182,6 @@ impl Core {
     }
 
     // ── Speed and initiative ───────────────────────────────────────────────
-
-    /// Walking speed with Exhaustion taken off. This is what the sheet shows.
-    pub fn speed(&self) -> i32 {
-        let base = self.base_speed();
-        let level = self.exhaustion;
-        if level <= 0 {
-            base
-        } else if self.sheet_uses_2024_rules() {
-            (base - 5 * level).max(0)
-        } else if level >= 5 {
-            0
-        } else if level >= 2 {
-            base / 2
-        } else {
-            base
-        }
-    }
-
-    /// Walking speed: species plus class features and feats, before Exhaustion.
-    /// Exports keep this number.
-    pub fn base_speed(&self) -> i32 {
-        let worn = self.worn();
-        let mut speed = self.race_speed();
-        if !worn.heavy {
-            if self.has_passive("Barbarian", "Fast Movement") {
-                speed += 10;
-            }
-            if let Some(roving) = self.passive("Ranger", "Roving") {
-                // Tasha's version gives 5 feet, the 2024 class 10.
-                speed += if roving.text.contains("by 5") { 5 } else { 10 };
-            }
-        }
-        if !worn.armor
-            && !worn.shield
-            && let Some(monk) = self.passive("Monk", "Unarmored Movement")
-        {
-            speed += match monk.class_level {
-                18.. => 30,
-                14.. => 25,
-                10.. => 20,
-                6.. => 15,
-                _ => 10,
-            };
-        }
-        // Oath of Glory; the 2014 feature has the same bonus.
-        if self.has_passive("Paladin", "Aura of Alacrity") {
-            speed += 10;
-        }
-        if self.has_feat("Speedy") || self.has_feat("Mobile") {
-            speed += 10;
-        }
-        speed
-    }
 
     pub fn initiative(&self) -> Initiative {
         let Some(c) = &self.active_character else {

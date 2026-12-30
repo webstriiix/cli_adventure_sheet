@@ -922,28 +922,6 @@ impl Core {
         results
     }
 
-    /// Extract walk speed from race's `speed` JsonValue.
-    pub fn race_speed(&self) -> i32 {
-        let race = self
-            .active_character
-            .as_ref()
-            .and_then(|c| c.race_id)
-            .and_then(|rid| self.races.iter().find(|r| r.id == rid));
-
-        if let Some(r) = race {
-            // Speed can be a plain number or {"walk": 30, "fly": 50, ...}
-            if let Some(n) = r.speed.as_i64() {
-                return n as i32;
-            }
-            if let Some(obj) = r.speed.as_object()
-                && let Some(walk) = obj.get("walk").and_then(|v| v.as_i64())
-            {
-                return walk as i32;
-            }
-        }
-        30 // fallback
-    }
-
     /// Helper to resolve feat / item / spell name
     /// The character's background. Looked up by id, because two editions of
     /// a background share one name.

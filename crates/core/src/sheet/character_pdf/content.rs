@@ -78,23 +78,12 @@ impl Core {
 
     pub(super) fn speed_lines(&self) -> Vec<String> {
         // The printed sheet keeps the speed without Exhaustion.
-        let walking = self.base_speed();
-        let mut lines = vec![format!("{walking} ft. (Walking)")];
-        let race_id = self.active_character.as_ref().and_then(|c| c.race_id);
-        let race = self.races.iter().find(|r| Some(r.id) == race_id);
-        for (kind, label) in [
-            ("fly", "Flying"),
-            ("swim", "Swimming"),
-            ("climb", "Climbing"),
-            ("burrow", "Burrowing"),
-        ] {
-            let feet = race.and_then(|r| match r.speed.get(kind)? {
-                Value::Bool(true) => Some(i64::from(walking)),
-                Value::Object(speed) => speed.get("number")?.as_i64(),
-                speed => speed.as_i64(),
-            });
-            lines.extend(feet.map(|feet| format!("{feet} ft. ({label})")));
-        }
+        let mut lines = vec![format!("{} ft. (Walking)", self.base_speed())];
+        lines.extend(
+            self.other_speeds()
+                .into_iter()
+                .map(|(label, feet)| format!("{feet} ft. ({label})")),
+        );
         lines
     }
 
