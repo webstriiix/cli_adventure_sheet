@@ -4,11 +4,14 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
 
 ## Status
 
-- Versi terakhir: **0.12.0** (30 Des 2026), terbit di GitHub, AUR, dan Homebrew. Di
+- Versi terakhir: **0.13.0** (30 Des 2026), terbit di GitHub, AUR, dan Homebrew. Di
   Chocolatey masih menunggu moderator.
-- `main` berisi 0.13.0: hitungan limited use tersimpan di server, dan Lay on Hands Paladin
-  multiclass memakai level Paladin. Terbit setelah pemilik push tag `v0.13.0`.
-- 668 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- `main` sama dengan 0.13.0. Isinya: hitungan limited use tersimpan di server, Lay on
+  Hands multiclass memakai level Paladin, bonus damage Dueling, dan HP dari server tidak
+  tertimpa.
+- Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
+  server dengan angka lama.
+- 677 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
@@ -18,8 +21,7 @@ Belum ada yang diminta secara khusus. Tanyakan prioritas ke pemilik sebelum memu
 Kekurangan yang diketahui:
 
 **Aturan dan sheet**
-- Kenaikan skor level 20 (Primal Champion, Body and Mind), HP tambahan dari Draconic
-  Resilience dan Tough, dan fighting style Dueling belum dihitung, di sini maupun di backend.
+- Dueling versi 2014 belum dihitung, karena tersimpan sebagai pilihan class, bukan feat.
 - Iron Mind belum menawarkan pilihan save kalau WIS sudah proficient.
 - Dadu: belum ada spell upcast, damage versatile dua tangan, dan disadvantage otomatis dari
   condition.
