@@ -227,6 +227,8 @@ impl App {
                 return;
             }
             request.mode = mode;
+            // The reason was for the mode the rules gave, not the one picked now.
+            request.mode_note.clear();
         }
         self.start_roll(request);
     }

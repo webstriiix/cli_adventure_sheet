@@ -15,6 +15,7 @@ fn roll(expr: &str) -> DiceTray {
         kind: RollKind::Custom(expr.into()),
         mode: D20Mode::Normal,
         note: String::new(),
+        mode_note: String::new(),
         damage: None,
     };
     DiceTray::over_app(request, surface())

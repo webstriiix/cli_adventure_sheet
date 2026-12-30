@@ -101,6 +101,24 @@ fn the_animation_ends_by_itself() {
 }
 
 #[test]
+fn a_mode_picked_by_hand_drops_the_reason_and_again_keeps_it() {
+    let mut app = app();
+    app.conditions = vec!["Poisoned".into()];
+    app.start_roll(app.initiative_roll());
+    press(&mut app, "\n");
+    assert_eq!(request(&app).mode, D20Mode::Disadvantage);
+    assert_eq!(request(&app).mode_note, "Disadvantage: Poisoned");
+
+    press(&mut app, "r");
+    assert_eq!(request(&app).mode, D20Mode::Disadvantage);
+    assert_eq!(request(&app).mode_note, "Disadvantage: Poisoned");
+
+    press(&mut app, "\na\n");
+    assert_eq!(request(&app).mode, D20Mode::Advantage);
+    assert_eq!(request(&app).mode_note, "");
+}
+
+#[test]
 fn advantage_keeps_the_higher_die() {
     let mut app = app();
     app.start_roll(app.initiative_roll());

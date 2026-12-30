@@ -119,7 +119,7 @@ fn result_lines(dice: &DiceTray, width: u16) -> Vec<Line<'static>> {
         return vec![
             Line::from(Span::styled("Rolling...", bold(Color::Yellow))),
             Line::from(dice.request.label()),
-            Line::from(Span::styled(dice.request.note.clone(), dim())),
+            Line::from(Span::styled(dice.request.shown_note(), dim())),
             Line::from(keys),
         ];
     }
@@ -132,7 +132,7 @@ fn result_lines(dice: &DiceTray, width: u16) -> Vec<Line<'static>> {
     }
 
     let last = if dice.effect.is_empty() {
-        Span::styled(dice.request.note.clone(), dim())
+        Span::styled(dice.request.shown_note(), dim())
     } else {
         Span::styled(dice.effect.clone(), Style::default().fg(Color::Yellow))
     };

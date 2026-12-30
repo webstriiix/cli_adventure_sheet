@@ -13,6 +13,7 @@ fn settled(expr: &str) -> DiceTray {
         kind: RollKind::Custom(expr.into()),
         mode: D20Mode::Normal,
         note: String::new(),
+        mode_note: String::new(),
         damage: None,
     });
     dice.tray.arena_w = AREA.width.into();
