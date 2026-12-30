@@ -758,9 +758,14 @@ pub(crate) async fn fetch_sheet(
         })
         .collect();
 
+    // Class resources follow the level of the primary class, not the total.
+    let class_level = char_classes
+        .iter()
+        .find(|c| c.is_primary)
+        .map_or(level, |c| c.level);
     let (class_detail, resources, extra_class_details) = tokio::join!(
         client.get_class_detail(&class_name, &class_source),
-        client.get_class_resources(&class_name, &class_source, level),
+        client.get_class_resources(&class_name, &class_source, class_level),
         async {
             let mut details = Vec::new();
             for (class_id, (name, source)) in &extra_classes {
@@ -789,7 +794,7 @@ pub(crate) async fn fetch_sheet(
         actions: actions.ok().or(saved.actions),
         resources: resources.ok().or(saved
             .resources
-            .filter(|r| r.class_name == class_name && r.level == level)),
+            .filter(|r| r.class_name == class_name && r.level == class_level)),
         spell_sources: saved.spell_sources,
         subclass_name,
         char_classes,

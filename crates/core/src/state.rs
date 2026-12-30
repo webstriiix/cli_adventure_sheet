@@ -615,12 +615,11 @@ impl Core {
 
         // Add Paladin resources (Lay on Hands, Channel Divinity)
         if self.char_class_name.eq_ignore_ascii_case("paladin") {
+            // The class features scale with the Paladin level, not the total.
+            let paladin_level = self.primary_char_class().map_or(level, |cc| cc.level);
+
             // Lay on Hands
-            let loh_max = self
-                .char_resources
-                .as_ref()
-                .and_then(|r| r.lay_on_hands_pool)
-                .unwrap_or_else(|| level * 5);
+            let loh_max = paladin_level * 5;
 
             let loh_desc = self
                 .char_class_features
@@ -648,9 +647,9 @@ impl Core {
                 r.channel_divinity_uses
             } else {
                 // Fallback: level-based logic (class_table extraction is unreliable with 5etools format)
-                Some(if level >= 18 {
+                Some(if paladin_level >= 18 {
                     3
-                } else if level >= 7 {
+                } else if paladin_level >= 7 {
                     2
                 } else {
                     1

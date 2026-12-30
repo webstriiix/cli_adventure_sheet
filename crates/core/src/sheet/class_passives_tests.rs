@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::ClassFeatureSection;
 use crate::Core;
 use crate::client::ApiClient;
-use crate::models::character::Character;
+use crate::models::character::{Character, CharacterClass};
 
 const SHIELD: (&str, &str, i32) = ("Shield", "S", 2);
 const LEATHER: (&str, &str, i32) = ("Leather Armor", "LA", 11);
@@ -93,6 +93,59 @@ fn take_feat(core: &mut Core, name: &str, source: &str) {
         }))
         .unwrap(),
     ];
+}
+
+fn class_levels(core: &mut Core, levels: &[(&str, i32, bool)]) {
+    core.char_classes = levels
+        .iter()
+        .enumerate()
+        .map(|(i, (_, level, primary))| CharacterClass {
+            id: i as i32 + 1,
+            character_id: uuid::Uuid::nil(),
+            class_id: i as i32 + 1,
+            level: *level,
+            is_primary: *primary,
+            subclass_id: None,
+        })
+        .collect();
+}
+
+fn lay_on_hands_max(core: &Core) -> i32 {
+    core.derive_actions()
+        .into_iter()
+        .find(|a| a.name == "Lay on Hands")
+        .unwrap()
+        .max_uses
+        .unwrap()
+}
+
+#[test]
+fn lay_on_hands_counts_the_paladin_level_only() {
+    let mut core = hero();
+    core.active_total_level = Some(6);
+    core.char_class_name = "Paladin".into();
+    class_levels(&mut core, &[("Paladin", 4, true), ("Barbarian", 2, false)]);
+    assert_eq!(lay_on_hands_max(&core), 20);
+
+    // A pool the server sent for a total level does not change it.
+    core.char_resources = Some(
+        serde_json::from_value(json!({
+            "class_name": "Paladin", "source": "PHB", "level": 6,
+            "lay_on_hands_pool": 30, "channel_divinity_uses": null,
+            "subclass_options": null,
+        }))
+        .unwrap(),
+    );
+    assert_eq!(lay_on_hands_max(&core), 20);
+}
+
+#[test]
+fn a_single_class_paladin_keeps_the_full_pool() {
+    let mut core = hero();
+    core.active_total_level = Some(6);
+    core.char_class_name = "Paladin".into();
+    class_levels(&mut core, &[("Paladin", 6, true)]);
+    assert_eq!(lay_on_hands_max(&core), 30);
 }
 
 fn attack(core: &Core, name: &str) -> (String, String) {
