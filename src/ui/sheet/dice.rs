@@ -145,6 +145,13 @@ fn result_lines(dice: &DiceTray, width: u16) -> Vec<Line<'static>> {
             keys.extend(key("d", "damage"));
             keys.extend(key("c", "critical"));
         }
+        if dice.request.two_handed.is_some() {
+            if dice.request.both_hands {
+                keys.extend(key("v", "one hand"));
+            } else {
+                keys.extend(key("v", "two hands"));
+            }
+        }
     }
     keys.extend(key("r", "again"));
     let mut modes = Vec::new();

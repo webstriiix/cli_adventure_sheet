@@ -161,6 +161,10 @@ pub struct RollRequest {
     pub mode_note: String,
     /// Damage to roll after an attack that hits.
     pub damage: Option<DamageRoll>,
+    /// Damage when a Versatile weapon is held in two hands.
+    pub two_handed: Option<DamageRoll>,
+    /// Whether the two-handed damage is the one chosen.
+    pub both_hands: bool,
 }
 
 impl RollRequest {
@@ -172,17 +176,39 @@ impl RollRequest {
             note: String::new(),
             mode_note: String::new(),
             damage: None,
+            two_handed: None,
+            both_hands: false,
         }
     }
 
-    /// The reasons shown with the roll: the note, then the reason for the mode,
-    /// joined by " • ".
-    pub fn shown_note(&self) -> String {
-        match (self.note.is_empty(), self.mode_note.is_empty()) {
-            (_, true) => self.note.clone(),
-            (true, false) => self.mode_note.clone(),
-            (false, false) => format!("{} • {}", self.note, self.mode_note),
+    /// The damage currently chosen: the two-handed damage when it is active,
+    /// otherwise the normal damage.
+    pub fn active_damage(&self) -> Option<&DamageRoll> {
+        if self.both_hands
+            && let Some(damage) = &self.two_handed
+        {
+            return Some(damage);
         }
+        self.damage.as_ref()
+    }
+
+    /// The reasons shown with the roll: the note, the reason for the mode, and
+    /// the two-handed damage when chosen, joined by " • ".
+    pub fn shown_note(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.note.is_empty() {
+            parts.push(self.note.clone());
+        }
+        if !self.mode_note.is_empty() {
+            parts.push(self.mode_note.clone());
+        }
+        if self.both_hands
+            && let Some(damage) = &self.two_handed
+        {
+            let text = format!("{} {}", damage.expr(false), damage.kind);
+            parts.push(format!("Two hands: {}", text.trim_end()));
+        }
+        parts.join(" • ")
     }
 
     pub fn is_d20(&self) -> bool {
@@ -317,6 +343,7 @@ impl Core {
 
     pub fn attack_roll(&self, attack: &AttackRow) -> Result<RollRequest, String> {
         let mut request = roll_for(&attack.name, &attack.hit_dc, &attack.damage, 0)?;
+        request.two_handed = attack.two_handed.as_deref().and_then(DamageRoll::from_text);
         self.apply_conditions(&mut request, ConditionRoll::Attack, false);
         Ok(request)
     }
@@ -730,5 +757,132 @@ mod tests {
         core.apply_conditions(&mut death, ConditionRoll::Check, false);
         assert_eq!(death.mode, D20Mode::Normal);
         assert_eq!(death.note, "");
+    }
+
+    fn weapon_core(
+        name: &str,
+        dmg1: &str,
+        dmg2: Option<&str>,
+        properties: &[&str],
+        feat: Option<&str>,
+    ) -> Core {
+        use serde_json::json;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut core = Core::new(crate::client::ApiClient::new(), rt.handle().clone());
+        core.active_character = Some(crate::models::character::Character {
+            strength: 12,
+            dexterity: 14,
+            ..Default::default()
+        });
+        core.active_total_level = Some(5);
+        core.active_proficiency_bonus = Some(3);
+        let mut damage = json!({"dmg1": dmg1, "dmgType": "S"});
+        if let Some(dmg2) = dmg2 {
+            damage["dmg2"] = json!(dmg2);
+        }
+        core.all_items = vec![
+            serde_json::from_value(json!({
+                "id": 1, "name": name, "source_id": 1, "type": "M|XPHB",
+                "damage": damage, "properties": properties,
+            }))
+            .unwrap(),
+        ];
+        core.char_inventory = vec![
+            serde_json::from_value(json!({
+                "id": 1, "character_id": uuid::Uuid::nil(), "item_id": 1,
+                "quantity": 1, "is_equipped": true, "is_attuned": false,
+            }))
+            .unwrap(),
+        ];
+        if let Some(name) = feat {
+            core.all_feats = vec![
+                serde_json::from_value(json!({
+                    "id": 1, "name": name, "source_id": 1, "source_slug": "XPHB",
+                    "prerequisite": null, "ability": null, "entries": [], "has_uses": false,
+                }))
+                .unwrap(),
+            ];
+            core.char_feats = vec![
+                serde_json::from_value(json!({
+                    "id": 1, "character_id": uuid::Uuid::nil(), "feat_id": 1,
+                    "uses_remaining": null,
+                }))
+                .unwrap(),
+            ];
+        }
+        core
+    }
+
+    #[test]
+    fn versatile_weapon_rolls_two_handed_damage_without_dueling_bonus() {
+        let core = weapon_core(
+            "Longsword",
+            "1d8",
+            Some("1d10"),
+            &["V|XPHB"],
+            Some("Dueling"),
+        );
+        let row = core
+            .attack_rows()
+            .into_iter()
+            .find(|r| r.name == "Longsword")
+            .unwrap();
+        // STR 12 (+1) and Dueling (+2) one-handed; two-handed drops Dueling.
+        assert_eq!(row.damage, "1d8+3 Slashing");
+        assert_eq!(row.two_handed.as_deref(), Some("1d10+1 Slashing"));
+
+        let mut attack = core.attack_roll(&row).unwrap();
+        assert!(!attack.both_hands);
+        assert_eq!(attack.active_damage().unwrap().expr(false), "1d8+3");
+        attack.both_hands = true;
+        assert_eq!(attack.active_damage().unwrap().expr(false), "1d10+1");
+        assert_eq!(attack.shown_note(), "Two hands: 1d10+1 Slashing");
+        attack.mode_note = "Disadvantage: Prone".into();
+        assert_eq!(
+            attack.shown_note(),
+            "Disadvantage: Prone • Two hands: 1d10+1 Slashing"
+        );
+    }
+
+    #[test]
+    fn a_weapon_without_versatile_has_no_two_handed_choice() {
+        let core = weapon_core("Longsword", "1d8", Some("1d10"), &["H|XPHB"], None);
+        let row = core
+            .attack_rows()
+            .into_iter()
+            .find(|r| r.name == "Longsword")
+            .unwrap();
+        assert_eq!(row.two_handed, None);
+        let attack = core.attack_roll(&row).unwrap();
+        assert_eq!(attack.two_handed, None);
+        assert_eq!(attack.active_damage().unwrap().expr(false), "1d8+1");
+    }
+
+    #[test]
+    fn martial_arts_die_still_replaces_a_smaller_two_handed_die() {
+        use serde_json::json;
+
+        let mut core = weapon_core("Quarterstaff", "1d4", Some("1d6"), &["V|XPHB"], None);
+        core.char_class_sections.push(crate::ClassFeatureSection {
+            class_name: "Monk".into(),
+            class_level: 5,
+            features: vec![
+                serde_json::from_value(json!({
+                    "id": 1, "name": "Martial Arts", "source_slug": "XPHB",
+                    "class_name": "Monk", "level": 1, "is_subclass_gate": false,
+                    "entries": [""],
+                }))
+                .unwrap(),
+            ],
+            ..Default::default()
+        });
+        let row = core
+            .attack_rows()
+            .into_iter()
+            .find(|r| r.name == "Quarterstaff")
+            .unwrap();
+        // Level 5 Martial Arts d8 replaces the smaller two-handed d6.
+        assert_eq!(row.two_handed.as_deref(), Some("1d8+1 Slashing"));
     }
 }

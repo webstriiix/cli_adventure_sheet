@@ -233,18 +233,30 @@ impl App {
         self.start_roll(request);
     }
 
+    /// Switch a Versatile weapon between one and two hands. The d20 already
+    /// rolled is not thrown again.
+    pub fn toggle_two_hands(&mut self) {
+        let Some(tray) = &mut self.dice else { return };
+        if !tray.finished || tray.request.two_handed.is_none() {
+            return;
+        }
+        tray.request.both_hands = !tray.request.both_hands;
+    }
+
     /// Roll the damage of the attack on the table.
     pub fn roll_damage(&mut self, critical: bool) {
         let Some(tray) = &self.dice else { return };
-        let Some(mut damage) = tray.request.damage.clone() else {
+        let two_hands = tray.request.both_hands;
+        let Some(mut damage) = tray.request.active_damage().cloned() else {
             return;
         };
         let name = tray.request.title.trim_end_matches(" attack");
+        let grip = if two_hands { " two-handed" } else { "" };
         let title = if critical {
             damage.double_dice();
-            format!("{name} critical damage")
+            format!("{name}{grip} critical damage")
         } else {
-            format!("{name} damage")
+            format!("{name}{grip} damage")
         };
         self.start_roll(RollRequest::new(title, RollKind::Damage(damage)));
     }

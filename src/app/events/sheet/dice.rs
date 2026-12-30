@@ -22,6 +22,7 @@ pub fn handle_dice_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('s') => app.roll_again(Some(D20Mode::Disadvantage)),
         KeyCode::Char('d') => app.roll_damage(critical),
         KeyCode::Char('c') => app.roll_damage(true),
+        KeyCode::Char('v') => app.toggle_two_hands(),
         _ => {}
     }
 }

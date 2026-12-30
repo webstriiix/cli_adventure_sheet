@@ -165,6 +165,7 @@ const SECTIONS: &[Section] = &[
             ("n", "Roll again with neither"),
             ("d", "Roll the damage of the attack"),
             ("c", "Roll the damage of a critical hit"),
+            ("v", "Switch a Versatile weapon between one and two hands"),
             ("Esc, Enter", "Close"),
         ],
     },

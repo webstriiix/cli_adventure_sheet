@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::dice::{D20Mode, RollKind, RollRequest};
+use crate::app::dice::{RollKind, RollRequest};
 use crate::dice_scene::Picture;
 use glam::Vec3;
 use ratatui::style::Color;
@@ -8,14 +8,7 @@ use tinhorn_core::view_math::project_to_cell;
 const AREA: Rect = Rect::new(1, 2, 84, 24);
 
 fn settled(expr: &str) -> DiceTray {
-    let mut dice = DiceTray::new(RollRequest {
-        title: "Roll".into(),
-        kind: RollKind::Custom(expr.into()),
-        mode: D20Mode::Normal,
-        note: String::new(),
-        mode_note: String::new(),
-        damage: None,
-    });
+    let mut dice = DiceTray::new(RollRequest::new("Roll", RollKind::Custom(expr.into())));
     dice.tray.arena_w = AREA.width.into();
     dice.tray.arena_h = AREA.height.into();
     for _ in 0..2000 {

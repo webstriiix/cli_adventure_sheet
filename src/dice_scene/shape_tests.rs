@@ -1,17 +1,10 @@
 use tinhorn_core::app::App as Tray;
 
 use super::*;
-use crate::app::dice::{D20Mode, DiceTray, RollKind, RollRequest};
+use crate::app::dice::{DiceTray, RollKind, RollRequest};
 
 fn roll(expr: &str) -> DiceTray {
-    DiceTray::new(RollRequest {
-        title: String::new(),
-        kind: RollKind::Custom(expr.into()),
-        mode: D20Mode::Normal,
-        note: String::new(),
-        mode_note: String::new(),
-        damage: None,
-    })
+    DiceTray::new(RollRequest::new("", RollKind::Custom(expr.into())))
 }
 
 /// Moves on by uneven frames, as on a real screen.

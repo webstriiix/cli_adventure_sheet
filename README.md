@@ -188,6 +188,7 @@ of each screen shows its own keys. The most useful ones:
 | Dice | `Enter`, `Esc` | Skip the animation, close |
 | Dice | `r`, `a` / `s` / `n` | Roll again, with advantage / disadvantage / neither |
 | Dice | `d` / `c` | Roll the damage of an attack / of a critical hit |
+| Dice | `v` | Switch a Versatile weapon between one and two hands |
 | Core Stats | `S` / `L` | Short rest / long rest |
 | Core Stats | `h`, `s` / `d`, `c` | Hit dice, death save success / failure, conditions |
 | Actions | `-` / `+` | Spend / recover a use |

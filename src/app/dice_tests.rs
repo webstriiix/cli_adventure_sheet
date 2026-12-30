@@ -250,9 +250,10 @@ fn a_roll_keeps_its_values_when_bevy_fails() {
 #[test]
 fn every_key_of_an_attack_is_readable() {
     let mut app = app();
+    let initiative = app.initiative_roll();
     let attack = RollRequest {
         damage: adventure_sheet_core::sheet::dice::DamageRoll::from_text("2d10 Fire"),
-        ..app.initiative_roll()
+        ..RollRequest::new(initiative.title, initiative.kind)
     };
     let hit: &[&str] = &["d damage", "c critical"];
     // A natural 20 only offers critical damage.
@@ -276,6 +277,110 @@ fn every_key_of_an_attack_is_readable() {
             }
         }
     }
+}
+
+fn equip_weapon(app: &mut App, name: &str, dmg1: &str, dmg2: Option<&str>, properties: &[&str]) {
+    let mut damage = json!({"dmg1": dmg1, "dmgType": "S"});
+    if let Some(dmg2) = dmg2 {
+        damage["dmg2"] = json!(dmg2);
+    }
+    app.all_items.push(
+        serde_json::from_value(json!({
+            "id": 1, "name": name, "source_id": 1, "type": "M|XPHB",
+            "damage": damage, "properties": properties,
+        }))
+        .unwrap(),
+    );
+    app.char_inventory.push(
+        serde_json::from_value(json!({
+            "id": 1, "character_id": uuid::Uuid::nil(), "item_id": 1,
+            "quantity": 1, "is_equipped": true, "is_attuned": false,
+        }))
+        .unwrap(),
+    );
+}
+
+#[test]
+fn v_switches_a_versatile_weapon_between_one_and_two_hands() {
+    let mut app = app();
+    equip_weapon(&mut app, "Longsword", "1d8", Some("1d10"), &["V|XPHB"]);
+    app.sheet_tab = SheetTab::Actions;
+    press(&mut app, "r\n");
+    assert_eq!(request(&app).title, "Longsword attack");
+    assert_eq!(
+        request(&app).two_handed.as_ref().unwrap().expr(false),
+        "1d10-1"
+    );
+    assert!(!request(&app).both_hands);
+    let natural = app.dice.as_ref().unwrap().natural();
+    let text = screen(&mut app, 100, 34);
+    assert!(text.contains("v two hands"), "{text}");
+    assert!(!text.contains("v one hand"), "{text}");
+
+    press(&mut app, "v");
+    assert!(request(&app).both_hands);
+    assert_eq!(
+        app.dice.as_ref().unwrap().natural(),
+        natural,
+        "the d20 is not rolled again"
+    );
+    let text = screen(&mut app, 100, 34);
+    assert!(text.contains("Two hands: 1d10-1 Slashing"), "{text}");
+    assert!(text.contains("v one hand"), "{text}");
+
+    press(&mut app, "v");
+    assert!(!request(&app).both_hands);
+    let text = screen(&mut app, 100, 34);
+    assert!(text.contains("v two hands"), "{text}");
+    press(&mut app, "d\n");
+    assert_eq!(request(&app).title, "Longsword damage");
+    let dice = app.dice.as_ref().unwrap();
+    assert_eq!(dice.tray.dice.len(), 1);
+    assert_eq!(dice.tray.dice[0].sides, 8);
+    assert_eq!(request(&app).expr(), "1d8-1");
+}
+
+#[test]
+fn d_rolls_the_two_handed_die_and_critical_doubles_it() {
+    let mut hit = app();
+    equip_weapon(&mut hit, "Longsword", "1d8", Some("1d10"), &["V|XPHB"]);
+    hit.sheet_tab = SheetTab::Actions;
+    press(&mut hit, "r\n");
+    press(&mut hit, "vd\n");
+    assert_eq!(request(&hit).title, "Longsword two-handed damage");
+    let dice = hit.dice.as_ref().unwrap();
+    assert_eq!(dice.tray.dice.len(), 1);
+    assert_eq!(dice.tray.dice[0].sides, 10);
+    assert_eq!(request(&hit).expr(), "1d10-1");
+
+    let mut crit = app();
+    equip_weapon(&mut crit, "Longsword", "1d8", Some("1d10"), &["V|XPHB"]);
+    crit.sheet_tab = SheetTab::Actions;
+    press(&mut crit, "r\n");
+    press(&mut crit, "v");
+    crit.dice.as_mut().unwrap().tray.dice[0].final_value = 20;
+    assert!(crit.dice.as_ref().unwrap().is_critical());
+    press(&mut crit, "c\n");
+    assert_eq!(request(&crit).title, "Longsword two-handed critical damage");
+    let dice = crit.dice.as_ref().unwrap();
+    assert_eq!(dice.tray.dice.len(), 2);
+    assert!(dice.tray.dice.iter().all(|d| d.sides == 10));
+    assert_eq!(request(&crit).expr(), "2d10-1");
+}
+
+#[test]
+fn v_does_nothing_for_an_unarmed_strike() {
+    let mut app = app();
+    app.sheet_tab = SheetTab::Actions;
+    press(&mut app, "r\n");
+    assert_eq!(request(&app).title, "Unarmed Strike attack");
+    assert!(request(&app).two_handed.is_none());
+    let before = request(&app).clone();
+    press(&mut app, "v");
+    assert_eq!(request(&app), &before);
+    let text = screen(&mut app, 100, 34);
+    assert!(!text.contains("v two hands"), "{text}");
+    assert!(!text.contains("v one hand"), "{text}");
 }
 
 #[test]

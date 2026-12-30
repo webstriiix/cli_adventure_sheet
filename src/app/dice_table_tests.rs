@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::dice::{D20Mode, DiceTray, RollKind, RollRequest};
+use crate::app::dice::{DiceTray, RollKind, RollRequest};
 
 /// A window of 160 by 45 cells with the result in its corner.
 fn surface() -> Surface {
@@ -10,14 +10,7 @@ fn surface() -> Surface {
 }
 
 fn roll(expr: &str) -> DiceTray {
-    let request = RollRequest {
-        title: "Roll".into(),
-        kind: RollKind::Custom(expr.into()),
-        mode: D20Mode::Normal,
-        note: String::new(),
-        mode_note: String::new(),
-        damage: None,
-    };
+    let request = RollRequest::new("Roll", RollKind::Custom(expr.into()));
     DiceTray::over_app(request, surface())
 }
 

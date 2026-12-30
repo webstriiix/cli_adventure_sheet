@@ -468,6 +468,57 @@ impl Core {
         }
     }
 
+    /// The ability modifier an attack with `item` uses: Dexterity for ranged
+    /// weapons and for Finesse or Monk weapons when it is higher.
+    pub(crate) fn weapon_ability_modifier(&self, item: &Item) -> Option<i32> {
+        let character = self.active_character.as_ref()?;
+        let str_mod = crate::models::rules::ability_modifier(character.strength);
+        let dex_mod = crate::models::rules::ability_modifier(character.dexterity);
+        let is_finesse = item.properties.iter().flatten().any(|p| {
+            let code = crate::utils::weapon_properties::parse_property_code(p);
+            matches!(code.to_lowercase().as_str(), "f" | "finesse")
+        });
+        let is_ranged = crate::utils::weapon_properties::parse_property_code(
+            item.item_type.as_deref().unwrap_or(""),
+        ) == "R";
+        let can_use_dex = is_finesse || self.monk_weapon_die(item).is_some();
+        Some(if is_ranged || (can_use_dex && dex_mod > str_mod) {
+            dex_mod
+        } else {
+            str_mod
+        })
+    }
+
+    /// Weapon damage for this character. With `two_handed`, a Versatile
+    /// weapon uses its two-handed die and loses the Dueling bonus; `None`
+    /// when the weapon has no two-handed die.
+    pub(crate) fn weapon_damage_text(
+        &self,
+        item: &Item,
+        ability_mod: i32,
+        two_handed: bool,
+    ) -> Option<String> {
+        let die = if two_handed {
+            Some(crate::utils::weapon_properties::two_handed_die(item)?)
+        } else {
+            None
+        };
+        let melee = crate::utils::weapon_properties::parse_property_code(
+            item.item_type.as_deref().unwrap_or(""),
+        ) == "M";
+        let bonus = if melee && !two_handed {
+            self.dueling_damage_bonus()
+        } else {
+            0
+        };
+        let mut damage =
+            crate::utils::weapon_properties::weapon_damage_with_die(item, die, ability_mod + bonus);
+        if let Some(martial) = self.monk_weapon_die(item) {
+            damage = class_passives::with_martial_die(damage, martial);
+        }
+        Some(damage)
+    }
+
     /// Derives combat actions from inventory (weapons) and class features.
     /// This ensures weapon attacks are visible even if the API fails or is offline.
     pub fn derive_actions(&self) -> Vec<crate::models::actions::ActionEntry> {
@@ -491,42 +542,17 @@ impl Core {
                 let itype = itype_full.split('|').next().unwrap_or("");
                 if itype == "M" || itype == "R" {
                     // 'M'elee Weapon, 'R'anged Weapon
-                    let is_finesse = item
-                        .properties
-                        .as_ref()
-                        .map(|p| {
-                            p.iter().any(|s| {
-                                let code = crate::utils::weapon_properties::parse_property_code(s);
-                                matches!(code.to_lowercase().as_str(), "f" | "finesse")
-                            })
-                        })
-                        .unwrap_or(false);
                     let is_ranged = itype == "R";
-
-                    let monk_die = self.monk_weapon_die(item);
-                    let can_use_dex = is_finesse || monk_die.is_some();
-                    let ability_mod = if is_ranged || (can_use_dex && dex_mod > str_mod) {
-                        dex_mod
-                    } else {
-                        str_mod
-                    };
+                    let ability_mod = self.weapon_ability_modifier(item).unwrap_or(str_mod);
 
                     let proficient = self.is_weapon_proficient(item);
                     let mut hit_bonus = ability_mod + if proficient { prof } else { 0 };
                     if is_ranged {
                         hit_bonus += self.ranged_attack_bonus();
                     }
-                    // The Dueling bonus goes into melee damage only.
-                    let damage_mod = if is_ranged {
-                        ability_mod
-                    } else {
-                        ability_mod + self.dueling_damage_bonus()
-                    };
-                    let mut damage =
-                        crate::utils::weapon_properties::weapon_damage(item, damage_mod);
-                    if let Some(die) = monk_die {
-                        damage = class_passives::with_martial_die(damage, die);
-                    }
+                    let damage = self
+                        .weapon_damage_text(item, ability_mod, false)
+                        .unwrap_or_default();
 
                     let mut desc = format!(
                         "With {} proficiency, your attack rolls with it include your Proficiency Bonus.",

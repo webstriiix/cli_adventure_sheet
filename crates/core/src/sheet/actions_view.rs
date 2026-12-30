@@ -81,6 +81,8 @@ pub struct AttackRow {
     /// "+8" for an attack roll, "DEX 16" for a saving throw.
     pub hit_dc: String,
     pub damage: String,
+    /// Damage when a Versatile inventory weapon is held in two hands.
+    pub two_handed: Option<String>,
     pub notes: String,
     pub description: String,
 }
@@ -340,7 +342,13 @@ impl Core {
                     _ => "Melee Weapon",
                 };
                 let notes = item.map(weapon_notes).unwrap_or_default();
-                weapons.push(attack_from_entry(entry, kind, notes));
+                let two_handed = item.and_then(|i| {
+                    let ability_mod = self.weapon_ability_modifier(i)?;
+                    self.weapon_damage_text(i, ability_mod, true)
+                });
+                let mut row = attack_from_entry(entry, kind, notes);
+                row.two_handed = two_handed;
+                weapons.push(row);
             }
         }
         // Weapons the server knows about but the local compendium does not.
@@ -398,6 +406,7 @@ impl Core {
                     range: spell_range(spell),
                     hit_dc: hit_dc.unwrap_or_else(|| "--".into()),
                     damage,
+                    two_handed: None,
                     notes: spell_components(spell),
                     description: spell_text(spell),
                 })
@@ -939,6 +948,7 @@ fn attack_from_entry(entry: ActionEntry, kind: &str, notes: String) -> AttackRow
         range: entry.range.unwrap_or_else(|| "5 ft.".into()),
         hit_dc: entry.hit_bonus.unwrap_or_else(|| "--".into()),
         damage: entry.damage.unwrap_or_else(|| "--".into()),
+        two_handed: None,
         notes,
         description: entry
             .description
