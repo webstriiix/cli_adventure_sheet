@@ -12,9 +12,9 @@ use crate::models::rules;
 use crate::utils::weapon_properties::parse_property_code;
 
 /// A feature together with the class that grants it.
-struct Passive {
-    class_level: i32,
-    text: String,
+pub(crate) struct Passive {
+    pub(crate) class_level: i32,
+    pub(crate) text: String,
 }
 
 /// Armor and shield currently equipped.
@@ -63,7 +63,7 @@ impl Core {
     /// The feature as granted by `class`, if the character has it. The class
     /// matters: Barbarian, Monk and the College of Dance each have their own
     /// "Unarmored Defense".
-    fn passive(&self, class: &str, name: &str) -> Option<Passive> {
+    pub(crate) fn passive(&self, class: &str, name: &str) -> Option<Passive> {
         let wanted = |class_name: &str, feature: &str| {
             class_name.eq_ignore_ascii_case(class) && feature.eq_ignore_ascii_case(name)
         };
@@ -100,7 +100,7 @@ impl Core {
             })
     }
 
-    fn has_passive(&self, class: &str, name: &str) -> bool {
+    pub(crate) fn has_passive(&self, class: &str, name: &str) -> bool {
         self.passive(class, name).is_some()
     }
 
@@ -111,11 +111,11 @@ impl Core {
             .find(|f| f.name.eq_ignore_ascii_case(name))
     }
 
-    fn has_feat(&self, name: &str) -> bool {
+    pub(crate) fn has_feat(&self, name: &str) -> bool {
         self.feat(name).is_some()
     }
 
-    fn character_level(&self) -> i32 {
+    pub(crate) fn character_level(&self) -> i32 {
         self.active_total_level.unwrap_or_else(|| {
             self.active_character
                 .as_ref()
@@ -183,41 +183,6 @@ impl Core {
 
     // ── Speed and initiative ───────────────────────────────────────────────
 
-    /// Walking speed: species plus class features and feats.
-    pub fn speed(&self) -> i32 {
-        let worn = self.worn();
-        let mut speed = self.race_speed();
-        if !worn.heavy {
-            if self.has_passive("Barbarian", "Fast Movement") {
-                speed += 10;
-            }
-            if let Some(roving) = self.passive("Ranger", "Roving") {
-                // Tasha's version gives 5 feet, the 2024 class 10.
-                speed += if roving.text.contains("by 5") { 5 } else { 10 };
-            }
-        }
-        if !worn.armor
-            && !worn.shield
-            && let Some(monk) = self.passive("Monk", "Unarmored Movement")
-        {
-            speed += match monk.class_level {
-                18.. => 30,
-                14.. => 25,
-                10.. => 20,
-                6.. => 15,
-                _ => 10,
-            };
-        }
-        // Oath of Glory; the 2014 feature has the same bonus.
-        if self.has_passive("Paladin", "Aura of Alacrity") {
-            speed += 10;
-        }
-        if self.has_feat("Speedy") || self.has_feat("Mobile") {
-            speed += 10;
-        }
-        speed
-    }
-
     pub fn initiative(&self) -> Initiative {
         let Some(c) = &self.active_character else {
             return Initiative {
@@ -262,6 +227,57 @@ impl Core {
                 || has("Fighter", "Remarkable Athlete", "Initiative")
                 || has("Rogue", "Assassinate", "Initiative"),
         }
+    }
+
+    // ── Exhaustion ─────────────────────────────────────────────────────────
+
+    /// Whether the character plays by the 2024 rules, which change Exhaustion
+    /// and more. The primary class decides: its source is the 2024 book.
+    pub fn sheet_uses_2024_rules(&self) -> bool {
+        self.primary_class()
+            .is_some_and(|class| class.source_slug.eq_ignore_ascii_case("XPHB"))
+    }
+
+    /// The penalty of the Exhaustion level on every d20 roll in the 2024 rules,
+    /// as a negative number. 0 in the other rules and without Exhaustion.
+    pub fn exhaustion_d20_penalty(&self) -> i32 {
+        if self.exhaustion > 0 && self.sheet_uses_2024_rules() {
+            -2 * self.exhaustion
+        } else {
+            0
+        }
+    }
+
+    /// What the current Exhaustion level does, in short, for the conditions
+    /// list. Empty without Exhaustion.
+    pub fn exhaustion_effects(&self) -> String {
+        let level = self.exhaustion;
+        if level <= 0 {
+            return String::new();
+        }
+        let mut parts: Vec<String> = Vec::new();
+        if self.sheet_uses_2024_rules() {
+            parts.push(format!("d20 {}", self.exhaustion_d20_penalty()));
+            parts.push(format!("speed -{} ft", 5 * level));
+        } else {
+            if level >= 3 {
+                parts.push("disadvantage on all d20 rolls".into());
+            } else {
+                parts.push("disadvantage on checks".into());
+            }
+            if (2..=4).contains(&level) {
+                parts.push("speed halved".into());
+            } else if level >= 5 {
+                parts.push("speed 0".into());
+            }
+            if level >= 4 {
+                parts.push("max HP halved".into());
+            }
+        }
+        if level >= 6 {
+            parts.push("death".into());
+        }
+        parts.join(", ")
     }
 
     // ── Checks and saves ───────────────────────────────────────────────────

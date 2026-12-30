@@ -40,7 +40,7 @@ impl Core {
             "about": self.all_classes_display(),
             "hit_points": { "max": c.max_hp.max(1), "now": c.current_hp.max(0) },
             "armor_class": self.calc_ac(c.ability_modifier("dex")),
-            "speed": self.speed().max(0),
+            "speed": self.base_speed().max(0),
             "initiative": self.initiative().modifier,
             "saves": {
                 "strength": save("str"),
@@ -503,6 +503,27 @@ mod tests {
         let file = file(&core);
         let actions = file["actions"].as_array().unwrap();
         assert!(actions.iter().all(|a| a["name"] != "Fireball"));
+    }
+
+    #[test]
+    fn exhaustion_does_not_change_the_table_file() {
+        for source in ["PHB", "XPHB"] {
+            // The fixture has no classes: this Wizard is the primary class of the sheet.
+            let mut core = caster();
+            core.classes = vec![
+                serde_json::from_value(json!({
+                    "id": 1, "name": "Wizard", "source_slug": source, "hit_die": 6,
+                    "skill_choices": null, "starting_equipment": null,
+                }))
+                .unwrap(),
+            ];
+            core.active_class_id = 1;
+            core.active_character = Some(crate::models::character::Character::default());
+            let before = file(&core);
+            core.exhaustion = 3;
+            core.conditions = vec!["Exhaustion".into()];
+            assert_eq!(file(&core), before, "{source}");
+        }
     }
 
     #[test]

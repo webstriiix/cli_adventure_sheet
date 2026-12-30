@@ -9,7 +9,7 @@ use crate::models::character::CharacterSpell;
 use crate::models::rules::{ABILITY_NAMES, SKILLS, format_modifier};
 use crate::sheet::actions_view::{AttackRow, FeatureRow};
 use crate::utils::spell_info::{
-    SpellCheck, adds_spell_modifier, higher_dice, spell_check, spell_effect,
+    SpellCheck, adds_spell_modifier, has_higher_dice, higher_dice_at, spell_check, spell_effect,
 };
 
 /// Dice and a flat bonus with what they stand for, e.g. "2d6+3 Slashing".
@@ -313,6 +313,8 @@ enum ConditionRoll {
     Check,
     /// The Dexterity saving throw.
     DexSave,
+    /// Any other saving throw, and the death save.
+    Save,
 }
 
 /// The conditions that give advantage and disadvantage on each kind of roll.
@@ -324,24 +326,45 @@ fn condition_rules(roll: ConditionRoll) -> (&'static [&'static str], &'static [&
         ),
         ConditionRoll::Check => (&[], &["Frightened", "Poisoned"]),
         ConditionRoll::DexSave => (&[], &["Restrained"]),
+        ConditionRoll::Save => (&[], &[]),
     }
 }
 
+/// The rules of a death save: only Exhaustion changes it, not the conditions.
+const NO_CONDITION_RULES: (&[&str], &[&str]) = (&[], &[]);
+
 impl Core {
-    /// Set the advantage or disadvantage that the character's conditions give a
-    /// d20 roll, and say why in `mode_note`. `has_advantage` is set when another
-    /// source already gives advantage, such as initiative. Nothing changes when
-    /// no condition applies.
+    /// Whether Exhaustion gives disadvantage on this roll. The 2014 rules only:
+    /// checks from level 1, attacks and saves from level 3.
+    fn exhaustion_disadvantage(&self, roll: ConditionRoll) -> bool {
+        if self.sheet_uses_2024_rules() {
+            return false;
+        }
+        let from = match roll {
+            ConditionRoll::Check => 1,
+            ConditionRoll::Attack | ConditionRoll::DexSave | ConditionRoll::Save => 3,
+        };
+        self.exhaustion >= from
+    }
+
+    /// Set the advantage or disadvantage that the character's conditions and
+    /// Exhaustion give a d20 roll, and say why in `mode_note`. `has_advantage` is
+    /// set when another source already gives advantage, such as initiative.
+    /// Nothing changes when no condition applies.
     fn apply_conditions(
         &self,
         request: &mut RollRequest,
         roll: ConditionRoll,
         has_advantage: bool,
     ) {
-        if !matches!(request.kind, RollKind::D20(_)) {
+        if !request.is_d20() {
             return;
         }
-        let (advantage_of, disadvantage_of) = condition_rules(roll);
+        let (advantage_of, disadvantage_of) = if matches!(request.kind, RollKind::DeathSave) {
+            NO_CONDITION_RULES
+        } else {
+            condition_rules(roll)
+        };
         let active = |rules: &[&'static str]| -> Vec<&'static str> {
             rules
                 .iter()
@@ -350,14 +373,24 @@ impl Core {
                 .collect()
         };
         let advantage = active(advantage_of);
-        let disadvantage = active(disadvantage_of);
+        let mut disadvantage: Vec<String> = active(disadvantage_of)
+            .into_iter()
+            .map(String::from)
+            .collect();
+        if self.exhaustion_disadvantage(roll) {
+            disadvantage.push(format!("Exhaustion {}", self.exhaustion));
+        }
         if advantage.is_empty() && disadvantage.is_empty() {
             return;
         }
 
         let gives_advantage = has_advantage || !advantage.is_empty();
         let (mode, why) = if gives_advantage && !disadvantage.is_empty() {
-            let named: Vec<&str> = advantage.iter().chain(&disadvantage).copied().collect();
+            let named: Vec<String> = advantage
+                .iter()
+                .map(|a| a.to_string())
+                .chain(disadvantage.iter().cloned())
+                .collect();
             (
                 D20Mode::Normal,
                 format!(
@@ -380,11 +413,34 @@ impl Core {
         request.mode_note = why;
     }
 
+    /// Take the Exhaustion penalty off a d20 roll (2024 rules). The penalty goes
+    /// into the modifier and is named in `note`, which a picked mode does not
+    /// replace. A death save gets only the note: its penalty is taken in
+    /// `apply_death_save`.
+    fn apply_exhaustion_penalty(&self, request: &mut RollRequest) {
+        let penalty = self.exhaustion_d20_penalty();
+        if penalty == 0 {
+            return;
+        }
+        match &mut request.kind {
+            RollKind::D20(modifier) => *modifier += penalty,
+            RollKind::DeathSave => {}
+            _ => return,
+        }
+        let text = format!("Exhaustion {}: {penalty}", self.exhaustion);
+        request.note = if request.note.is_empty() {
+            text
+        } else {
+            format!("{} • {text}", request.note)
+        };
+    }
+
     pub fn skill_roll(&self, index: usize) -> Option<RollRequest> {
         let character = self.active_character.as_ref()?;
         let (skill, ability, _) = *SKILLS.get(index)?;
         let (_, _, modifier) = self.skill_check(character, skill, ability);
         let mut request = RollRequest::new(format!("{skill} check"), RollKind::D20(modifier));
+        self.apply_exhaustion_penalty(&mut request);
         self.apply_conditions(&mut request, ConditionRoll::Check, false);
         Some(request)
     }
@@ -395,6 +451,7 @@ impl Core {
         if initiative.advantage {
             request.mode = D20Mode::Advantage;
         }
+        self.apply_exhaustion_penalty(&mut request);
         self.apply_conditions(&mut request, ConditionRoll::Check, initiative.advantage);
         request
     }
@@ -402,6 +459,7 @@ impl Core {
     pub fn attack_roll(&self, attack: &AttackRow) -> Result<RollRequest, String> {
         let mut request = roll_for(&attack.name, &attack.hit_dc, &attack.damage, 0)?;
         request.two_handed = attack.two_handed.as_deref().and_then(DamageRoll::from_text);
+        self.apply_exhaustion_penalty(&mut request);
         self.apply_conditions(&mut request, ConditionRoll::Attack, false);
         Ok(request)
     }
@@ -424,7 +482,7 @@ impl Core {
         let Some(spell) = self.all_spells.iter().find(|s| s.id == spell_id) else {
             return Vec::new();
         };
-        if spell.level < 1 || higher_dice(spell).is_none() {
+        if spell.level < 1 || !has_higher_dice(spell) {
             return Vec::new();
         }
         let mut choices: Vec<SlotChoice> = (spell.level..=9)
@@ -456,26 +514,26 @@ impl Core {
         choices
     }
 
-    /// The roll of a spell cast with a slot of `level`. A higher level adds the
-    /// spell's dice once for every level above its own. Nothing else changes.
+    /// The roll of a spell cast with a slot of `level`. The dice the spell adds at
+    /// that level are added, which can be none for a list of levels that has not
+    /// been reached. Any slot above the spell's own level is named in the title.
     pub fn upcast(&self, mut request: RollRequest, spell_id: i32, level: i32) -> RollRequest {
         let Some(spell) = self.all_spells.iter().find(|s| s.id == spell_id) else {
             return request;
         };
-        let Some(more) = higher_dice(spell) else {
-            return request;
-        };
-        let Ok(times) = u32::try_from(level - spell.level) else {
-            return request;
-        };
-        if spell.level < 1 || times == 0 {
+        if spell.level < 1 || level <= spell.level {
             return request;
         }
-        if let RollKind::Damage(damage) = &mut request.kind {
-            *damage = damage.clone().with_more(&more, times);
-        }
-        if let Some(damage) = &mut request.damage {
-            *damage = damage.clone().with_more(&more, times);
+        let Some((more, times)) = higher_dice_at(spell, level) else {
+            return request;
+        };
+        if times > 0 {
+            if let RollKind::Damage(damage) = &mut request.kind {
+                *damage = damage.clone().with_more(&more, times);
+            }
+            if let Some(damage) = &mut request.damage {
+                *damage = damage.clone().with_more(&more, times);
+            }
         }
         request.title = format!("{} (level {level})", request.title);
         request
@@ -517,6 +575,7 @@ impl Core {
             _ => 0,
         };
         let mut request = roll_for(&spell.name, &hit_dc, &effect, ability)?;
+        self.apply_exhaustion_penalty(&mut request);
         self.apply_conditions(&mut request, ConditionRoll::Attack, false);
         Ok(request)
     }
@@ -528,7 +587,10 @@ impl Core {
         };
 
         let mut all = vec![self.initiative_roll()];
-        all.push(RollRequest::new("Death save", RollKind::DeathSave));
+        let mut death = RollRequest::new("Death save", RollKind::DeathSave);
+        self.apply_exhaustion_penalty(&mut death);
+        self.apply_conditions(&mut death, ConditionRoll::Save, false);
+        all.push(death);
         for (size, total, used) in self.hit_dice() {
             if used < total {
                 let title = format!("Hit die d{size}");
@@ -541,6 +603,7 @@ impl Core {
             let modifier = character.ability_modifier(&ability.to_lowercase());
             let title = format!("{ability} check");
             let mut request = RollRequest::new(title, RollKind::D20(modifier));
+            self.apply_exhaustion_penalty(&mut request);
             self.apply_conditions(&mut request, ConditionRoll::Check, false);
             all.push(request);
         }
@@ -548,9 +611,13 @@ impl Core {
             let (_, _, modifier) = self.saving_throw(character, ability);
             let title = format!("{ability} save");
             let mut request = RollRequest::new(title, RollKind::D20(modifier));
-            if ability == "DEX" {
-                self.apply_conditions(&mut request, ConditionRoll::DexSave, false);
-            }
+            self.apply_exhaustion_penalty(&mut request);
+            let roll = if ability == "DEX" {
+                ConditionRoll::DexSave
+            } else {
+                ConditionRoll::Save
+            };
+            self.apply_conditions(&mut request, roll, false);
             all.push(request);
         }
         let attacks = self.attack_rows();
@@ -579,12 +646,13 @@ impl Core {
         if successes >= 3 || failures >= 3 {
             return "Already three marks, so nothing was marked.".into();
         }
+        let total = death_save_total(natural, self.exhaustion_d20_penalty());
         let effect = match natural {
             20 => {
                 (successes, failures) = (0, 0);
                 "Back up with 1 HP!".to_string()
             }
-            10.. => {
+            _ if total >= 10 => {
                 successes += 1;
                 match successes {
                     3 => "Third success: stable.".into(),
@@ -687,6 +755,15 @@ impl Core {
             .map_err(|e| e.to_string())?;
         self.active_character = Some(updated);
         Ok(())
+    }
+}
+
+/// What a death save counts for the marks: the die with the Exhaustion penalty
+/// taken off. A natural 1 or 20 keeps its own value.
+fn death_save_total(natural: u32, penalty: i32) -> i32 {
+    match natural {
+        1 | 20 => natural as i32,
+        _ => natural as i32 + penalty,
     }
 }
 
@@ -1156,5 +1233,261 @@ mod tests {
         // Level 5 Martial Arts d8 replaces the smaller two-handed d6. A Monk's
         // monk weapon uses DEX (14, +2), not STR.
         assert_eq!(row.two_handed.as_deref(), Some("1d8+2 Slashing"));
+    }
+
+    /// A spell of `level` that deals `base` damage, with `tag` for its higher levels.
+    fn tagged(level: i32, base: &str, tag: &str) -> crate::models::compendium::Spell {
+        use serde_json::json;
+        serde_json::from_value(json!({
+            "id": 7, "name": "Test Blast", "source_id": 1, "level": level, "school": "V",
+            "entries": [format!("Deal {{@damage {base}}} Fire damage.")],
+            "entries_higher_lvl": [{"type": "entries", "entries": [format!("More: {tag}.")]}],
+        }))
+        .unwrap()
+    }
+
+    /// A character with one slot of every level from 1 to 9.
+    fn every_level(spell: crate::models::compendium::Spell) -> Core {
+        let mut core = slotted(spell);
+        core.char_spell_slots = vec![vec![1; 9]; 5];
+        core
+    }
+
+    #[test]
+    fn a_list_of_levels_adds_dice_only_at_the_listed_levels() {
+        let core = every_level(tagged(1, "3d6", "{@scaledamage 3d6|2,4,6,8|1d6}"));
+        let entry = cast(7);
+        let dice: Vec<String> = (1..=9)
+            .map(|slot| core.spell_roll_at(&entry, slot).unwrap().expr())
+            .collect();
+        assert_eq!(
+            dice,
+            [
+                "3d6", "3d6", "3d6", "4d6", "4d6", "5d6", "5d6", "6d6", "6d6"
+            ]
+        );
+        let levels: Vec<i32> = core.slot_choices(7).iter().map(|c| c.level).collect();
+        assert_eq!(levels, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    }
+
+    #[test]
+    fn a_list_that_starts_higher_adds_nothing_below_its_first_level() {
+        let core = every_level(tagged(1, "2d6", "{@scaledamage 1d6|3,5,7,9|1d6}"));
+        let dice: Vec<String> = (1..=9)
+            .map(|slot| core.spell_roll_at(&cast(7), slot).unwrap().expr())
+            .collect();
+        assert_eq!(
+            dice,
+            [
+                "2d6", "2d6", "2d6", "2d6", "3d6", "3d6", "4d6", "4d6", "5d6"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_range_still_adds_at_every_level_above_the_spells_own() {
+        let core = every_level(tagged(3, "8d6", "{@scaledamage 8d6|3-9|1d6}"));
+        let roll = core.spell_roll_at(&cast(7), 5).unwrap();
+        assert_eq!(roll.title, "Test Blast damage (level 5)");
+        assert_eq!(roll.expr(), "10d6");
+        assert_eq!(core.spell_roll_at(&cast(7), 3).unwrap().expr(), "8d6");
+    }
+
+    #[test]
+    fn an_attack_spell_offers_each_level_with_its_own_dice() {
+        let core = every_level(tagged(1, "3d6", "{@scaledamage 3d6|2,4,6,8|1d6}"));
+        let mut attack = RollRequest::new("Test Blast attack", RollKind::D20(5));
+        attack.damage = DamageRoll::from_text("3d6 fire");
+        let dice: Vec<String> = core
+            .slot_choices(7)
+            .iter()
+            .map(|c| {
+                core.upcast(attack.clone(), 7, c.level)
+                    .damage
+                    .unwrap()
+                    .expr(false)
+            })
+            .collect();
+        assert_eq!(
+            dice,
+            [
+                "3d6", "3d6", "3d6", "4d6", "4d6", "5d6", "5d6", "6d6", "6d6"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_broken_tag_rolls_the_base_dice_without_a_panic() {
+        let core = every_level(tagged(1, "3d6", "{@scaledamage 3d6|two,four|1d6}"));
+        let roll = core.spell_roll_at(&cast(7), 5).unwrap();
+        assert_eq!(roll.expr(), "3d6");
+        let empty = every_level(tagged(1, "3d6", "{@scaledamage |2,4|}"));
+        assert!(empty.slot_choices(7).is_empty());
+    }
+
+    /// A character of the 2024 rules (`XPHB`) or the 2014 rules, at an Exhaustion
+    /// level, with nothing else that changes its rolls.
+    fn exhausted(source: &str, level: i32) -> Core {
+        let mut core = with_conditions(&[]);
+        core.classes = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": 1, "name": "Fighter", "source_slug": source, "hit_die": 10,
+                "skill_choices": null, "starting_equipment": null,
+            }))
+            .unwrap(),
+        ];
+        core.active_class_id = 1;
+        core.active_character = Some(crate::models::character::Character::default());
+        core.exhaustion = level;
+        if level > 0 {
+            core.conditions = vec!["Exhaustion".into()];
+        }
+        core
+    }
+
+    /// The d20 rolls of the sheet with their modifiers, in the order of the list.
+    fn d20s(core: &Core) -> Vec<(String, i32)> {
+        core.roll_choices("")
+            .into_iter()
+            .filter_map(|r| match &r.kind {
+                RollKind::D20(modifier) => Some((r.title.clone(), *modifier)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_2024_rules_take_two_per_level_off_every_d20_roll() {
+        let plain = d20s(&exhausted("XPHB", 0));
+        let tired = d20s(&exhausted("XPHB", 2));
+        assert!(plain.iter().any(|(title, _)| title == "Initiative"));
+        assert_eq!(plain.len(), tired.len());
+        for ((title, before), (_, after)) in plain.iter().zip(&tired) {
+            assert_eq!(*after, before - 4, "{title}");
+        }
+    }
+
+    #[test]
+    fn the_2024_penalty_is_named_and_stays_when_a_mode_is_picked() {
+        let core = exhausted("XPHB", 2);
+        let mut roll = core.initiative_roll();
+        assert_eq!(roll.note, "Exhaustion 2: -4");
+        roll.set_mode(D20Mode::Advantage);
+        assert_eq!(roll.mode, D20Mode::Advantage);
+        assert!(roll.shown_note().contains("Exhaustion 2: -4"));
+    }
+
+    #[test]
+    fn the_2024_rules_keep_the_conditions_as_they_are() {
+        let mut core = exhausted("XPHB", 3);
+        core.conditions.push("Poisoned".into());
+        let check = core.skill_roll(0).unwrap();
+        assert_eq!(check.mode, D20Mode::Disadvantage);
+        assert_eq!(check.mode_note, "Disadvantage: Poisoned");
+
+        let mut plain = exhausted("XPHB", 0);
+        plain.conditions.push("Poisoned".into());
+        let (RollKind::D20(tired), RollKind::D20(before)) =
+            (check.kind, plain.skill_roll(0).unwrap().kind)
+        else {
+            panic!("a skill check is a d20 roll");
+        };
+        assert_eq!(tired, before - 6);
+    }
+
+    #[test]
+    fn the_2014_rules_give_disadvantage_by_level() {
+        let mode = |level, roll| {
+            let core = exhausted("PHB", level);
+            let mut request = RollRequest::new("Test", RollKind::D20(0));
+            core.apply_conditions(&mut request, roll, false);
+            request.mode
+        };
+        assert_eq!(mode(0, ConditionRoll::Check), D20Mode::Normal);
+        assert_eq!(mode(1, ConditionRoll::Check), D20Mode::Disadvantage);
+        // Attacks and saves only from level 3.
+        assert_eq!(mode(2, ConditionRoll::Attack), D20Mode::Normal);
+        assert_eq!(mode(3, ConditionRoll::Attack), D20Mode::Disadvantage);
+        assert_eq!(mode(3, ConditionRoll::Save), D20Mode::Disadvantage);
+        assert_eq!(mode(3, ConditionRoll::DexSave), D20Mode::Disadvantage);
+        assert_eq!(mode(2, ConditionRoll::Save), D20Mode::Normal);
+    }
+
+    #[test]
+    fn the_2014_reason_names_the_level_with_the_other_conditions() {
+        let mut core = exhausted("PHB", 1);
+        core.conditions.push("Poisoned".into());
+        let check = core.skill_roll(0).unwrap();
+        assert_eq!(check.mode, D20Mode::Disadvantage);
+        assert_eq!(check.mode_note, "Disadvantage: Poisoned, Exhaustion 1");
+
+        let mut core = exhausted("PHB", 3);
+        core.conditions.push("Invisible".into());
+        let mut attack = RollRequest::new("Test", RollKind::D20(0));
+        core.apply_conditions(&mut attack, ConditionRoll::Attack, false);
+        assert_eq!(attack.mode, D20Mode::Normal);
+        assert_eq!(
+            attack.mode_note,
+            "Advantage and disadvantage cancel out: Invisible, Exhaustion 3"
+        );
+    }
+
+    #[test]
+    fn a_death_save_counts_the_2024_penalty_but_not_a_natural_one_or_twenty() {
+        assert_eq!(death_save_total(10, -4), 6);
+        assert_eq!(death_save_total(15, -4), 11);
+        assert_eq!(death_save_total(1, -4), 1);
+        assert_eq!(death_save_total(20, -6), 20);
+        assert_eq!(death_save_total(12, 0), 12);
+    }
+
+    #[test]
+    fn the_death_save_roll_names_its_penalty_and_its_disadvantage() {
+        let death = |source, level| {
+            let mut rolls = exhausted(source, level).roll_choices("Death save");
+            rolls.remove(0)
+        };
+        let tired = death("XPHB", 2);
+        assert_eq!(tired.kind, RollKind::DeathSave);
+        assert_eq!(tired.note, "Exhaustion 2: -4");
+        assert_eq!(death("PHB", 2).mode, D20Mode::Normal);
+        assert_eq!(death("PHB", 3).mode, D20Mode::Disadvantage);
+    }
+
+    #[test]
+    fn exhaustion_takes_speed_by_the_rules_of_the_edition() {
+        let speed = |source, level| exhausted(source, level).speed();
+        assert_eq!(speed("XPHB", 0), 30);
+        assert_eq!(
+            (speed("XPHB", 1), speed("XPHB", 2), speed("XPHB", 6)),
+            (25, 20, 0)
+        );
+        assert_eq!(
+            (speed("PHB", 1), speed("PHB", 2), speed("PHB", 5)),
+            (30, 15, 0)
+        );
+        // Exports read the speed without Exhaustion.
+        assert_eq!(exhausted("PHB", 2).base_speed(), 30);
+    }
+
+    #[test]
+    fn the_effects_are_named_in_short() {
+        assert_eq!(
+            exhausted("XPHB", 2).exhaustion_effects(),
+            "d20 -4, speed -10 ft"
+        );
+        assert_eq!(exhausted("XPHB", 0).exhaustion_effects(), "");
+        assert_eq!(
+            exhausted("PHB", 1).exhaustion_effects(),
+            "disadvantage on checks"
+        );
+        assert_eq!(
+            exhausted("PHB", 6).exhaustion_effects(),
+            "disadvantage on all d20 rolls, speed 0, max HP halved, death"
+        );
+        assert_eq!(
+            exhausted("PHB", 2).exhaustion_effects(),
+            "disadvantage on checks, speed halved"
+        );
     }
 }

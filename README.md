@@ -36,8 +36,9 @@ provided, so you need a server of your own, or an account on someone else's.
   [JSON file for Adventure Table](#exporting-for-a-virtual-tabletop).
 - **Accounts**: characters are stored on the server, so you can open them from
   another computer. Spent uses of most class features are kept only on the
-  computer where you marked them. Conditions and concentration are kept on the
-  server too; an older server keeps them on the computer only.
+  computer where you marked them. Conditions, the Exhaustion level, and
+  concentration are kept on the server too; an older server keeps them on the
+  computer only.
 
 ## Supported content
 
@@ -197,6 +198,9 @@ of each screen shows its own keys. The most useful ones:
 | Dice | `v` | Switch a Versatile weapon between one and two hands |
 | Core Stats | `S` / `L` | Short rest / long rest |
 | Core Stats | `h`, `s` / `d`, `c` | Hit dice, death save success / failure, conditions |
+| Conditions | `+` / `-` | Exhaustion level up / down, on its row (0 to 6) |
+| Conditions | `K` or right click | What the selected condition does, in the rules of the character's edition |
+| Core Stats | `K` or a click on SPEED | Where the speed comes from, line by line |
 | Actions | `-` / `+` | Spend / recover a use |
 | Spells | `1`–`9`, `Shift` + `1`–`9` | Spend / recover a spell slot (US keyboard layout) |
 | Spells | `a`, `p`, `z` | Add, prepare, concentrate |
@@ -209,7 +213,14 @@ pressing `R`.
 A death save rolled at 0 HP is marked on the sheet. A hit die is spent and heals
 right away. Other rolls change nothing: spell slots and limited uses are still
 spent by hand. Active conditions give advantage or disadvantage to the matching rolls
-automatically; `a`, `s`, and `n` replace that choice. The dice need a terminal with
+automatically; `a`, `s`, and `n` replace that choice. The speed counts the species,
+its subrace and lineage, class features, feats, heavy armor without enough Strength,
+Exhaustion, and the conditions that stop movement. Effects that last a short time,
+such as Bladesong, are not counted yet. Exhaustion changes the rolls and the speed
+too. Under the 2024 rules every d20 roll is 2 lower per level, and speed is 5 feet
+lower per level. Under the 2014 rules, checks have disadvantage from level 1, and
+attacks and saves from level 3. The printed sheet and the export keep the speed
+without Exhaustion. A long rest takes one level off. The dice need a terminal with
 24-bit color.
 
 ### Mouse

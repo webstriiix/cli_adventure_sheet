@@ -1,6 +1,23 @@
 use crate::app::App;
 use crate::app::ui_state::PickerMode;
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// The details of the speed: where each part comes from, line by line.
+pub fn open_speed_detail(app: &mut App) {
+    let title = format!("Speed: {} ft", app.speed());
+    app.core_stats_detail_modal = Some((title, app.speed_description()));
+    app.content_scroll = 0;
+}
+
+/// While the details of the speed or a condition are open, Up/Down scroll them
+/// and any other key closes them.
+pub fn handle_core_stats_detail_key(app: &mut App, key: KeyEvent) {
+    match key.code {
+        KeyCode::Up => app.content_scroll = app.content_scroll.saturating_sub(1),
+        KeyCode::Down => app.content_scroll += 1,
+        _ => app.core_stats_detail_modal = None,
+    }
+}
 
 pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
     if app.editing_proficiencies {
@@ -27,6 +44,8 @@ pub fn handle_core_stats_key(app: &mut App, key: KeyEvent) {
     }
 
     match key.code {
+        KeyCode::Char('K') => open_speed_detail(app),
+        KeyCode::Char('k') if key.modifiers.contains(KeyModifiers::SHIFT) => open_speed_detail(app),
         KeyCode::Esc | KeyCode::Left => app.sidebar_focused = true,
         KeyCode::Char('q') => app.should_quit = true,
         // Proficiency toggle mode

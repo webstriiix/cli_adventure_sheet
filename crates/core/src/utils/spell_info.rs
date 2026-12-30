@@ -104,8 +104,16 @@ pub fn adds_spell_modifier(spell: &Spell) -> bool {
         })
 }
 
-/// What a higher slot adds for every level, from "{@scaledamage 8d6|3-9|1d6}".
-pub fn higher_dice(spell: &Spell) -> Option<String> {
+/// The dice tag of a spell's higher levels, such as "{@scaledamage 8d6|3-9|1d6}".
+struct HigherTag {
+    /// The dice added, e.g. "1d6".
+    dice: String,
+    /// The levels of a list such as "2,4,6", or `None` for a range, which adds at
+    /// every level above the spell's own.
+    levels: Option<Vec<i32>>,
+}
+
+fn higher_tag(spell: &Spell) -> Option<HigherTag> {
     let mut raw = String::new();
     raw_strings(spell.entries_higher_lvl.as_ref()?, &mut raw);
     let tag = ["{@scaledamage ", "{@scaledice "]
@@ -113,8 +121,52 @@ pub fn higher_dice(spell: &Spell) -> Option<String> {
         .find_map(|tag| raw.split_once(tag))?
         .1;
     let parts: Vec<_> = tag.split('}').next()?.split('|').collect();
-    // "2-9" is every level, and "2,4,6" only some.
-    (!parts.get(1)?.contains(',')).then(|| parts.get(2).map(ToString::to_string))?
+    let levels = parts.get(1)?;
+    // Entries that are not numbers are left out of a list.
+    let levels = levels.contains(',').then(|| {
+        levels
+            .split(',')
+            .filter_map(|level| level.trim().parse().ok())
+            .collect()
+    });
+    Some(HigherTag {
+        dice: parts.get(2)?.to_string(),
+        levels,
+    })
+}
+
+/// What a higher slot adds for every level, from "{@scaledamage 8d6|3-9|1d6}".
+/// A list of levels such as "2,4,6" adds at some levels only, so it has none
+/// here; the export of the sheet relies on that.
+pub fn higher_dice(spell: &Spell) -> Option<String> {
+    let tag = higher_tag(spell)?;
+    tag.levels.is_none().then_some(tag.dice)
+}
+
+/// Whether the spell adds dice in a higher slot at all.
+pub fn has_higher_dice(spell: &Spell) -> bool {
+    higher_tag(spell).is_some_and(|tag| !tag.dice.trim().is_empty())
+}
+
+/// The dice a slot of level `slot` adds to the spell, and how many times they
+/// are added. A range adds at every level above the spell's own. A list adds
+/// one more time at each listed level after the first, so "2,4,6,8" gives no
+/// extra dice at level 2 and 3, and one at 4 and 5. `None` when the slot adds
+/// nothing or the tag cannot be read.
+pub fn higher_dice_at(spell: &Spell, slot: i32) -> Option<(String, u32)> {
+    let tag = higher_tag(spell)?;
+    if tag.dice.trim().is_empty() {
+        return None;
+    }
+    let times = match &tag.levels {
+        Some(levels) if levels.is_empty() => return None,
+        Some(levels) => {
+            let reached = levels.iter().filter(|level| **level <= slot).count();
+            u32::try_from(reached.saturating_sub(1)).ok()?
+        }
+        None => u32::try_from(slot - spell.level).ok()?,
+    };
+    Some((tag.dice, times))
 }
 
 /// Cantrip dice for this level, from "levels 5 ({@damage 2d10}), 11 (...)".
@@ -253,5 +305,55 @@ mod tests {
             json!(null),
         );
         assert_eq!(spell_check(&haste), None);
+    }
+
+    #[test]
+    fn a_list_of_levels_adds_dice_only_at_the_listed_levels() {
+        let list = spell(
+            1,
+            json!(["Deal {@damage 3d6} Fire damage."]),
+            json!([{"type": "entries", "entries": ["More: {@scaledamage 3d6|2,4,6,8|1d6}."]}]),
+        );
+        let at = |slot| higher_dice_at(&list, slot);
+        assert_eq!(at(2), Some(("1d6".into(), 0)));
+        assert_eq!(at(3), Some(("1d6".into(), 0)));
+        assert_eq!(at(4), Some(("1d6".into(), 1)));
+        assert_eq!(at(5), Some(("1d6".into(), 1)));
+        assert_eq!(at(9), Some(("1d6".into(), 3)));
+    }
+
+    #[test]
+    fn the_export_keeps_a_list_without_dice() {
+        let list = spell(
+            1,
+            json!(["Deal {@damage 3d6} Fire damage."]),
+            json!([{"type": "entries", "entries": ["More: {@scaledamage 3d6|2,4,6,8|1d6}."]}]),
+        );
+        assert_eq!(higher_dice(&list), None);
+        let range = spell(
+            1,
+            json!(["Deal {@damage 3d6} Fire damage."]),
+            json!([{"type": "entries", "entries": ["More: {@scaledamage 3d6|2-9|1d6}."]}]),
+        );
+        assert_eq!(higher_dice(&range).as_deref(), Some("1d6"));
+    }
+
+    #[test]
+    fn a_broken_tag_adds_nothing_and_does_not_panic() {
+        let text = |tag: &str| {
+            spell(
+                1,
+                json!(["Deal {@damage 3d6} Fire damage."]),
+                json!([{"type": "entries", "entries": [format!("More: {tag}.")]}]),
+            )
+        };
+        assert_eq!(
+            higher_dice_at(&text("{@scaledamage 3d6|two,four|1d6}"), 5),
+            None
+        );
+        assert_eq!(higher_dice_at(&text("{@scaledamage 3d6|2,4|}"), 5), None);
+        assert_eq!(higher_dice_at(&text("{@scaledamage |2-9|}"), 5), None);
+        assert!(!has_higher_dice(&text("{@scaledamage |2-9|}")));
+        assert!(!has_higher_dice(&text("{@scaledamage 3d6")));
     }
 }

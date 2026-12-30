@@ -135,6 +135,11 @@ pub struct Core {
     /// Whether the server keeps `conditions`. `false` for an older server,
     /// whose list is saved on this computer only.
     pub conditions_on_server: bool,
+    /// Exhaustion level, 0 to 6. "Exhaustion" is in `conditions` exactly when
+    /// this is above 0.
+    pub exhaustion: i32,
+    /// Whether the server keeps `exhaustion`. Same rule as conditions.
+    pub exhaustion_on_server: bool,
     /// spell_id of active concentration spell, `None` if not concentrating.
     pub concentrating_on: Option<i32>,
     /// Whether the server keeps `concentrating_on`. Same rule as conditions.
@@ -241,6 +246,8 @@ impl Core {
             char_resources: None,
             conditions: Vec::new(),
             conditions_on_server: false,
+            exhaustion: 0,
+            exhaustion_on_server: false,
             concentrating_on: None,
             concentration_on_server: false,
             char_spell_slots: Vec::new(),
@@ -913,28 +920,6 @@ impl Core {
         }
 
         results
-    }
-
-    /// Extract walk speed from race's `speed` JsonValue.
-    pub fn race_speed(&self) -> i32 {
-        let race = self
-            .active_character
-            .as_ref()
-            .and_then(|c| c.race_id)
-            .and_then(|rid| self.races.iter().find(|r| r.id == rid));
-
-        if let Some(r) = race {
-            // Speed can be a plain number or {"walk": 30, "fly": 50, ...}
-            if let Some(n) = r.speed.as_i64() {
-                return n as i32;
-            }
-            if let Some(obj) = r.speed.as_object()
-                && let Some(walk) = obj.get("walk").and_then(|v| v.as_i64())
-            {
-                return walk as i32;
-            }
-        }
-        30 // fallback
     }
 
     /// Helper to resolve feat / item / spell name

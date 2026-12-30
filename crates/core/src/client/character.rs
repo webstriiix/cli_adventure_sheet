@@ -552,29 +552,31 @@ impl ApiClient {
     }
 
     /// GET /characters/{id}/conditions. Servers before this endpoint answer 404.
-    pub async fn get_conditions(&self, character_id: Uuid) -> Result<Vec<String>, ApiError> {
+    pub async fn get_conditions(&self, character_id: Uuid) -> Result<ConditionsAnswer, ApiError> {
         let resp = self
             .auth_get(&format!("/characters/{character_id}/conditions"))
             .send()
             .await?;
         let body: ConditionsBody = self.handle_response(resp).await?;
-        Ok(body.conditions)
+        Ok(body.into())
     }
 
-    /// PUT /characters/{id}/conditions. The list sent replaces the saved one;
-    /// the list the server keeps is returned.
+    /// PUT /characters/{id}/conditions. The list and the Exhaustion level sent
+    /// replace the saved ones; what the server keeps is returned. Servers from
+    /// before the level answer without it.
     pub async fn put_conditions(
         &self,
         character_id: Uuid,
         conditions: &[String],
-    ) -> Result<Vec<String>, ApiError> {
+        exhaustion: i32,
+    ) -> Result<ConditionsAnswer, ApiError> {
         let resp = self
             .auth_put(&format!("/characters/{character_id}/conditions"))
-            .json(&json!({ "conditions": conditions }))
+            .json(&json!({ "conditions": conditions, "exhaustion": exhaustion }))
             .send()
             .await?;
         let body: ConditionsBody = self.handle_response(resp).await?;
-        Ok(body.conditions)
+        Ok(body.into())
     }
 
     /// GET /characters/{id}/concentration. Servers before this endpoint answer 404.
@@ -683,11 +685,30 @@ impl ApiClient {
     }
 }
 
+/// What the server keeps for a character's conditions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConditionsAnswer {
+    pub conditions: Vec<String>,
+    /// The Exhaustion level, when the server keeps it.
+    pub exhaustion: Option<i32>,
+}
+
 /// The body of `GET` and `PUT /characters/{id}/conditions`.
 #[derive(serde::Deserialize)]
 struct ConditionsBody {
     #[serde(default)]
     conditions: Vec<String>,
+    #[serde(default)]
+    exhaustion: Option<i32>,
+}
+
+impl From<ConditionsBody> for ConditionsAnswer {
+    fn from(body: ConditionsBody) -> Self {
+        Self {
+            conditions: body.conditions,
+            exhaustion: body.exhaustion,
+        }
+    }
 }
 
 /// The body of `GET` and `PUT /characters/{id}/concentration`.

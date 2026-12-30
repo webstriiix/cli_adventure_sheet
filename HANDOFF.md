@@ -4,16 +4,33 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
 
 ## Status
 
-- Versi terakhir: **0.14.0** (30 Des 2026), terbit di GitHub, AUR, dan Homebrew. Di
-  Chocolatey masih menunggu moderator.
-- `main` berisi 0.15.0, terbit setelah pemilik push tag `v0.15.0`. Isinya: pilihan level
-  slot saat melempar spell yang tumbuh dengan slot, serta condition dan konsentrasi yang
-  tersimpan di server lewat `GET` dan `PUT` `/characters/{id}/conditions` dan
-  `/characters/{id}/concentration`. Server yang belum punya endpoint itu (404) tetap
-  dipakai, dan keduanya disimpan di komputer saja.
+- Versi terakhir di GitHub, AUR, dan Homebrew: **0.15.0**. Di Chocolatey masih menunggu
+  moderator.
+- 0.15.0 berisi pilihan level slot saat melempar spell yang tumbuh dengan slot, serta
+  condition dan konsentrasi yang tersimpan di server lewat `GET` dan `PUT`
+  `/characters/{id}/conditions` dan `/characters/{id}/concentration`. Server yang belum
+  punya endpoint itu (404) tetap dipakai, dan keduanya disimpan di komputer saja.
+- Server online berjalan commit `5df9cda` (deploy 30 Des 2026, 16.20 WIB), yang sudah
+  menyimpan level Exhaustion.
+- `main` berisi 0.16.0, terbit setelah pemilik push tag `v0.16.0`.
+  Isinya:
+  - level Exhaustion 0 sampai 6, disimpan di server lewat `/characters/{id}/conditions`
+    (field `exhaustion`);
+  - memengaruhi d20 dan kecepatan menurut edisi: 2024 (class utama dari sumber `XPHB`)
+    memberi -2 per level pada setiap d20, 2014 memberi disadvantage bertingkat;
+  - istirahat panjang mengurangi satu level;
+  - tombol `K` di popup condition (atau klik kanan) menampilkan apa yang dilakukan
+    condition itu, sesuai edisi. Teksnya kalimat sendiri di
+    `crates/core/src/sheet/condition_text.rs`, bukan dari buku;
+  - speed di Core Stats: total dan rincian baris demi baris dari satu daftar di
+    `crates/core/src/sheet/speed.rs` (species, subrace, lineage, class, feat, armor
+    berat, Exhaustion, condition). `K` atau klik pada kotak SPEED membukanya. Efek
+    sementara seperti Bladesong belum dihitung;
+  - pilihan level slot untuk Flame Blade (2014), Spiritual Weapon (2014), dan Spirit
+    Shroud.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
-- 745 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- 804 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
@@ -25,8 +42,8 @@ Kekurangan yang diketahui:
 **Aturan dan sheet**
 - Dueling versi 2014 belum dihitung, karena tersimpan sebagai pilihan class, bukan feat.
 - Iron Mind belum menawarkan pilihan save kalau WIS sudah proficient.
-- Dadu: Exhaustion belum memengaruhi lemparan, karena levelnya belum disimpan. Spell yang
-  hanya naik di level slot tertentu (tag seperti "2,4,6") belum ditambah dadunya.
+- Exhaustion 2014 level 4 ke atas: HP maksimal hanya disebut di daftar efek. Angka HP dan
+  max HP di sheet tidak dibagi dua.
 - Fitur pasif class baru diuji lewat unit test, belum dengan karakter Barbarian atau Monk
   sungguhan.
 
@@ -78,6 +95,12 @@ Jangan diubah atau ditawarkan ulang tanpa diminta.
 - **Animasi:** `src/ui/fx.rs` membandingkan keadaan antar frame lalu mengubah buffer yang
   sudah jadi, jadi layar baru tidak perlu tahu soal animasi.
 - **Windows:** event tombol dilepas harus diabaikan, kalau tidak setiap ketikan jadi dobel.
+- **Speed:** semua bagian speed ada di `own_speed_parts` (`sheet/speed.rs`). `speed()`
+  menambah Exhaustion dan condition, `base_speed()` hanya bagian dari pilihan karakter.
+  Ekspor JSON, PDF, dan rincian speed terbang memakai `base_speed()` atau `other_speeds()`.
+  Syarat STR armor berat ditulis di `speed.rs` karena server tidak mengirimnya; ubah di
+  sana kalau aturan atau data berubah.
+- **Exhaustion:** nama "Exhaustion" ada di `conditions` tepat kalau level di atas 0.
 - **Dua format JSON:** format impor (`I`) tidak sama dengan format export untuk meja virtual
   (`x` lalu `j`), dan keduanya tidak saling bisa dibuka.
 - **Server tidur:** hosting gratis bisa menjawab 429 atau 502 berisi HTML. Pengenalannya ada

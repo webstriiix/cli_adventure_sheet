@@ -57,6 +57,12 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         render_picker_overlay(app, frame, area);
     }
 
+    // The details of a condition or of the speed, over what is open
+    if let Some((ref name, ref description)) = app.core_stats_detail_modal {
+        note_modal(app, frame, area);
+        render_action_detail_modal(name, description, app.content_scroll as u16, frame, area);
+    }
+
     // Render action detail modal if open
     if let Some((ref name, ref description)) = app.actions_detail_modal {
         note_modal(app, frame, area);
@@ -196,8 +202,13 @@ fn render_top_bar(app: &App, frame: &mut Frame, area: Rect) {
         },
         // Active conditions summary
         if !app.conditions.is_empty() {
+            let labels: Vec<String> = app
+                .conditions
+                .iter()
+                .map(|c| core_stats::condition_label(app, c))
+                .collect();
             Span::styled(
-                format!("  ⚠ {}", app.conditions.join(", ")),
+                format!("  ⚠ {}", labels.join(", ")),
                 Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
             )
         } else {
@@ -335,6 +346,19 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             Span::raw(" new line  "),
             Span::styled("Type", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" to write"),
+        ])
+    } else if app.picker_mode == PickerMode::ConditionPicker {
+        Line::from(vec![
+            Span::styled("Up/Down", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" select  "),
+            Span::styled("Enter", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" toggle  "),
+            Span::styled("K", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" details  "),
+            Span::styled("+/-", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" Exhaustion  "),
+            Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" close"),
         ])
     } else if app.picker_mode != PickerMode::None {
         Line::from(vec![
@@ -499,8 +523,11 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
 fn render_picker_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
     // Widen popup when item detail panel is open
     let detail_open = app.picker_mode == PickerMode::ItemPicker;
+    // The conditions list names the keys for Exhaustion, which need more room.
     let popup_width = if detail_open {
         (area.width.saturating_sub(4)).min(area.width)
+    } else if app.picker_mode == PickerMode::ConditionPicker {
+        72.min(area.width.saturating_sub(4))
     } else {
         50.min(area.width.saturating_sub(4))
     };
@@ -519,7 +546,9 @@ fn render_picker_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
         PickerMode::SpellPicker => " Add Spell ",
         PickerMode::FeatPicker => " Choose Feat ",
         PickerMode::AsiFeatChoice => " ASI / Feat Choice ",
-        PickerMode::ConditionPicker => " Conditions  [Enter] toggle  [Esc] close ",
+        PickerMode::ConditionPicker => {
+            " Conditions [Enter] toggle [K] details [+/-] Exhaustion [Esc] close "
+        }
         PickerMode::SubclassPicker => " Choose Subclass  [Enter] confirm  [Esc] cancel ",
         PickerMode::WeaponMasteryPicker => " Weapon Mastery  [Enter] confirm  [Esc] cancel ",
         PickerMode::None => "",
@@ -706,12 +735,18 @@ fn render_condition_picker(app: &App, frame: &mut Frame, area: Rect) {
             } else {
                 ("  ", Color::White)
             };
+            // The Exhaustion row shows its level, 0 included.
+            let text = if cond == "Exhaustion" {
+                format!("Exhaustion {}", app.exhaustion)
+            } else {
+                cond.to_string()
+            };
             ListItem::new(Line::from(vec![
                 Span::styled(
                     marker,
                     Style::default().fg(color).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(cond, Style::default().fg(color)),
+                Span::styled(text, Style::default().fg(color)),
             ]))
         })
         .collect();

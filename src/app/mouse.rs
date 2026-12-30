@@ -41,6 +41,8 @@ pub enum Click {
     /// Spell slots of a level, counted from 0.
     Slots(usize),
     Initiative,
+    /// The speed box: its details, with a right or left click.
+    Speed,
     Ability(usize),
     Save(usize),
     HitDice,
@@ -359,6 +361,7 @@ impl App {
                 }
             }
             Click::Initiative => self.start_roll(self.initiative_roll()),
+            Click::Speed => crate::app::events::sheet::open_speed_detail(self),
             Click::Ability(i) => self.roll_named(&format!("{} check", ABILITY_NAMES[i])),
             Click::Save(i) if self.editing_proficiencies => {
                 self.selected_ability_idx = i;
@@ -393,7 +396,12 @@ impl App {
             Click::HpAmount(amount) => self.add_to_hp_prompt(amount),
             Click::PickerRow(i) => {
                 self.picker_selected = i;
-                self.press(KeyCode::Enter);
+                // The right button shows what a condition does.
+                if right && self.picker_mode == PickerMode::ConditionPicker {
+                    self.press(KeyCode::Char('K'));
+                } else {
+                    self.press(KeyCode::Enter);
+                }
             }
             Click::MenuRow(i) => {
                 if let Some(menu) = &mut self.roll_menu {
@@ -443,6 +451,7 @@ impl App {
             || self.picker_mode != PickerMode::None
             || self.actions_detail_modal.is_some()
             || self.spell_detail_modal.is_some()
+            || self.core_stats_detail_modal.is_some()
             || self.inventory_item_detail_modal.is_some()
             || self.hp_prompt.is_some()
             || self.export_menu.is_some()

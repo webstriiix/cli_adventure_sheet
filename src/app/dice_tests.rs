@@ -32,6 +32,91 @@ fn app() -> App {
     app
 }
 
+#[test]
+fn the_exhaustion_row_of_the_conditions_takes_plus_minus_and_enter() {
+    use crate::app::ui_state::PickerMode;
+    use adventure_sheet_core::sheet::combat::ALL_CONDITIONS;
+
+    let row = |name: &str| ALL_CONDITIONS.iter().position(|c| *c == name).unwrap();
+    let mut app = app();
+    app.picker_mode = PickerMode::ConditionPicker;
+
+    app.picker_selected = row("Exhaustion");
+    press(&mut app, "++");
+    assert_eq!(app.exhaustion, 2);
+    press(&mut app, "-");
+    assert_eq!(app.exhaustion, 1);
+    press(&mut app, "\n");
+    assert_eq!(app.exhaustion, 0);
+    press(&mut app, "\n");
+    assert_eq!(app.exhaustion, 1);
+    press(&mut app, "-");
+    assert_eq!(app.exhaustion, 0);
+
+    // On another row the keys change nothing and are not typed into the search.
+    app.picker_selected = row("Poisoned");
+    press(&mut app, "++--");
+    assert_eq!(app.exhaustion, 0);
+    assert!(app.picker_search.is_empty());
+    assert!(app.conditions.is_empty());
+}
+
+fn press_key(app: &mut App, code: KeyCode) {
+    handle_sheet_key(app, KeyEvent::from(code));
+}
+
+#[test]
+fn k_opens_a_condition_and_only_closing_keys_close_it() {
+    use crate::app::ui_state::PickerMode;
+    use adventure_sheet_core::sheet::combat::ALL_CONDITIONS;
+
+    let row = ALL_CONDITIONS
+        .iter()
+        .position(|c| *c == "Poisoned")
+        .unwrap();
+    let mut app = app();
+    app.picker_mode = PickerMode::ConditionPicker;
+    app.picker_selected = row;
+
+    press(&mut app, "K");
+    let (title, body) = app.core_stats_detail_modal.clone().unwrap();
+    assert_eq!(title, "Poisoned (2014 rules)");
+    assert!(body.starts_with("• "));
+
+    // Down scrolls the text and leaves the list where it is.
+    press_key(&mut app, KeyCode::Down);
+    assert_eq!(app.content_scroll, 1);
+    assert_eq!(app.picker_selected, row);
+    assert!(app.core_stats_detail_modal.is_some());
+
+    // Any other key closes the text; the list stays open on the same row.
+    press(&mut app, "z");
+    assert!(app.core_stats_detail_modal.is_none());
+    assert_eq!(app.picker_selected, row);
+    assert_eq!(app.picker_mode, PickerMode::ConditionPicker);
+    assert!(app.picker_search.is_empty());
+
+    press(&mut app, "K");
+    press_key(&mut app, KeyCode::Esc);
+    assert!(app.core_stats_detail_modal.is_none());
+    assert_eq!(app.picker_mode, PickerMode::ConditionPicker);
+    press_key(&mut app, KeyCode::Esc);
+    assert_eq!(app.picker_mode, PickerMode::None);
+}
+
+#[test]
+fn letters_and_backspace_do_nothing_in_the_conditions_list() {
+    use crate::app::ui_state::PickerMode;
+
+    let mut app = app();
+    app.picker_mode = PickerMode::ConditionPicker;
+    app.picker_selected = 4;
+    press(&mut app, "zq");
+    press_key(&mut app, KeyCode::Backspace);
+    assert_eq!(app.picker_selected, 4);
+    assert!(app.picker_search.is_empty());
+}
+
 fn add_spell(app: &mut App, id: i32, name: &str, level: i32, text: &str) {
     app.all_spells.push(
         serde_json::from_value(json!({

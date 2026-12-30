@@ -333,6 +333,83 @@ fn a_spell_row_opens_its_slot_list_and_a_level_click_rolls_it() {
 }
 
 #[test]
+fn a_right_click_on_a_condition_shows_what_it_does() {
+    let mut table = Table::new();
+    table.click("CONDITIONS");
+    assert!(table.app.picker_mode == PickerMode::ConditionPicker);
+    table.right_click("Prone");
+    let row = adventure_sheet_core::sheet::combat::ALL_CONDITIONS
+        .iter()
+        .position(|c| *c == "Prone")
+        .unwrap();
+    assert_eq!(table.app.picker_selected, row);
+    let (title, _) = table.app.core_stats_detail_modal.clone().unwrap();
+    assert_eq!(title, "Prone (2014 rules)");
+    assert!(table.draw().contains("Standing up costs"));
+    // A click beside the text closes it, and the list stays open.
+    table.mouse(MouseEventKind::Down(MouseButton::Left), 0, 0);
+    assert!(table.app.core_stats_detail_modal.is_none());
+    assert!(table.app.picker_mode == PickerMode::ConditionPicker);
+    assert!(table.app.conditions.is_empty());
+}
+
+fn press(table: &mut Table, code: KeyCode) {
+    table.app.handle_event(Event::Key(KeyEvent::from(code)));
+    table.draw();
+}
+
+#[test]
+fn k_on_core_stats_opens_the_speed_and_only_closing_keys_close_it() {
+    let mut table = Table::new();
+    table.app.sidebar_focused = false;
+    press(&mut table, KeyCode::Char('K'));
+    let (title, body) = table.app.core_stats_detail_modal.clone().unwrap();
+    assert_eq!(title, "Speed: 30 ft");
+    assert!(body.contains("Total: 30 ft"), "{body}");
+
+    press(&mut table, KeyCode::Down);
+    assert_eq!(table.app.content_scroll, 1);
+    assert!(table.app.core_stats_detail_modal.is_some());
+
+    // The plus key closes the details and does not open the HP popup.
+    press(&mut table, KeyCode::Char('+'));
+    assert!(table.app.core_stats_detail_modal.is_none());
+    assert!(table.app.hp_prompt.is_none());
+
+    press(&mut table, KeyCode::Char('K'));
+    press(&mut table, KeyCode::Char('r'));
+    assert!(table.app.core_stats_detail_modal.is_none());
+    assert!(table.app.dice.is_none());
+}
+
+#[test]
+fn a_click_on_the_speed_box_opens_it_even_with_the_menu_focused() {
+    let mut table = Table::new();
+    table.app.sidebar_focused = true;
+    table.click("SPEED");
+    assert_eq!(
+        table
+            .app
+            .core_stats_detail_modal
+            .as_ref()
+            .map(|(t, _)| t.as_str()),
+        Some("Speed: 30 ft")
+    );
+}
+
+#[test]
+fn c_then_k_still_shows_the_condition() {
+    let mut table = Table::new();
+    table.app.sidebar_focused = false;
+    press(&mut table, KeyCode::Char('c'));
+    assert!(table.app.picker_mode == PickerMode::ConditionPicker);
+    press(&mut table, KeyCode::Char('K'));
+    let (title, _) = table.app.core_stats_detail_modal.clone().unwrap();
+    assert!(title.ends_with("rules)"), "{title}");
+    assert!(!title.starts_with("Speed"));
+}
+
+#[test]
 fn the_switch_for_animations_is_always_in_sight() {
     let mut table = Table::new();
     for width in [80, 120] {

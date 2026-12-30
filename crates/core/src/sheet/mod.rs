@@ -8,6 +8,7 @@ pub mod class_passives;
 #[cfg(test)]
 mod class_passives_tests;
 pub mod combat;
+pub mod condition_text;
 pub mod creature_size;
 pub mod details;
 pub mod dice;
@@ -16,6 +17,7 @@ pub mod feats;
 pub mod inventory;
 pub mod levelup;
 pub mod multiclass;
+pub mod speed;
 pub mod spells;
 pub mod table_file;
 pub mod temp_hp;

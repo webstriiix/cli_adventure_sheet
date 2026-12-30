@@ -44,6 +44,12 @@ pub struct FullCharacterCache {
     /// older server, whose list is kept on this computer only.
     #[serde(default)]
     pub conditions_on_server: bool,
+    /// Exhaustion level, 0 to 6. Also named in `conditions` when above 0.
+    #[serde(default)]
+    pub exhaustion: i32,
+    /// Whether `exhaustion` came from a server that keeps the level.
+    #[serde(default)]
+    pub exhaustion_on_server: bool,
     /// Spell the character concentrates on. Same rules as `conditions`.
     #[serde(default)]
     pub concentration: Option<i32>,
@@ -85,6 +91,19 @@ pub struct FullCharacterCache {
     pub weapon_masteries: Vec<String>,
     #[serde(default)]
     pub optional_features: Vec<crate::models::character::CharacterOptionalFeature>,
+}
+
+impl FullCharacterCache {
+    /// The Exhaustion level to use when the server does not say: the saved one,
+    /// but only while its list still names Exhaustion. Older saves may name it
+    /// without a level, which then counts as 1.
+    pub fn kept_exhaustion(&self) -> i32 {
+        if self.conditions.iter().any(|c| c == "Exhaustion") {
+            self.exhaustion.max(1)
+        } else {
+            0
+        }
+    }
 }
 
 /// The cached character list: the characters plus the total level per

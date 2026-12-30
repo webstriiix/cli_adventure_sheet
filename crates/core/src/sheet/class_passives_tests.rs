@@ -220,6 +220,8 @@ fn speed_follows_class_level_and_armor() {
     assert_eq!(core.speed(), 40);
     equip(&mut core, &[LEATHER]);
     assert_eq!(core.speed(), 40);
+    // With Strength 15 the heavy armor costs nothing; the penalty has its own test.
+    core.active_character.as_mut().unwrap().strength = 15;
     equip(&mut core, &[PLATE]);
     assert_eq!(core.speed(), 30);
 
@@ -234,6 +236,223 @@ fn speed_follows_class_level_and_armor() {
     assert_eq!(with("Ranger", 6, &[("Roving", tashas)]).speed(), 35);
     let new = "Your Speed goes up by 10 feet unless you have Heavy armor on.";
     assert_eq!(with("Ranger", 6, &[("Roving", new)]).speed(), 40);
+}
+
+/// A race with the given walking speed, as the compendium sends it (2024 book).
+fn race(name: &str, speed: serde_json::Value) -> crate::models::compendium::Race {
+    serde_json::from_value(json!({
+        "id": 1, "name": name, "source_id": 1, "source_slug": "XPHB", "size": ["M"],
+        "speed": speed, "ability_bonuses": [], "trait_tags": [],
+    }))
+    .unwrap()
+}
+
+fn of_race(core: &mut Core, race: crate::models::compendium::Race) {
+    core.races = vec![race];
+    core.active_character.as_mut().unwrap().race_id = Some(1);
+}
+
+fn wood(core: &mut Core, speed: serde_json::Value) {
+    core.subraces = vec![
+        serde_json::from_value(json!({
+            "id": 1, "name": "Wood", "source_id": 1, "race_id": 1, "speed": speed,
+        }))
+        .unwrap(),
+    ];
+    core.active_character.as_mut().unwrap().subrace_id = Some(1);
+}
+
+fn lineage(
+    level_1: &str,
+    level_3: Option<&str>,
+) -> crate::models::compendium::CharacterRaceLineageResponse {
+    serde_json::from_value(json!({
+        "id": 1, "character_id": uuid::Uuid::nil(), "race_lineage_id": 1,
+        "lineage_name": "Test Lineage", "lineage_type": "test",
+        "level_1_benefit": level_1, "level_3_benefit": level_3,
+        "selected_at": "2026-01-01T00:00:00Z",
+    }))
+    .unwrap()
+}
+
+fn has_line(core: &Core, line: &str) -> bool {
+    core.speed_description().lines().any(|l| l == line)
+}
+
+#[test]
+fn the_speed_parts_add_up_and_are_all_named() {
+    let mut core = with("Barbarian", 5, &[("Fast Movement", "")]);
+    of_race(&mut core, race("Goliath", json!(35)));
+    assert_eq!(core.speed(), 45);
+    take_feat(&mut core, "Speedy", "XPHB");
+    assert_eq!(core.speed(), 55);
+    assert!(has_line(&core, "Goliath: 35 ft"));
+    assert!(has_line(&core, "Fast Movement (Barbarian): +10 ft"));
+    assert!(has_line(&core, "Speedy (feat): +10 ft"));
+    assert!(has_line(&core, "Total: 55 ft"));
+}
+
+#[test]
+fn a_subrace_speed_wins_over_the_race_and_is_named() {
+    let mut core = hero();
+    of_race(&mut core, race("Elf", json!(30)));
+    wood(&mut core, json!(35));
+    assert_eq!(core.base_speed(), 35);
+    assert!(has_line(&core, "Elf (Wood): 35 ft"));
+}
+
+#[test]
+fn speed_as_text_or_as_an_object_is_read() {
+    let mut core = hero();
+    of_race(&mut core, race("Text", json!("30")));
+    assert_eq!(core.base_speed(), 30);
+    of_race(&mut core, race("Tiefling", json!({"fly": 30, "walk": 30})));
+    assert_eq!(core.base_speed(), 30);
+    assert_eq!(core.other_speeds(), [("Flying", 30)]);
+}
+
+#[test]
+fn a_subrace_flying_speed_wins_over_the_race() {
+    let mut core = hero();
+    of_race(&mut core, race("Tiefling", json!({"fly": 30, "walk": 30})));
+    wood(&mut core, json!({"fly": 40, "walk": 35}));
+    assert_eq!(core.base_speed(), 35);
+    assert_eq!(core.other_speeds(), [("Flying", 40)]);
+}
+
+#[test]
+fn a_lineage_raises_the_speed_and_never_lowers_it() {
+    let mut core = hero();
+    of_race(&mut core, race("Elf", json!(30)));
+    core.char_race_lineage = Some(lineage("Your Speed increases to 35 feet.", None));
+    assert_eq!(core.base_speed(), 35);
+    assert!(has_line(&core, "Test Lineage: raises it to 35 ft"));
+
+    of_race(&mut core, race("Elf", json!(40)));
+    assert_eq!(core.base_speed(), 40);
+}
+
+#[test]
+fn a_lineage_sentence_about_other_movement_or_reducing_counts_for_nothing() {
+    let mut core = hero();
+    of_race(&mut core, race("Elf", json!(30)));
+    core.char_race_lineage = Some(lineage(
+        "You can reduce your Speed by 10 feet. You have a Fly Speed equal to your Speed.",
+        None,
+    ));
+    assert_eq!(core.base_speed(), 30);
+    assert!(core.other_speeds().is_empty());
+}
+
+#[test]
+fn a_lineage_at_level_3_waits_for_that_level() {
+    let mut core = hero();
+    of_race(&mut core, race("Elf", json!(30)));
+    core.char_race_lineage = Some(lineage("", Some("Your Speed increases to 35 feet.")));
+    core.active_total_level = Some(2);
+    assert_eq!(core.base_speed(), 30);
+    core.active_total_level = Some(3);
+    assert_eq!(core.base_speed(), 35);
+}
+
+#[test]
+fn the_rogue_scout_and_the_boon_and_mark_feats_add_their_feet() {
+    let mut core = with("Rogue", 3, &[("Superior Mobility", "")]);
+    assert_eq!(core.speed(), 40);
+    assert!(has_line(&core, "Superior Mobility (Rogue): +10 ft"));
+
+    let mut core = hero();
+    take_feat(&mut core, "Boon of Speed", "XPHB");
+    assert_eq!(core.speed(), 60);
+    assert!(has_line(&core, "Boon of Speed (feat): +30 ft"));
+
+    let mut core = hero();
+    take_feat(&mut core, "Mark of Passage", "XPHB");
+    assert_eq!(core.speed(), 35);
+    assert!(has_line(&core, "Mark of Passage (feat): +5 ft"));
+}
+
+#[test]
+fn heavy_armor_needs_its_strength_or_costs_ten_feet() {
+    // Strength 12 in the hero.
+    let mut core = hero();
+    equip(&mut core, &[PLATE]);
+    assert_eq!(core.speed(), 20);
+    assert!(has_line(&core, "Plate Armor needs STR 15: -10 ft"));
+
+    core.active_character.as_mut().unwrap().strength = 15;
+    assert_eq!(core.speed(), 30);
+
+    equip(&mut core, &[("Chain Mail", "HA", 16)]);
+    core.active_character.as_mut().unwrap().strength = 12;
+    assert_eq!(core.speed(), 20);
+    core.active_character.as_mut().unwrap().strength = 13;
+    assert_eq!(core.speed(), 30);
+
+    equip(&mut core, &[("Mithral Chain Mail", "HA", 16)]);
+    core.active_character.as_mut().unwrap().strength = 12;
+    assert_eq!(core.speed(), 30);
+}
+
+#[test]
+fn the_2014_dwarf_is_not_held_back_by_heavy_armor() {
+    let mut core = hero();
+    of_race(&mut core, race("Dwarf", json!(30)));
+    core.races[0].source_slug = "PHB".into();
+    equip(&mut core, &[PLATE]);
+    assert_eq!(core.speed(), 30);
+}
+
+#[test]
+fn heavy_armor_says_which_movement_it_keeps_from_counting() {
+    let mut core = with("Barbarian", 5, &[("Fast Movement", "")]);
+    core.active_character.as_mut().unwrap().strength = 15;
+    equip(&mut core, &[PLATE]);
+    assert_eq!(core.speed(), 30);
+    assert!(has_line(
+        &core,
+        "Not counted: Fast Movement, because of heavy armor."
+    ));
+}
+
+#[test]
+fn stopping_conditions_make_the_speed_zero_and_the_base_stays() {
+    let mut core = hero();
+    core.conditions = vec!["Grappled".into()];
+    assert_eq!((core.speed(), core.base_speed()), (0, 30));
+
+    // Stunned stops movement only in the 2014 rules.
+    core.conditions = vec!["Stunned".into()];
+    assert_eq!(core.speed(), 0);
+    core.classes = vec![
+        serde_json::from_value(json!({
+            "id": 1, "name": "Fighter", "source_slug": "XPHB", "hit_die": 10,
+            "skill_choices": null, "starting_equipment": null,
+        }))
+        .unwrap(),
+    ];
+    core.active_class_id = 1;
+    assert_eq!(core.speed(), 30);
+}
+
+#[test]
+fn the_total_in_the_description_is_the_speed() {
+    let mut core = with("Barbarian", 5, &[("Fast Movement", "")]);
+    core.exhaustion = 2;
+    assert_eq!(core.speed(), 20);
+    assert!(has_line(&core, "Exhaustion 2: half"));
+    assert!(has_line(&core, "Total: 20 ft"));
+    assert_eq!(core.base_speed(), 40);
+}
+
+#[test]
+fn a_condition_that_stops_movement_stops_the_flying_speed_too() {
+    let mut core = hero();
+    of_race(&mut core, race("Tiefling", json!({"fly": 30, "walk": 30})));
+    core.conditions = vec!["Grappled".into()];
+    assert!(has_line(&core, "Flying: 0 ft"));
+    // The export keeps the flying speed as it is.
+    assert_eq!(core.other_speeds(), [("Flying", 30)]);
 }
 
 #[test]
