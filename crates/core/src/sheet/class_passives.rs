@@ -189,7 +189,7 @@ impl Core {
         let level = self.exhaustion;
         if level <= 0 {
             base
-        } else if self.exhaustion_2024() {
+        } else if self.sheet_uses_2024_rules() {
             (base - 5 * level).max(0)
         } else if level >= 5 {
             0
@@ -284,9 +284,9 @@ impl Core {
 
     // ── Exhaustion ─────────────────────────────────────────────────────────
 
-    /// Whether Exhaustion follows the 2024 rules. The primary class decides:
-    /// its source is the 2024 book, the same for every feature of it.
-    pub fn exhaustion_2024(&self) -> bool {
+    /// Whether the character plays by the 2024 rules, which change Exhaustion
+    /// and more. The primary class decides: its source is the 2024 book.
+    pub fn sheet_uses_2024_rules(&self) -> bool {
         self.primary_class()
             .is_some_and(|class| class.source_slug.eq_ignore_ascii_case("XPHB"))
     }
@@ -294,7 +294,7 @@ impl Core {
     /// The penalty of the Exhaustion level on every d20 roll in the 2024 rules,
     /// as a negative number. 0 in the other rules and without Exhaustion.
     pub fn exhaustion_d20_penalty(&self) -> i32 {
-        if self.exhaustion > 0 && self.exhaustion_2024() {
+        if self.exhaustion > 0 && self.sheet_uses_2024_rules() {
             -2 * self.exhaustion
         } else {
             0
@@ -309,7 +309,7 @@ impl Core {
             return String::new();
         }
         let mut parts: Vec<String> = Vec::new();
-        if self.exhaustion_2024() {
+        if self.sheet_uses_2024_rules() {
             parts.push(format!("d20 {}", self.exhaustion_d20_penalty()));
             parts.push(format!("speed -{} ft", 5 * level));
         } else {

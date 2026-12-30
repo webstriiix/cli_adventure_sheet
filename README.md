@@ -199,6 +199,7 @@ of each screen shows its own keys. The most useful ones:
 | Core Stats | `S` / `L` | Short rest / long rest |
 | Core Stats | `h`, `s` / `d`, `c` | Hit dice, death save success / failure, conditions |
 | Conditions | `+` / `-` | Exhaustion level up / down, on its row (0 to 6) |
+| Conditions | `K` or right click | What the selected condition does, in the rules of the character's edition |
 | Actions | `-` / `+` | Spend / recover a use |
 | Spells | `1`–`9`, `Shift` + `1`–`9` | Spend / recover a spell slot (US keyboard layout) |
 | Spells | `a`, `p`, `z` | Add, prepare, concentrate |

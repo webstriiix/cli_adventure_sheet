@@ -4,7 +4,33 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use adventure_sheet_core::sheet::combat::ALL_CONDITIONS;
 
+/// The description of the selected condition, opened with `K` or a right click.
+fn open_condition_detail(app: &mut App) {
+    let Some(&name) = ALL_CONDITIONS.get(app.picker_selected) else {
+        return;
+    };
+    let rules = if app.sheet_uses_2024_rules() {
+        "2024"
+    } else {
+        "2014"
+    };
+    let body = app.condition_description(name);
+    app.condition_detail_modal = Some((format!("{name} ({rules} rules)"), body));
+    app.content_scroll = 0;
+}
+
 pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
+    // While a description is open, Up/Down scroll it and any other key closes
+    // it. The conditions list stays open on the same row.
+    if app.condition_detail_modal.is_some() {
+        match key.code {
+            KeyCode::Up => app.content_scroll = app.content_scroll.saturating_sub(1),
+            KeyCode::Down => app.content_scroll += 1,
+            _ => app.condition_detail_modal = None,
+        }
+        return;
+    }
+
     match key.code {
         KeyCode::Esc => {
             app.picker_mode = PickerMode::None;
@@ -84,7 +110,11 @@ pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Backspace => {
-            if app.picker_mode != PickerMode::AsiFeatChoice {
+            // The conditions list has no search to delete from.
+            if !matches!(
+                app.picker_mode,
+                PickerMode::AsiFeatChoice | PickerMode::ConditionPicker
+            ) {
                 app.picker_search.pop();
                 app.picker_selected = 0;
             }
@@ -117,6 +147,15 @@ pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
                 // Ctrl+K toggles item detail in picker (existing behavior)
             }
         }
+        KeyCode::Char('K') | KeyCode::Char('k')
+            if app.picker_mode == PickerMode::ConditionPicker
+                && (key.code == KeyCode::Char('K')
+                    || key.modifiers.contains(KeyModifiers::SHIFT)) =>
+        {
+            open_condition_detail(app);
+        }
+        // The conditions list has no search: other letters do nothing.
+        KeyCode::Char(_) if app.picker_mode == PickerMode::ConditionPicker => {}
         KeyCode::Char(c) if app.picker_mode != PickerMode::AsiFeatChoice => {
             app.picker_search.push(c);
             app.picker_selected = 0;

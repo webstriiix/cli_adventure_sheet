@@ -333,6 +333,27 @@ fn a_spell_row_opens_its_slot_list_and_a_level_click_rolls_it() {
 }
 
 #[test]
+fn a_right_click_on_a_condition_shows_what_it_does() {
+    let mut table = Table::new();
+    table.click("CONDITIONS");
+    assert!(table.app.picker_mode == PickerMode::ConditionPicker);
+    table.right_click("Prone");
+    let row = adventure_sheet_core::sheet::combat::ALL_CONDITIONS
+        .iter()
+        .position(|c| *c == "Prone")
+        .unwrap();
+    assert_eq!(table.app.picker_selected, row);
+    let (title, _) = table.app.condition_detail_modal.clone().unwrap();
+    assert_eq!(title, "Prone (2014 rules)");
+    assert!(table.draw().contains("Standing up costs"));
+    // A click beside the text closes it, and the list stays open.
+    table.mouse(MouseEventKind::Down(MouseButton::Left), 0, 0);
+    assert!(table.app.condition_detail_modal.is_none());
+    assert!(table.app.picker_mode == PickerMode::ConditionPicker);
+    assert!(table.app.conditions.is_empty());
+}
+
+#[test]
 fn the_switch_for_animations_is_always_in_sight() {
     let mut table = Table::new();
     for width in [80, 120] {

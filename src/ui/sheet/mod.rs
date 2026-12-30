@@ -57,6 +57,12 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         render_picker_overlay(app, frame, area);
     }
 
+    // The description of a condition, over the conditions list
+    if let Some((ref name, ref description)) = app.condition_detail_modal {
+        note_modal(app, frame, area);
+        render_action_detail_modal(name, description, app.content_scroll as u16, frame, area);
+    }
+
     // Render action detail modal if open
     if let Some((ref name, ref description)) = app.actions_detail_modal {
         note_modal(app, frame, area);
@@ -341,6 +347,19 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
             Span::styled("Type", Style::default().add_modifier(Modifier::BOLD)),
             Span::raw(" to write"),
         ])
+    } else if app.picker_mode == PickerMode::ConditionPicker {
+        Line::from(vec![
+            Span::styled("Up/Down", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" select  "),
+            Span::styled("Enter", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" toggle  "),
+            Span::styled("K", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" details  "),
+            Span::styled("+/-", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" Exhaustion  "),
+            Span::styled("Esc", Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(" close"),
+        ])
     } else if app.picker_mode != PickerMode::None {
         Line::from(vec![
             Span::styled("Type", Style::default().add_modifier(Modifier::BOLD)),
@@ -508,7 +527,7 @@ fn render_picker_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
     let popup_width = if detail_open {
         (area.width.saturating_sub(4)).min(area.width)
     } else if app.picker_mode == PickerMode::ConditionPicker {
-        62.min(area.width.saturating_sub(4))
+        72.min(area.width.saturating_sub(4))
     } else {
         50.min(area.width.saturating_sub(4))
     };
@@ -527,7 +546,9 @@ fn render_picker_overlay(app: &mut App, frame: &mut Frame, area: Rect) {
         PickerMode::SpellPicker => " Add Spell ",
         PickerMode::FeatPicker => " Choose Feat ",
         PickerMode::AsiFeatChoice => " ASI / Feat Choice ",
-        PickerMode::ConditionPicker => " Conditions [Enter] toggle [+/-] Exhaustion [Esc] close ",
+        PickerMode::ConditionPicker => {
+            " Conditions [Enter] toggle [K] details [+/-] Exhaustion [Esc] close "
+        }
         PickerMode::SubclassPicker => " Choose Subclass  [Enter] confirm  [Esc] cancel ",
         PickerMode::WeaponMasteryPicker => " Weapon Mastery  [Enter] confirm  [Esc] cancel ",
         PickerMode::None => "",

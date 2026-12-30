@@ -337,7 +337,7 @@ impl Core {
     /// Whether Exhaustion gives disadvantage on this roll. The 2014 rules only:
     /// checks from level 1, attacks and saves from level 3.
     fn exhaustion_disadvantage(&self, roll: ConditionRoll) -> bool {
-        if self.exhaustion_2024() {
+        if self.sheet_uses_2024_rules() {
             return false;
         }
         let from = match roll {

@@ -11,10 +11,15 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
   tersimpan di server lewat `GET` dan `PUT` `/characters/{id}/conditions` dan
   `/characters/{id}/concentration`. Server yang belum punya endpoint itu (404) tetap
   dipakai, dan keduanya disimpan di komputer saja.
-- Branch `feat/exhaustion-level` berisi 0.16.0, belum di-merge. Isinya: level Exhaustion 0 sampai 6, disimpan di server lewat
-  `/characters/{id}/conditions` (field `exhaustion`), dan memengaruhi d20 serta kecepatan
-  menurut edisi: 2024 (class utama dari sumber `XPHB`) memberi -2 per level pada setiap d20,
-  2014 memberi disadvantage bertingkat. Istirahat panjang mengurangi satu level.
+- Branch `feat/exhaustion-level` berisi 0.16.0, belum di-merge. Isinya:
+  - level Exhaustion 0 sampai 6, disimpan di server lewat `/characters/{id}/conditions`
+    (field `exhaustion`);
+  - memengaruhi d20 dan kecepatan menurut edisi: 2024 (class utama dari sumber `XPHB`)
+    memberi -2 per level pada setiap d20, 2014 memberi disadvantage bertingkat;
+  - istirahat panjang mengurangi satu level;
+  - tombol `K` di popup condition (atau klik kanan) menampilkan apa yang dilakukan
+    condition itu, sesuai edisi. Teksnya kalimat sendiri di
+    `crates/core/src/sheet/condition_text.rs`, bukan dari buku.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
 - 745 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).

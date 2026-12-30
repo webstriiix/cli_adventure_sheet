@@ -56,7 +56,7 @@ fn exhaustion_does_not_change_the_printed_sheet() {
         ];
         core.active_class_id = 1;
         core.active_character = Some(crate::models::character::Character::default());
-        assert_eq!(core.exhaustion_2024(), source == "XPHB", "{source}");
+        assert_eq!(core.sheet_uses_2024_rules(), source == "XPHB", "{source}");
         let before = pages(&core);
         let speed_before = core.speed_lines();
         core.exhaustion = 3;

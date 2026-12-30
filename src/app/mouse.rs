@@ -393,7 +393,12 @@ impl App {
             Click::HpAmount(amount) => self.add_to_hp_prompt(amount),
             Click::PickerRow(i) => {
                 self.picker_selected = i;
-                self.press(KeyCode::Enter);
+                // The right button shows what a condition does.
+                if right && self.picker_mode == PickerMode::ConditionPicker {
+                    self.press(KeyCode::Char('K'));
+                } else {
+                    self.press(KeyCode::Enter);
+                }
             }
             Click::MenuRow(i) => {
                 if let Some(menu) = &mut self.roll_menu {
@@ -443,6 +448,7 @@ impl App {
             || self.picker_mode != PickerMode::None
             || self.actions_detail_modal.is_some()
             || self.spell_detail_modal.is_some()
+            || self.condition_detail_modal.is_some()
             || self.inventory_item_detail_modal.is_some()
             || self.hp_prompt.is_some()
             || self.export_menu.is_some()
