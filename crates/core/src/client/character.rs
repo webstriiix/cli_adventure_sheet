@@ -551,6 +551,58 @@ impl ApiClient {
         self.handle_response(resp).await
     }
 
+    /// GET /characters/{id}/conditions. Servers before this endpoint answer 404.
+    pub async fn get_conditions(&self, character_id: Uuid) -> Result<Vec<String>, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{character_id}/conditions"))
+            .send()
+            .await?;
+        let body: ConditionsBody = self.handle_response(resp).await?;
+        Ok(body.conditions)
+    }
+
+    /// PUT /characters/{id}/conditions. The list sent replaces the saved one;
+    /// the list the server keeps is returned.
+    pub async fn put_conditions(
+        &self,
+        character_id: Uuid,
+        conditions: &[String],
+    ) -> Result<Vec<String>, ApiError> {
+        let resp = self
+            .auth_put(&format!("/characters/{character_id}/conditions"))
+            .json(&json!({ "conditions": conditions }))
+            .send()
+            .await?;
+        let body: ConditionsBody = self.handle_response(resp).await?;
+        Ok(body.conditions)
+    }
+
+    /// GET /characters/{id}/concentration. Servers before this endpoint answer 404.
+    pub async fn get_concentration(&self, character_id: Uuid) -> Result<Option<i32>, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{character_id}/concentration"))
+            .send()
+            .await?;
+        let body: ConcentrationBody = self.handle_response(resp).await?;
+        Ok(body.spell_id)
+    }
+
+    /// PUT /characters/{id}/concentration. `None` is sent as `null`, which stops
+    /// the concentration; the spell the server kept is returned.
+    pub async fn put_concentration(
+        &self,
+        character_id: Uuid,
+        spell_id: Option<i32>,
+    ) -> Result<Option<i32>, ApiError> {
+        let resp = self
+            .auth_put(&format!("/characters/{character_id}/concentration"))
+            .json(&json!({ "spell_id": spell_id }))
+            .send()
+            .await?;
+        let body: ConcentrationBody = self.handle_response(resp).await?;
+        Ok(body.spell_id)
+    }
+
     pub async fn patch_resource_uses(
         &self,
         character_id: Uuid,
@@ -629,6 +681,20 @@ impl ApiClient {
             .await?;
         self.handle_empty_response(resp).await
     }
+}
+
+/// The body of `GET` and `PUT /characters/{id}/conditions`.
+#[derive(serde::Deserialize)]
+struct ConditionsBody {
+    #[serde(default)]
+    conditions: Vec<String>,
+}
+
+/// The body of `GET` and `PUT /characters/{id}/concentration`.
+#[derive(serde::Deserialize)]
+struct ConcentrationBody {
+    #[serde(default)]
+    spell_id: Option<i32>,
 }
 
 /// Percent-encodes every byte except ASCII letters, digits, `-`, `_`, `.` and

@@ -513,6 +513,10 @@ impl Core {
             })
             .collect();
         saved.resource_pools = self.resource_pools.clone();
+        saved.conditions = self.conditions.clone();
+        saved.conditions_on_server = self.conditions_on_server;
+        saved.concentration = self.concentrating_on;
+        saved.concentration_on_server = self.concentration_on_server;
         if let (Some(actions), Some(now)) = (&mut saved.actions, &self.char_actions) {
             for action in &mut actions.limited_use {
                 if let Some(now) = now.limited_use.iter().find(|a| a.name == action.name) {
@@ -688,6 +692,8 @@ pub(crate) async fn fetch_sheet(
         masteries,
         optional_features,
         resource_pools,
+        conditions,
+        concentration,
     ) = tokio::join!(
         client.get_character(id),
         client.get_character_classes(id),
@@ -704,9 +710,25 @@ pub(crate) async fn fetch_sheet(
         client.get_weapon_masteries(id),
         client.get_character_optional_features(id),
         client.get_resource_pools(id),
+        client.get_conditions(id),
+        client.get_concentration(id),
     );
     let character = character?;
     let saved = saved.unwrap_or_default();
+
+    // 404 means an older server that does not keep conditions: the saved list
+    // is the only one there is. Another failure keeps what was saved.
+    let (conditions, conditions_on_server) = match conditions {
+        Ok(list) => (list, true),
+        Err(ApiError::Api { status: 404, .. }) => (saved.conditions.clone(), false),
+        Err(_) => (saved.conditions.clone(), saved.conditions_on_server),
+    };
+    // The same rule for concentration: 404 is an older server, not a stop.
+    let (concentration, concentration_on_server) = match concentration {
+        Ok(spell) => (spell, true),
+        Err(ApiError::Api { status: 404, .. }) => (saved.concentration, false),
+        Err(_) => (saved.concentration, saved.concentration_on_server),
+    };
 
     // The sheet response carries the authoritative total level and
     // proficiency bonus; XP says nothing about the real level.
@@ -812,6 +834,10 @@ pub(crate) async fn fetch_sheet(
             Err(ApiError::Api { status: 404, .. }) => None,
             Err(_) => saved.resource_pools,
         },
+        conditions,
+        conditions_on_server,
+        concentration,
+        concentration_on_server,
         spellcasting_slots: spellcasting_slots.ok().or(saved.spellcasting_slots),
         weapon_masteries: match masteries {
             Ok(masteries) => masteries

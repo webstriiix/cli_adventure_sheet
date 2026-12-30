@@ -104,6 +104,11 @@ impl Core {
         self.char_actions = cache.actions;
         self.spent_uses = self.storage.load_spent_uses(c.id);
         self.resource_pools = cache.resource_pools;
+        // Always this character's own list, never the one of the sheet before.
+        self.conditions = cache.conditions;
+        self.conditions_on_server = cache.conditions_on_server;
+        self.concentrating_on = cache.concentration;
+        self.concentration_on_server = cache.concentration_on_server;
         self.char_resources = cache.resources;
         self.class_detail = cache.class_detail;
 

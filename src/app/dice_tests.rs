@@ -307,6 +307,8 @@ fn v_switches_a_versatile_weapon_between_one_and_two_hands() {
     app.sheet_tab = SheetTab::Actions;
     press(&mut app, "r\n");
     assert_eq!(request(&app).title, "Longsword attack");
+    // A natural 20 would offer critical damage instead of "d".
+    app.dice.as_mut().unwrap().tray.dice[0].final_value = 10;
     assert_eq!(
         request(&app).two_handed.as_ref().unwrap().expr(false),
         "1d10-1"
@@ -346,6 +348,8 @@ fn d_rolls_the_two_handed_die_and_critical_doubles_it() {
     equip_weapon(&mut hit, "Longsword", "1d8", Some("1d10"), &["V|XPHB"]);
     hit.sheet_tab = SheetTab::Actions;
     press(&mut hit, "r\n");
+    // A natural 20 would offer critical damage instead of "d".
+    hit.dice.as_mut().unwrap().tray.dice[0].final_value = 10;
     press(&mut hit, "vd\n");
     assert_eq!(request(&hit).title, "Longsword two-handed damage");
     let dice = hit.dice.as_ref().unwrap();
