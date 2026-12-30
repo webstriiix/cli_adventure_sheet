@@ -830,39 +830,10 @@ pub fn build_edit_plan(baseline: &EditBaseline, b: &BuilderState) -> SubmissionP
     let base_classes = baseline_class_entries(baseline);
     let entries = live_class_entries(b);
 
-    // ── 0. Shrinks first: removed classes, then lowered levels ──
-    // The backend drops everything above a lowered level (ASIs, feats,
-    // masteries, HP) and deletes removed classes, so these run before the
-    // name change and before any level-up or new class.
-    for base in &base_classes {
-        if !entries.iter().any(|e| e.class_id == base.class_id) {
-            let name = if base.class_name.is_empty() {
-                format!("class {}", base.class_id)
-            } else {
-                base.class_name.clone()
-            };
-            steps.push(PlanStep::new(
-                format!("remove class {name}"),
-                Method::Delete,
-                format!("/characters/{{id}}/classes/{}", base.class_id),
-                json!(null),
-            ));
-        }
-    }
-    for e in &entries {
-        if let Some(base) = base_classes.iter().find(|c| c.class_id == e.class_id)
-            && e.level < base.level
-        {
-            steps.push(PlanStep::new(
-                format!("lower class {} to level {}", e.class_id, e.level),
-                Method::Post,
-                format!("/characters/{{id}}/classes/{}/level-down", e.class_id),
-                json!({ "level": e.level }),
-            ));
-        }
-    }
-
-    // ── a. Character row: name and `:language` grant picks ──
+    // ── 0. Character row: name and `:language` grant picks ──
+    // It goes first and carries the baseline max and current HP. The backend
+    // lowers max HP itself when a level goes down or a class is removed, so a
+    // later PUT would send the old numbers back and undo that.
     let mut merged_languages = baseline.character.languages.clone().unwrap_or_default();
     let before_languages = merged_languages.len();
     for (gk, picks) in &b.grant_choices {
@@ -890,6 +861,38 @@ pub fn build_edit_plan(baseline: &EditBaseline, b: &BuilderState) -> SubmissionP
             "/characters/{id}",
             serde_json::to_value(&req).unwrap_or_default(),
         ));
+    }
+
+    // ── a. Shrinks: removed classes, then lowered levels ──
+    // The backend drops everything above a lowered level (ASIs, feats,
+    // masteries, HP) and deletes removed classes. These run after the
+    // character row, and before any level-up or new class.
+    for base in &base_classes {
+        if !entries.iter().any(|e| e.class_id == base.class_id) {
+            let name = if base.class_name.is_empty() {
+                format!("class {}", base.class_id)
+            } else {
+                base.class_name.clone()
+            };
+            steps.push(PlanStep::new(
+                format!("remove class {name}"),
+                Method::Delete,
+                format!("/characters/{{id}}/classes/{}", base.class_id),
+                json!(null),
+            ));
+        }
+    }
+    for e in &entries {
+        if let Some(base) = base_classes.iter().find(|c| c.class_id == e.class_id)
+            && e.level < base.level
+        {
+            steps.push(PlanStep::new(
+                format!("lower class {} to level {}", e.class_id, e.level),
+                Method::Post,
+                format!("/characters/{{id}}/classes/{}/level-down", e.class_id),
+                json!({ "level": e.level }),
+            ));
+        }
     }
 
     // ── b. Classes: level-ups, PATCH for decreases / subclass changes, new classes ──
@@ -2375,6 +2378,30 @@ mod edit_plan_tests {
                 (Method::Post, "/characters/{id}/classes/28/level-down"),
             ]
         );
+    }
+
+    #[test]
+    fn lowering_a_level_while_renaming_sends_the_baseline_hp_first() {
+        let base_b = live(vec![entry(28, "Wizard", 5, Some(133))]);
+        let mut baseline = baseline_of(&base_b);
+        baseline.character.max_hp = 33;
+        let mut b = live(vec![entry(28, "Wizard", 3, Some(133))]);
+        b.name.set_value("Biru Renamed");
+
+        let p = build_edit_plan(&baseline, &b);
+        let put = p
+            .steps
+            .iter()
+            .position(|s| s.method == Method::Put && s.path == "/characters/{id}")
+            .expect("the rename is a PUT");
+        let down = p
+            .steps
+            .iter()
+            .position(|s| s.path.ends_with("/level-down"))
+            .expect("the level goes down");
+        assert!(put < down, "{:?}", p.steps);
+        assert_eq!(p.steps[put].body["max_hp"], 33);
+        assert_eq!(p.steps[put].body["name"], "Biru Renamed");
     }
 
     #[test]
