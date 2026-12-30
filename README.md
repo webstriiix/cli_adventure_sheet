@@ -187,6 +187,7 @@ of each screen shows its own keys. The most useful ones:
 | Skills, Actions, Spells | `r` | Roll the selected row |
 | Skills, Actions, Spells | `A` / `S` / `N` | Roll the selected row with advantage / disadvantage / neither |
 | Roll list | `Tab` / `Shift` + `Tab` | Change the mode of every d20 roll: auto, advantage, disadvantage, neither |
+| Spells, Actions | `r` on a spell | If a higher slot adds dice and you have several slot levels, pick one in the list; `1`–`9` rolls at that level |
 | Dice | `Enter`, `Esc` | Skip the animation, close |
 | Dice | `r`, `a` / `s` / `n` | Roll again, with advantage / disadvantage / neither |
 | Dice | `d` / `c` | Roll the damage of an attack / of a critical hit |

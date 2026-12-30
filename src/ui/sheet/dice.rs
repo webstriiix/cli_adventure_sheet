@@ -217,6 +217,63 @@ fn sum(dice: &DiceTray) -> Vec<Span<'static>> {
     spans
 }
 
+/// The slot levels a spell can be cast with, one line each.
+pub fn render_slots(app: &App, frame: &mut Frame, area: Rect) {
+    let Some(menu) = &app.slot_menu else { return };
+    // One line for each level and one for the keys. A list too long for the
+    // screen scrolls, with the keys and the arrows.
+    let height = menu.options.len() as u16 + 3;
+    let inner = popup(app, frame, area, (54, height), &menu.title);
+    let [list, keys] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+
+    let items: Vec<ListItem> = menu
+        .options
+        .iter()
+        .map(|(choice, request)| {
+            let damage = match &request.kind {
+                RollKind::Damage(damage) => Some(damage),
+                _ => request.damage.as_ref(),
+            };
+            let damage = damage
+                .map(|d| format!("{} {}", d.expr(false), d.kind))
+                .unwrap_or_default();
+            let kind = if choice.pact { "pact slots" } else { "slots" };
+            let text = format!(
+                "Level {:<3} {:<16} {}/{} {kind}",
+                choice.level,
+                damage.trim_end(),
+                choice.left,
+                choice.max
+            );
+            ListItem::new(text).style(Style::default().fg(Color::White))
+        })
+        .collect();
+
+    let mut state = ListState::default().with_selected(Some(menu.selected));
+    let list_widget = List::new(items)
+        .highlight_style(bold(Color::Yellow))
+        .highlight_symbol(" > ");
+    frame.render_stateful_widget(list_widget, list, &mut state);
+    // A click rolls at that level, as the digit does.
+    app.mouse.add_rows(
+        list,
+        state.offset(),
+        menu.options.len(),
+        Some(menu.selected),
+        |i| {
+            let level = menu.options[i].0.level.clamp(0, 9) as u8;
+            Click::Key(KeyCode::Char(char::from(b'0' + level)))
+        },
+    );
+
+    let mut line = vec![Span::raw("  ")];
+    line.extend(key("Up/Down", "select"));
+    line.extend(key("Enter", "roll"));
+    line.extend(key("Esc", "close"));
+    frame.render_widget(Paragraph::new(Line::from(line)), keys);
+    app.mouse.add_hints(frame.buffer_mut(), keys);
+}
+
 pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
     let Some(menu) = &app.roll_menu else { return };
     let mode = match menu.mode {

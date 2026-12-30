@@ -23,8 +23,8 @@ Kekurangan yang diketahui:
 **Aturan dan sheet**
 - Dueling versi 2014 belum dihitung, karena tersimpan sebagai pilihan class, bukan feat.
 - Iron Mind belum menawarkan pilihan save kalau WIS sudah proficient.
-- Dadu: belum ada spell upcast. Exhaustion belum memengaruhi lemparan, karena levelnya belum
-  disimpan.
+- Dadu: Exhaustion belum memengaruhi lemparan, karena levelnya belum disimpan. Spell yang
+  hanya naik di level slot tertentu (tag seperti "2,4,6") belum ditambah dadunya.
 - Fitur pasif class baru diuji lewat unit test, belum dengan karakter Barbarian atau Monk
   sungguhan.
 

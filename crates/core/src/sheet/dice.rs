@@ -8,7 +8,9 @@ use crate::models::UpdateCharacterRequest;
 use crate::models::character::CharacterSpell;
 use crate::models::rules::{ABILITY_NAMES, SKILLS, format_modifier};
 use crate::sheet::actions_view::{AttackRow, FeatureRow};
-use crate::utils::spell_info::{SpellCheck, adds_spell_modifier, spell_check, spell_effect};
+use crate::utils::spell_info::{
+    SpellCheck, adds_spell_modifier, higher_dice, spell_check, spell_effect,
+};
 
 /// Dice and a flat bonus with what they stand for, e.g. "2d6+3 Slashing".
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +61,31 @@ impl DamageRoll {
 
     pub fn plus(mut self, bonus: i32) -> Self {
         self.flat += bonus;
+        self
+    }
+
+    /// `more` added `times` over, with its dice and its flat number, e.g. "1d6"
+    /// or "5". A die of the same size is counted with the dice already there, so
+    /// 8d6 with 2x 1d6 is 10d6, and "5" twice adds 10. Text without dice or a
+    /// number is left as it is.
+    pub fn with_more(mut self, more: &str, times: u32) -> Self {
+        let times_flat = i32::try_from(times).unwrap_or(0);
+        match DamageRoll::from_text(more) {
+            Some(more) => {
+                for (count, sides) in more.dice {
+                    match self.dice.iter_mut().find(|(_, same)| *same == sides) {
+                        Some((have, _)) => *have += count * times,
+                        None => self.dice.push((count * times, sides)),
+                    }
+                }
+                self.flat += more.flat * times_flat;
+            }
+            None => {
+                if let Ok(flat) = more.trim().parse::<i32>() {
+                    self.flat += flat * times_flat;
+                }
+            }
+        }
         self
     }
 
@@ -267,6 +294,17 @@ impl RollRequest {
     }
 }
 
+/// A level of spell slot that a spell can be cast with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotChoice {
+    pub level: i32,
+    /// Slots left at this level. Casting a roll does not use one.
+    pub left: i32,
+    pub max: i32,
+    /// Pact Magic slots, which a Warlock has at one level only.
+    pub pact: bool,
+}
+
 /// The d20 rolls that conditions change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ConditionRoll {
@@ -379,8 +417,87 @@ impl Core {
         ))
     }
 
-    /// The attack roll or the damage of one of the character's spells.
+    /// The levels of slot a spell can be cast with, lowest first. Empty when a
+    /// higher level adds nothing (a cantrip, or a spell without `higher_dice`), or
+    /// when the character has no slot for it.
+    pub fn slot_choices(&self, spell_id: i32) -> Vec<SlotChoice> {
+        let Some(spell) = self.all_spells.iter().find(|s| s.id == spell_id) else {
+            return Vec::new();
+        };
+        if spell.level < 1 || higher_dice(spell).is_none() {
+            return Vec::new();
+        }
+        let mut choices: Vec<SlotChoice> = (spell.level..=9)
+            .filter_map(|level| {
+                let index = level as usize - 1;
+                let max: i32 = self.spell_slots_max_for_slot(index).into();
+                let used: i32 = self.spell_slots_used[index].into();
+                (max > 0).then(|| SlotChoice {
+                    level,
+                    left: (max - used).max(0),
+                    max,
+                    pact: false,
+                })
+            })
+            .collect();
+        if let Some(pact) = self
+            .pact_magic()
+            .filter(|pact| pact.slot_level >= spell.level)
+            && !choices.iter().any(|c| c.level == pact.slot_level)
+        {
+            choices.push(SlotChoice {
+                level: pact.slot_level,
+                left: (pact.max - pact.expended).max(0),
+                max: pact.max,
+                pact: true,
+            });
+        }
+        choices.sort_by_key(|c| c.level);
+        choices
+    }
+
+    /// The roll of a spell cast with a slot of `level`. A higher level adds the
+    /// spell's dice once for every level above its own. Nothing else changes.
+    pub fn upcast(&self, mut request: RollRequest, spell_id: i32, level: i32) -> RollRequest {
+        let Some(spell) = self.all_spells.iter().find(|s| s.id == spell_id) else {
+            return request;
+        };
+        let Some(more) = higher_dice(spell) else {
+            return request;
+        };
+        let Ok(times) = u32::try_from(level - spell.level) else {
+            return request;
+        };
+        if spell.level < 1 || times == 0 {
+            return request;
+        }
+        if let RollKind::Damage(damage) = &mut request.kind {
+            *damage = damage.clone().with_more(&more, times);
+        }
+        if let Some(damage) = &mut request.damage {
+            *damage = damage.clone().with_more(&more, times);
+        }
+        request.title = format!("{} (level {level})", request.title);
+        request
+    }
+
+    /// The roll of one of the character's spells, cast with its lowest slot. A
+    /// spell with no slot to use is rolled at its own level.
     pub fn spell_roll(&self, entry: &CharacterSpell) -> Result<RollRequest, String> {
+        match self.slot_choices(entry.spell_id).first() {
+            Some(choice) => self.spell_roll_at(entry, choice.level),
+            None => self.spell_base_roll(entry),
+        }
+    }
+
+    /// The roll of one of the character's spells, cast with a slot of `level`.
+    pub fn spell_roll_at(&self, entry: &CharacterSpell, level: i32) -> Result<RollRequest, String> {
+        let base = self.spell_base_roll(entry)?;
+        Ok(self.upcast(base, entry.spell_id, level))
+    }
+
+    /// The roll of one of the character's spells at its own level.
+    pub fn spell_base_roll(&self, entry: &CharacterSpell) -> Result<RollRequest, String> {
         let spell = self
             .all_spells
             .iter()
@@ -906,6 +1023,111 @@ mod tests {
         let attack = core.attack_roll(&row).unwrap();
         assert_eq!(attack.two_handed, None);
         assert_eq!(attack.active_damage().unwrap().expr(false), "1d8+1");
+    }
+
+    /// A spell of `level` that deals 2d6 and one more 1d6 per level above it.
+    fn blast(level: i32, higher: serde_json::Value) -> crate::models::compendium::Spell {
+        use serde_json::json;
+        serde_json::from_value(json!({
+            "id": 7, "name": "Test Blast", "source_id": 1, "level": level, "school": "V",
+            "entries": ["Deal {@damage 2d6} Fire damage."], "entries_higher_lvl": higher,
+        }))
+        .unwrap()
+    }
+
+    fn scaled() -> serde_json::Value {
+        serde_json::json!([{"type": "entries", "entries": ["More: {@scaledamage 1d6|2-9|1d6}."]}])
+    }
+
+    /// A character with slots of levels 1 to 3 (4, 3 and 2 of them), casting `spell`.
+    fn slotted(spell: crate::models::compendium::Spell) -> Core {
+        let mut core = with_conditions(&[]);
+        core.active_character = Some(crate::models::character::Character::default());
+        core.all_spells = vec![spell];
+        core.char_spell_slots = vec![vec![4, 3, 2]; 5];
+        core
+    }
+
+    fn cast(id: i32) -> CharacterSpell {
+        CharacterSpell {
+            spell_id: id,
+            is_prepared: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_dice_of_each_higher_level_join_the_same_size() {
+        let damage = DamageRoll::from_text("8d6 fire").unwrap();
+        assert_eq!(damage.clone().with_more("1d6", 2).expr(false), "10d6");
+        assert_eq!(damage.clone().with_more("1d4", 1).expr(false), "8d6+1d4");
+        assert_eq!(damage.with_more("1d6", 0).expr(false), "8d6");
+        let flat = DamageRoll::from_text("1d4+4").unwrap();
+        assert_eq!(flat.clone().with_more("5", 2).expr(false), "1d4+14");
+        assert_eq!(flat.with_more("1d4+1", 1).expr(false), "2d4+5");
+    }
+
+    #[test]
+    fn every_slot_level_from_the_spell_up_is_a_choice() {
+        let core = slotted(blast(1, scaled()));
+        let choices = core.slot_choices(7);
+        let levels: Vec<_> = choices.iter().map(|c| (c.level, c.left, c.max)).collect();
+        assert_eq!(levels, [(1, 4, 4), (2, 3, 3), (3, 2, 2)]);
+        assert!(choices.iter().all(|c| !c.pact));
+    }
+
+    #[test]
+    fn a_used_up_level_stays_listed_with_nothing_left() {
+        let mut core = slotted(blast(1, scaled()));
+        core.spell_slots_used[0] = 4;
+        let first = core.slot_choices(7)[0];
+        assert_eq!((first.level, first.left, first.max), (1, 0, 4));
+    }
+
+    #[test]
+    fn cantrips_and_spells_without_higher_dice_have_no_choice() {
+        assert!(slotted(blast(0, scaled())).slot_choices(7).is_empty());
+        assert!(
+            slotted(blast(1, serde_json::json!(null)))
+                .slot_choices(7)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_spell_rolls_at_the_lowest_slot_and_names_the_level_above_its_own() {
+        let core = slotted(blast(1, scaled()));
+        let entry = cast(7);
+        let lowest = core.spell_roll(&entry).unwrap();
+        assert_eq!(lowest.title, "Test Blast damage");
+        assert_eq!(lowest.expr(), "2d6");
+
+        let third = core.spell_roll_at(&entry, 3).unwrap();
+        assert_eq!(third.title, "Test Blast damage (level 3)");
+        assert_eq!(third.expr(), "4d6");
+    }
+
+    #[test]
+    fn without_slots_a_spell_rolls_at_its_own_level() {
+        let mut core = slotted(blast(1, scaled()));
+        core.char_spell_slots = Vec::new();
+        assert!(core.slot_choices(7).is_empty());
+        let roll = core.spell_roll(&cast(7)).unwrap();
+        assert_eq!(roll.title, "Test Blast damage");
+        assert_eq!(roll.expr(), "2d6");
+    }
+
+    #[test]
+    fn an_upcast_attack_adds_damage_and_keeps_its_mode() {
+        let core = slotted(blast(1, scaled()));
+        let mut attack = RollRequest::new("Test Blast attack", RollKind::D20(5));
+        attack.damage = DamageRoll::from_text("2d6 fire");
+        attack.mode = D20Mode::Advantage;
+        let upcast = core.upcast(attack, 7, 2);
+        assert_eq!(upcast.title, "Test Blast attack (level 2)");
+        assert_eq!(upcast.kind, RollKind::D20(5));
+        assert_eq!(upcast.mode, D20Mode::Advantage);
+        assert_eq!(upcast.damage.unwrap().expr(false), "3d6");
     }
 
     #[test]

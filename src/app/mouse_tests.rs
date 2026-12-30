@@ -305,6 +305,34 @@ fn only_the_hint_under_the_pointer_lights_up() {
 }
 
 #[test]
+fn a_spell_row_opens_its_slot_list_and_a_level_click_rolls_it() {
+    let mut table = Table::new();
+    table.app.all_spells = vec![
+        serde_json::from_value(json!({
+            "id": 7, "name": "Test Blast", "source_id": 1, "level": 1, "school": "V",
+            "casting_time": [{"number": 1, "unit": "action"}],
+            "entries": ["Deal {@damage 2d6} Fire damage."],
+            "entries_higher_lvl": [{"type": "entries", "entries": ["More: {@scaledamage 1d6|2-9|1d6}."]}],
+            "classes": [{"name": "Wizard"}],
+        }))
+        .unwrap(),
+    ];
+    table.app.char_spells = vec![CharacterSpell {
+        spell_id: 7,
+        is_prepared: true,
+        ..Default::default()
+    }];
+    table.app.char_spell_slots = vec![vec![4, 3, 2]; 5];
+    table.click("Spells");
+    table.click("Test Blast");
+    assert!(table.app.dice.is_none());
+    assert_eq!(table.app.slot_menu.as_ref().unwrap().options.len(), 3);
+    table.click("Level 2");
+    assert!(table.app.slot_menu.is_none());
+    assert_eq!(table.take_roll(), "Test Blast damage (level 2)");
+}
+
+#[test]
 fn the_switch_for_animations_is_always_in_sight() {
     let mut table = Table::new();
     for width in [80, 120] {

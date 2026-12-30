@@ -83,6 +83,8 @@ pub struct AttackRow {
     pub damage: String,
     /// Damage when a Versatile inventory weapon is held in two hands.
     pub two_handed: Option<String>,
+    /// The spell, for a row that is one of the character's spells.
+    pub spell_id: Option<i32>,
     pub notes: String,
     pub description: String,
 }
@@ -407,6 +409,7 @@ impl Core {
                     hit_dc: hit_dc.unwrap_or_else(|| "--".into()),
                     damage,
                     two_handed: None,
+                    spell_id: Some(spell.id),
                     notes: spell_components(spell),
                     description: spell_text(spell),
                 })
@@ -949,6 +952,7 @@ fn attack_from_entry(entry: ActionEntry, kind: &str, notes: String) -> AttackRow
         hit_dc: entry.hit_bonus.unwrap_or_else(|| "--".into()),
         damage: entry.damage.unwrap_or_else(|| "--".into()),
         two_handed: None,
+        spell_id: None,
         notes,
         description: entry
             .description

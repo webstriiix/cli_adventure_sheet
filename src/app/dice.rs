@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::app::dice_table::{Surface, Throw};
 use crate::dice_scene::shape::{Piece, Shape, pieces};
 use adventure_sheet_core::sheet::actions_view::ActionRow;
+use adventure_sheet_core::sheet::dice::SlotChoice;
 pub use adventure_sheet_core::sheet::dice::{D20Mode, RollKind, RollRequest};
 
 /// Results kept for the roll menu.
@@ -163,6 +164,31 @@ pub fn next_menu_mode(mode: Option<D20Mode>, back: bool) -> Option<D20Mode> {
     ORDER[next]
 }
 
+/// The slot levels a spell can be cast with, for the player to pick one.
+#[derive(Debug)]
+pub struct SlotMenu {
+    /// The spell's roll, as its title shows it.
+    pub title: String,
+    /// Each level with its roll, lowest first.
+    pub options: Vec<(SlotChoice, RollRequest)>,
+    pub selected: usize,
+}
+
+impl SlotMenu {
+    /// Starts on the lowest level that still has a slot, or the lowest when all are used.
+    fn new(title: String, options: Vec<(SlotChoice, RollRequest)>) -> Self {
+        let selected = options
+            .iter()
+            .position(|(choice, _)| choice.left > 0)
+            .unwrap_or(0);
+        Self {
+            title,
+            options,
+            selected,
+        }
+    }
+}
+
 impl App {
     // ── Building requests ──────────────────────────────────────────────────
 
@@ -176,7 +202,7 @@ impl App {
                 let entry = spells
                     .get(self.selected_list_index)
                     .ok_or("No spell selected.")?;
-                self.spell_roll(entry).map(Some)
+                self.spell_base_roll(entry).map(Some)
             }
             SheetTab::Actions => match self.selected_action_row() {
                 Some(ActionRow::Attack(attack)) => self.attack_roll(&attack).map(Some),
@@ -227,10 +253,62 @@ impl App {
                 if let Some(mode) = mode {
                     request.set_mode(mode);
                 }
-                self.start_roll(request);
+                match self.selected_spell_id() {
+                    Some(spell_id) => self.roll_spell(request, spell_id),
+                    None => self.start_roll(request),
+                }
             }
             Ok(None) => self.open_roll_menu(),
             Err(reason) => self.status_msg = reason,
+        }
+    }
+
+    /// The spell of the selected row, when the row is one of the character's spells.
+    fn selected_spell_id(&self) -> Option<i32> {
+        use crate::app::ui_state::SheetTab;
+        match self.sheet_tab {
+            SheetTab::Spells => self
+                .char_spells_filtered()
+                .get(self.selected_list_index)
+                .map(|entry| entry.spell_id),
+            SheetTab::Actions => match self.selected_action_row() {
+                Some(ActionRow::Attack(attack)) => attack.spell_id,
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Roll a spell cast at its base level. When a higher slot adds dice, the
+    /// player picks the slot level in a list; with one level it rolls at once.
+    fn roll_spell(&mut self, base: RollRequest, spell_id: i32) {
+        let choices = self.slot_choices(spell_id);
+        match choices.len() {
+            0 => self.start_roll(base),
+            1 => {
+                let request = self.upcast(base, spell_id, choices[0].level);
+                self.start_roll(request);
+            }
+            _ => {
+                let title = base.title.clone();
+                let options = choices
+                    .into_iter()
+                    .map(|choice| (choice, self.upcast(base.clone(), spell_id, choice.level)))
+                    .collect();
+                self.status_msg.clear();
+                self.dice_screen.start();
+                self.slot_menu = Some(SlotMenu::new(title, options));
+            }
+        }
+    }
+
+    /// Roll the option of the slot list at `index`.
+    pub fn pick_slot(&mut self, index: usize) {
+        let Some(menu) = self.slot_menu.take() else {
+            return;
+        };
+        if let Some((_, request)) = menu.options.into_iter().nth(index) {
+            self.start_roll(request);
         }
     }
 
@@ -251,6 +329,7 @@ impl App {
         }
         self.status_msg.clear();
         self.roll_menu = None;
+        self.slot_menu = None;
         self.dice_screen.start();
         self.dice = Some(match self.dice_screen.surface() {
             Some(surface) => DiceTray::over_app(request, surface),
@@ -289,7 +368,13 @@ impl App {
         let Some(mut damage) = tray.request.active_damage().cloned() else {
             return;
         };
-        let name = tray.request.title.trim_end_matches(" attack");
+        // "Fire Bolt attack (level 5)" names the spell "Fire Bolt".
+        let name = tray
+            .request
+            .title
+            .split(" attack")
+            .next()
+            .unwrap_or_default();
         let grip = if two_hands { " two-handed" } else { "" };
         let title = if critical {
             damage.double_dice();

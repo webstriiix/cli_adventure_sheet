@@ -38,7 +38,7 @@ mod multiclass_tests;
 mod refresh_tests;
 
 pub use builder_ui::{AsiModalStage, BuilderUi};
-use dice::{DiceTray, RollMenu};
+use dice::{DiceTray, RollMenu, SlotMenu};
 pub use mouse::{Click, Mouse};
 use ui_state::{
     AsiMode, AuthMode, DraftResumePrompt, EditSection, FeaturesSubTab, HpPrompt, ImportPrompt,
@@ -125,6 +125,8 @@ pub struct App {
     /// Draws the popup's picture, and holds what that takes.
     pub dice_screen: DiceScreen,
     pub roll_menu: Option<RollMenu>,
+    /// The slot levels of a spell, while the player picks one.
+    pub slot_menu: Option<SlotMenu>,
     /// The last results as `(title, total)`, newest first.
     pub roll_log: Vec<(String, i32)>,
 
@@ -276,6 +278,7 @@ impl App {
             dice: None,
             dice_screen: DiceScreen::default(),
             roll_menu: None,
+            slot_menu: None,
             roll_log: Vec::new(),
 
             spell_level_filter: None,
