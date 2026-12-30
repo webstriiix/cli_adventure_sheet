@@ -6,12 +6,12 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
 
 - Versi terakhir: **0.13.0** (30 Des 2026), terbit di GitHub, AUR, dan Homebrew. Di
   Chocolatey masih menunggu moderator.
-- `main` sama dengan 0.13.0. Isinya: hitungan limited use tersimpan di server, Lay on
-  Hands multiclass memakai level Paladin, bonus damage Dueling, dan HP dari server tidak
-  tertimpa.
+- `main` berisi 0.14.0, terbit setelah pemilik push tag `v0.14.0`. Isinya: condition
+  memberi advantage atau disadvantage, mode bisa dipilih sejak lemparan pertama (A, S, N,
+  dan Tab di daftar roll), dan damage dua tangan untuk senjata versatile.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
-- 677 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- 711 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 

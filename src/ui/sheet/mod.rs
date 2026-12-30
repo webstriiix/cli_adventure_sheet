@@ -433,8 +433,6 @@ fn render_help_bar(app: &App, frame: &mut Frame, area: Rect) {
                 Span::raw(" adv/dis  "),
                 Span::styled("Left/Right", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" filter  "),
-                Span::styled("Up/Down", Style::default().add_modifier(Modifier::BOLD)),
-                Span::raw("  "),
                 Span::styled("K", Style::default().add_modifier(Modifier::BOLD)),
                 Span::raw(" details  "),
                 Span::styled("-/+", Style::default().add_modifier(Modifier::BOLD)),
