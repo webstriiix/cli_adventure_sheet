@@ -215,6 +215,26 @@ impl RollRequest {
         matches!(self.kind, RollKind::D20(_) | RollKind::DeathSave)
     }
 
+    /// Roll with `mode` instead of the one the conditions gave. Only d20 rolls
+    /// have a mode, and the reason for the old one no longer applies.
+    pub fn set_mode(&mut self, mode: D20Mode) {
+        if self.is_d20() {
+            self.mode = mode;
+            self.mode_note.clear();
+        }
+    }
+
+    /// The roll as a list shows it: like `label`, with the mode in one word.
+    pub fn short_label(&self) -> String {
+        match (&self.kind, self.mode) {
+            (RollKind::D20(m), D20Mode::Advantage) => format!("d20{} advantage", bonus(*m)),
+            (RollKind::D20(m), D20Mode::Disadvantage) => {
+                format!("d20{} disadvantage", bonus(*m))
+            }
+            _ => self.label(),
+        }
+    }
+
     /// The dice to roll as an expression: "1d20+5", or "2d20kh1+5" for the
     /// higher of two.
     pub fn expr(&self) -> String {
@@ -746,6 +766,35 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_mode_replaces_the_one_from_conditions() {
+        let mut request = rolled(&["Poisoned"], ConditionRoll::Check);
+        assert_eq!(request.mode, D20Mode::Disadvantage);
+        request.set_mode(D20Mode::Advantage);
+        assert_eq!(request.mode, D20Mode::Advantage);
+        assert_eq!(request.mode_note, "");
+    }
+
+    #[test]
+    fn a_picked_mode_does_nothing_for_damage() {
+        let damage = DamageRoll::from_text("1d8 fire").unwrap();
+        let mut request = RollRequest::new("Fire bolt damage", RollKind::Damage(damage));
+        request.set_mode(D20Mode::Advantage);
+        assert_eq!(request.mode, D20Mode::Normal);
+    }
+
+    #[test]
+    fn the_list_names_the_mode_in_one_word() {
+        let mut request = RollRequest::new("Stealth check", RollKind::D20(-1));
+        request.set_mode(D20Mode::Disadvantage);
+        assert_eq!(request.short_label(), "d20-1 disadvantage");
+        assert_eq!(request.label(), "d20-1 with Disadvantage");
+        request.set_mode(D20Mode::Advantage);
+        assert_eq!(request.short_label(), "d20-1 advantage");
+        request.set_mode(D20Mode::Normal);
+        assert_eq!(request.short_label(), "1d20-1");
+    }
+
+    #[test]
     fn spell_saves_and_death_saves_are_not_changed() {
         let core = with_conditions(&["Blinded", "Invisible", "Poisoned"]);
         let mut save = roll_for("Fireball", "DEX 16", "8d6 fire", 0).unwrap();
@@ -882,7 +931,8 @@ mod tests {
             .into_iter()
             .find(|r| r.name == "Quarterstaff")
             .unwrap();
-        // Level 5 Martial Arts d8 replaces the smaller two-handed d6.
-        assert_eq!(row.two_handed.as_deref(), Some("1d8+1 Slashing"));
+        // Level 5 Martial Arts d8 replaces the smaller two-handed d6. A Monk's
+        // monk weapon uses DEX (14, +2), not STR.
+        assert_eq!(row.two_handed.as_deref(), Some("1d8+2 Slashing"));
     }
 }

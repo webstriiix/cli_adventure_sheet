@@ -89,6 +89,9 @@ const SECTIONS: &[Section] = &[
         keys: &[
             ("Up/Down", "Choose a skill"),
             ("Enter, Space", "Change its proficiency"),
+            ("A", "Roll the chosen skill with advantage"),
+            ("S", "Roll the chosen skill with disadvantage"),
+            ("N", "Roll the chosen skill with neither"),
         ],
     },
     Section {
@@ -99,6 +102,9 @@ const SECTIONS: &[Section] = &[
             ("K", "Details"),
             ("-", "Spend a use"),
             ("+", "Recover a use"),
+            ("A", "Roll the chosen row with advantage"),
+            ("S", "Roll the chosen row with disadvantage"),
+            ("N", "Roll the chosen row with neither"),
         ],
     },
     Section {
@@ -126,6 +132,9 @@ const SECTIONS: &[Section] = &[
             ("p", "Prepare or unprepare"),
             ("z", "Concentrate, or stop"),
             ("K", "Details"),
+            ("A", "Roll the chosen spell with advantage"),
+            ("S", "Roll the chosen spell with disadvantage"),
+            ("N", "Roll the chosen spell with neither"),
             ("1-9", "Spend a spell slot of that level"),
             ("Shift+1-9", "Recover a spell slot (US keyboard)"),
         ],
@@ -184,6 +193,7 @@ const SECTIONS: &[Section] = &[
         keys: &[
             ("Type", "Search"),
             ("Up/Down", "Choose"),
+            ("Tab, Shift+Tab", "Mode of the d20 rolls, in the roll list"),
             ("Enter", "Confirm"),
             ("Esc", "Close"),
         ],

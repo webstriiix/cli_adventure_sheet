@@ -10,7 +10,7 @@ use ratatui::{
 
 use crossterm::event::KeyCode;
 
-use crate::app::dice::{DiceTray, RollKind};
+use crate::app::dice::{D20Mode, DiceTray, RollKind};
 use crate::app::{App, Click};
 use crate::ui::dice_screen::panel;
 
@@ -219,7 +219,14 @@ fn sum(dice: &DiceTray) -> Vec<Span<'static>> {
 
 pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
     let Some(menu) = &app.roll_menu else { return };
-    let inner = popup(app, frame, area, (54, 26), "Roll");
+    let mode = match menu.mode {
+        None => "auto, follows conditions",
+        Some(D20Mode::Advantage) => "advantage",
+        Some(D20Mode::Disadvantage) => "disadvantage",
+        Some(D20Mode::Normal) => "normal",
+    };
+    let title = format!("Roll, d20 {mode}");
+    let inner = popup(app, frame, area, (54, 26), &title);
     let [search, hint, list, log, keys] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -240,13 +247,13 @@ pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
 
     let width = usize::from(list.width.saturating_sub(24));
     let items: Vec<ListItem> = app
-        .roll_choices(&menu.query)
+        .menu_choices()
         .iter()
         .map(|choice| {
             let title = format!("{:<width$} ", choice.title);
             ListItem::new(Line::from(vec![
                 Span::styled(title, Style::default().fg(Color::White)),
-                Span::styled(choice.label(), dim()),
+                Span::styled(choice.short_label(), dim()),
             ]))
         })
         .collect();
@@ -279,6 +286,7 @@ pub fn render_menu(app: &App, frame: &mut Frame, area: Rect) {
     );
     let mut line = vec![Span::raw("  ")];
     line.extend(key("Up/Down", "select"));
+    line.extend(key("Tab", "mode"));
     line.extend(key("Enter", "roll"));
     line.extend(key("Esc", "close"));
     frame.render_widget(Paragraph::new(Line::from(line)), keys);

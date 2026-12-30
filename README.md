@@ -185,6 +185,8 @@ of each screen shows its own keys. The most useful ones:
 | Sheet | `x` | Save the character as a PDF, or as a JSON file for a virtual tabletop |
 | Sheet | `m` | Switch the animations off or on; the right end of the bottom line shows which |
 | Skills, Actions, Spells | `r` | Roll the selected row |
+| Skills, Actions, Spells | `A` / `S` / `N` | Roll the selected row with advantage / disadvantage / neither |
+| Roll list | `Tab` / `Shift` + `Tab` | Change the mode of every d20 roll: auto, advantage, disadvantage, neither |
 | Dice | `Enter`, `Esc` | Skip the animation, close |
 | Dice | `r`, `a` / `s` / `n` | Roll again, with advantage / disadvantage / neither |
 | Dice | `d` / `c` | Roll the damage of an attack / of a critical hit |
