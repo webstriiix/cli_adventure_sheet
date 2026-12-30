@@ -414,6 +414,36 @@ impl Core {
     pub(crate) fn ranged_attack_bonus(&self) -> i32 {
         if self.has_feat("Archery") { 2 } else { 0 }
     }
+
+    /// Bonus to melee weapon damage from the Dueling fighting style: +2 when
+    /// the character holds exactly one melee weapon, not Two-Handed, in one
+    /// hand. A shield does not stop it.
+    pub(crate) fn dueling_damage_bonus(&self) -> i32 {
+        if !self.has_feat("Dueling") {
+            return 0;
+        }
+        let mut weapons = self
+            .char_inventory
+            .iter()
+            .filter(|i| i.is_equipped)
+            .filter_map(|inv| {
+                let item = self.all_items.iter().find(|i| i.id == inv.item_id)?;
+                let kind = parse_property_code(item.item_type.as_deref().unwrap_or(""));
+                matches!(kind, "M" | "R").then_some((item, kind))
+            });
+        let Some((weapon, kind)) = weapons.next() else {
+            return 0;
+        };
+        if weapons.next().is_some() || kind != "M" {
+            return 0;
+        }
+        let has_two_handed = weapon
+            .properties
+            .iter()
+            .flatten()
+            .any(|p| parse_property_code(p) == "2H");
+        if has_two_handed { 0 } else { 2 }
+    }
 }
 
 /// The weapon's damage with its die replaced when the Martial Arts die is bigger.
