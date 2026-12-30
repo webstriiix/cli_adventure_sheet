@@ -70,11 +70,45 @@ pub fn format_all_properties(properties: &[String]) -> Vec<String> {
     lines
 }
 
+/// Damage die of a Versatile weapon held in two hands: `dmg2` from the server
+/// when it sent one, otherwise the `dmg1` die one size larger. `None` when the
+/// weapon is not Versatile or its dice have another shape.
+pub fn two_handed_die(item: &Item) -> Option<&str> {
+    const LARGER: &[(&str, &str)] = &[
+        ("1d4", "1d6"),
+        ("1d6", "1d8"),
+        ("1d8", "1d10"),
+        ("1d10", "1d12"),
+    ];
+    let versatile = item
+        .properties
+        .iter()
+        .flatten()
+        .any(|p| parse_property_code(p) == "V");
+    if !versatile {
+        return None;
+    }
+    let damage = item.damage.as_ref()?;
+    if let Some(dmg2) = damage.get("dmg2").and_then(|v| v.as_str()) {
+        let valid = matches!(dmg2, "1d4" | "1d6" | "1d8" | "1d10" | "1d12");
+        return valid.then_some(dmg2);
+    }
+    let dmg1 = damage
+        .get("dmg1")
+        .and_then(|v| v.as_str())
+        .or_else(|| damage.as_str())?;
+    LARGER
+        .iter()
+        .find(|(one, _)| *one == dmg1)
+        .map(|(_, two)| *two)
+}
+
 /// Damage of a weapon with the ability modifier applied, e.g. "1d6+3 Piercing".
-pub fn weapon_damage(item: &Item, ability_mod: i32) -> String {
+/// The damage die is replaced when `die` is given.
+pub fn weapon_damage_with_die(item: &Item, die: Option<&str>, ability_mod: i32) -> String {
     let damage = item.damage.as_ref();
-    let dice = damage
-        .and_then(|d| d.get("dmg1").and_then(|v| v.as_str()).or(d.as_str()))
+    let dice = die
+        .or_else(|| damage.and_then(|d| d.get("dmg1").and_then(|v| v.as_str()).or(d.as_str())))
         .unwrap_or("--");
     let kind = match damage
         .and_then(|d| d.get("dmgType"))
@@ -140,5 +174,62 @@ pub fn weapon_range(item: &Item) -> String {
         (true, None) => "Ranged".into(),
         (false, Some(range)) => format!("{reach} ft. ({range})"),
         (false, None) => format!("{reach} ft."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn weapon(dmg1: &str, dmg2: Option<&str>, properties: &[&str]) -> Item {
+        let mut damage = json!({"dmg1": dmg1, "dmgType": "S"});
+        if let Some(dmg2) = dmg2 {
+            damage["dmg2"] = json!(dmg2);
+        }
+        serde_json::from_value(json!({
+            "id": 1,
+            "name": "Test Weapon",
+            "source_id": 1,
+            "type": "M|XPHB",
+            "damage": damage,
+            "properties": properties,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn versatile_die_without_dmg2_goes_up_one_size() {
+        for (dmg1, expected) in [
+            ("1d4", "1d6"),
+            ("1d6", "1d8"),
+            ("1d8", "1d10"),
+            ("1d10", "1d12"),
+        ] {
+            let item = weapon(dmg1, None, &["V|XPHB"]);
+            assert_eq!(two_handed_die(&item), Some(expected), "{dmg1}");
+        }
+        let item = weapon("1d12", None, &["V|XPHB"]);
+        assert_eq!(two_handed_die(&item), None);
+    }
+
+    #[test]
+    fn versatile_die_prefers_the_servers_dmg2() {
+        let item = weapon("1d8", Some("1d10"), &["V|XPHB"]);
+        assert_eq!(two_handed_die(&item), Some("1d10"));
+    }
+
+    #[test]
+    fn other_dice_shapes_have_no_two_handed_choice() {
+        for (dmg1, dmg2) in [("2d6", None), ("1d8+1", None), ("1d8", Some("2d6"))] {
+            let item = weapon(dmg1, dmg2, &["V|XPHB"]);
+            assert_eq!(two_handed_die(&item), None, "{dmg1} {dmg2:?}");
+        }
+    }
+
+    #[test]
+    fn a_weapon_without_versatile_has_no_two_handed_choice() {
+        let item = weapon("1d8", Some("1d10"), &["F|XPHB"]);
+        assert_eq!(two_handed_die(&item), None);
     }
 }

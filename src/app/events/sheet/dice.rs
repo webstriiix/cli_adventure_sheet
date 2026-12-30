@@ -1,5 +1,5 @@
 use crate::app::App;
-use crate::app::dice::D20Mode;
+use crate::app::dice::{D20Mode, next_menu_mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Keys while dice are on the table.
@@ -22,14 +22,17 @@ pub fn handle_dice_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('s') => app.roll_again(Some(D20Mode::Disadvantage)),
         KeyCode::Char('d') => app.roll_damage(critical),
         KeyCode::Char('c') => app.roll_damage(true),
+        KeyCode::Char('v') => app.toggle_two_hands(),
         _ => {}
     }
 }
 
-/// Keys of the roll menu: typing searches, so only the arrows move.
+/// Keys of the roll menu: typing searches, so only the arrows and Tab move.
 pub fn handle_roll_menu_key(app: &mut App, key: KeyEvent) {
-    let Some(menu) = &app.roll_menu else { return };
-    let mut choices = app.roll_choices(&menu.query);
+    if app.roll_menu.is_none() {
+        return;
+    }
+    let mut choices = app.menu_choices();
     let Some(menu) = &mut app.roll_menu else {
         return;
     };
@@ -39,6 +42,8 @@ pub fn handle_roll_menu_key(app: &mut App, key: KeyEvent) {
         KeyCode::Down => {
             menu.selected = (menu.selected + 1).min(choices.len().saturating_sub(1));
         }
+        KeyCode::Tab => menu.mode = next_menu_mode(menu.mode, false),
+        KeyCode::BackTab => menu.mode = next_menu_mode(menu.mode, true),
         KeyCode::Backspace => {
             menu.query.pop();
             menu.selected = 0;

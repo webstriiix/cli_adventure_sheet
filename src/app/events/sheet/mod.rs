@@ -12,6 +12,7 @@ mod skills;
 mod spells;
 
 use crate::app::App;
+use crate::app::dice::D20Mode;
 use crate::app::ui_state::{PickerMode, Screen, SheetTab};
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -181,7 +182,9 @@ fn handle_global_key(app: &mut App, key: KeyEvent) -> bool {
 }
 
 /// `r` rolls what is selected and `R` opens the list of rolls, on every tab.
-/// Features & Traits already uses both for its own counters.
+/// Features & Traits already uses both for its own counters. On Skills, Actions
+/// and Spells, `A`, `S` and `N` roll the selected row with advantage,
+/// disadvantage or neither.
 fn handle_roll_key(app: &mut App, key: KeyEvent) -> bool {
     let in_popup = app.actions_detail_modal.is_some()
         || app.spell_detail_modal.is_some()
@@ -191,8 +194,17 @@ fn handle_roll_key(app: &mut App, key: KeyEvent) -> bool {
     if in_popup || taken || app.active_character.is_none() {
         return false;
     }
+    // Core Stats keeps S for the short rest.
+    let mode_keys = !app.sidebar_focused
+        && matches!(
+            app.sheet_tab,
+            SheetTab::Skills | SheetTab::Actions | SheetTab::Spells
+        );
     match key.code {
-        KeyCode::Char('r') if !app.sidebar_focused => app.roll_selected(),
+        KeyCode::Char('r') if !app.sidebar_focused => app.roll_selected(None),
+        KeyCode::Char('A') if mode_keys => app.roll_selected(Some(D20Mode::Advantage)),
+        KeyCode::Char('S') if mode_keys => app.roll_selected(Some(D20Mode::Disadvantage)),
+        KeyCode::Char('N') if mode_keys => app.roll_selected(Some(D20Mode::Normal)),
         KeyCode::Char('r' | 'R') => app.open_roll_menu(),
         _ => return false,
     }

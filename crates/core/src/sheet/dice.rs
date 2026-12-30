@@ -156,8 +156,15 @@ pub struct RollRequest {
     pub mode: D20Mode,
     /// What to compare the roll with, e.g. "Target: DEX save DC 16".
     pub note: String,
+    /// Why the mode is what it is, e.g. "Disadvantage: Poisoned". Cleared when
+    /// the player picks a mode by hand.
+    pub mode_note: String,
     /// Damage to roll after an attack that hits.
     pub damage: Option<DamageRoll>,
+    /// Damage when a Versatile weapon is held in two hands.
+    pub two_handed: Option<DamageRoll>,
+    /// Whether the two-handed damage is the one chosen.
+    pub both_hands: bool,
 }
 
 impl RollRequest {
@@ -167,12 +174,65 @@ impl RollRequest {
             kind,
             mode: D20Mode::Normal,
             note: String::new(),
+            mode_note: String::new(),
             damage: None,
+            two_handed: None,
+            both_hands: false,
         }
+    }
+
+    /// The damage currently chosen: the two-handed damage when it is active,
+    /// otherwise the normal damage.
+    pub fn active_damage(&self) -> Option<&DamageRoll> {
+        if self.both_hands
+            && let Some(damage) = &self.two_handed
+        {
+            return Some(damage);
+        }
+        self.damage.as_ref()
+    }
+
+    /// The reasons shown with the roll: the note, the reason for the mode, and
+    /// the two-handed damage when chosen, joined by " • ".
+    pub fn shown_note(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.note.is_empty() {
+            parts.push(self.note.clone());
+        }
+        if !self.mode_note.is_empty() {
+            parts.push(self.mode_note.clone());
+        }
+        if self.both_hands
+            && let Some(damage) = &self.two_handed
+        {
+            let text = format!("{} {}", damage.expr(false), damage.kind);
+            parts.push(format!("Two hands: {}", text.trim_end()));
+        }
+        parts.join(" • ")
     }
 
     pub fn is_d20(&self) -> bool {
         matches!(self.kind, RollKind::D20(_) | RollKind::DeathSave)
+    }
+
+    /// Roll with `mode` instead of the one the conditions gave. Only d20 rolls
+    /// have a mode, and the reason for the old one no longer applies.
+    pub fn set_mode(&mut self, mode: D20Mode) {
+        if self.is_d20() {
+            self.mode = mode;
+            self.mode_note.clear();
+        }
+    }
+
+    /// The roll as a list shows it: like `label`, with the mode in one word.
+    pub fn short_label(&self) -> String {
+        match (&self.kind, self.mode) {
+            (RollKind::D20(m), D20Mode::Advantage) => format!("d20{} advantage", bonus(*m)),
+            (RollKind::D20(m), D20Mode::Disadvantage) => {
+                format!("d20{} disadvantage", bonus(*m))
+            }
+            _ => self.label(),
+        }
     }
 
     /// The dice to roll as an expression: "1d20+5", or "2d20kh1+5" for the
@@ -207,15 +267,88 @@ impl RollRequest {
     }
 }
 
+/// The d20 rolls that conditions change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConditionRoll {
+    Attack,
+    /// Ability and skill checks, and initiative.
+    Check,
+    /// The Dexterity saving throw.
+    DexSave,
+}
+
+/// The conditions that give advantage and disadvantage on each kind of roll.
+fn condition_rules(roll: ConditionRoll) -> (&'static [&'static str], &'static [&'static str]) {
+    match roll {
+        ConditionRoll::Attack => (
+            &["Invisible"],
+            &["Blinded", "Frightened", "Poisoned", "Prone", "Restrained"],
+        ),
+        ConditionRoll::Check => (&[], &["Frightened", "Poisoned"]),
+        ConditionRoll::DexSave => (&[], &["Restrained"]),
+    }
+}
+
 impl Core {
+    /// Set the advantage or disadvantage that the character's conditions give a
+    /// d20 roll, and say why in `mode_note`. `has_advantage` is set when another
+    /// source already gives advantage, such as initiative. Nothing changes when
+    /// no condition applies.
+    fn apply_conditions(
+        &self,
+        request: &mut RollRequest,
+        roll: ConditionRoll,
+        has_advantage: bool,
+    ) {
+        if !matches!(request.kind, RollKind::D20(_)) {
+            return;
+        }
+        let (advantage_of, disadvantage_of) = condition_rules(roll);
+        let active = |rules: &[&'static str]| -> Vec<&'static str> {
+            rules
+                .iter()
+                .copied()
+                .filter(|rule| self.conditions.iter().any(|c| c.as_str() == *rule))
+                .collect()
+        };
+        let advantage = active(advantage_of);
+        let disadvantage = active(disadvantage_of);
+        if advantage.is_empty() && disadvantage.is_empty() {
+            return;
+        }
+
+        let gives_advantage = has_advantage || !advantage.is_empty();
+        let (mode, why) = if gives_advantage && !disadvantage.is_empty() {
+            let named: Vec<&str> = advantage.iter().chain(&disadvantage).copied().collect();
+            (
+                D20Mode::Normal,
+                format!(
+                    "Advantage and disadvantage cancel out: {}",
+                    named.join(", ")
+                ),
+            )
+        } else if !disadvantage.is_empty() {
+            (
+                D20Mode::Disadvantage,
+                format!("Disadvantage: {}", disadvantage.join(", ")),
+            )
+        } else {
+            (
+                D20Mode::Advantage,
+                format!("Advantage: {}", advantage.join(", ")),
+            )
+        };
+        request.mode = mode;
+        request.mode_note = why;
+    }
+
     pub fn skill_roll(&self, index: usize) -> Option<RollRequest> {
         let character = self.active_character.as_ref()?;
         let (skill, ability, _) = *SKILLS.get(index)?;
         let (_, _, modifier) = self.skill_check(character, skill, ability);
-        Some(RollRequest::new(
-            format!("{skill} check"),
-            RollKind::D20(modifier),
-        ))
+        let mut request = RollRequest::new(format!("{skill} check"), RollKind::D20(modifier));
+        self.apply_conditions(&mut request, ConditionRoll::Check, false);
+        Some(request)
     }
 
     pub fn initiative_roll(&self) -> RollRequest {
@@ -224,11 +357,15 @@ impl Core {
         if initiative.advantage {
             request.mode = D20Mode::Advantage;
         }
+        self.apply_conditions(&mut request, ConditionRoll::Check, initiative.advantage);
         request
     }
 
     pub fn attack_roll(&self, attack: &AttackRow) -> Result<RollRequest, String> {
-        roll_for(&attack.name, &attack.hit_dc, &attack.damage, 0)
+        let mut request = roll_for(&attack.name, &attack.hit_dc, &attack.damage, 0)?;
+        request.two_handed = attack.two_handed.as_deref().and_then(DamageRoll::from_text);
+        self.apply_conditions(&mut request, ConditionRoll::Attack, false);
+        Ok(request)
     }
 
     pub fn feature_roll(&self, feature: &FeatureRow) -> Option<RollRequest> {
@@ -262,7 +399,9 @@ impl Core {
             Some((attack, _)) if adds_spell_modifier(spell) => attack - self.proficiency(),
             _ => 0,
         };
-        roll_for(&spell.name, &hit_dc, &effect, ability)
+        let mut request = roll_for(&spell.name, &hit_dc, &effect, ability)?;
+        self.apply_conditions(&mut request, ConditionRoll::Attack, false);
+        Ok(request)
     }
 
     /// Every roll the sheet offers whose title matches the search.
@@ -284,12 +423,18 @@ impl Core {
         for ability in ABILITY_NAMES {
             let modifier = character.ability_modifier(&ability.to_lowercase());
             let title = format!("{ability} check");
-            all.push(RollRequest::new(title, RollKind::D20(modifier)));
+            let mut request = RollRequest::new(title, RollKind::D20(modifier));
+            self.apply_conditions(&mut request, ConditionRoll::Check, false);
+            all.push(request);
         }
         for ability in ABILITY_NAMES {
             let (_, _, modifier) = self.saving_throw(character, ability);
             let title = format!("{ability} save");
-            all.push(RollRequest::new(title, RollKind::D20(modifier)));
+            let mut request = RollRequest::new(title, RollKind::D20(modifier));
+            if ability == "DEX" {
+                self.apply_conditions(&mut request, ConditionRoll::DexSave, false);
+            }
+            all.push(request);
         }
         let attacks = self.attack_rows();
         all.extend(attacks.iter().filter_map(|a| self.attack_roll(a).ok()));
@@ -509,5 +654,285 @@ mod tests {
         let punch = roll_for("Unarmed Strike", "+5", "4 Bludgeoning", 0).unwrap();
         assert_eq!(punch.damage, None);
         assert_eq!(punch.note, "Damage: 4 Bludgeoning");
+    }
+
+    fn with_conditions(conditions: &[&str]) -> Core {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut core = Core::new(crate::client::ApiClient::new(), rt.handle().clone());
+        core.conditions = conditions.iter().map(|c| c.to_string()).collect();
+        core
+    }
+
+    /// A plain d20 roll with the conditions of `conditions` applied.
+    fn rolled(conditions: &[&str], roll: ConditionRoll) -> RollRequest {
+        let core = with_conditions(conditions);
+        let mut request = RollRequest::new("Test", RollKind::D20(0));
+        core.apply_conditions(&mut request, roll, false);
+        request
+    }
+
+    #[test]
+    fn attacks_have_disadvantage_from_the_usual_conditions() {
+        for condition in ["Blinded", "Frightened", "Poisoned", "Prone", "Restrained"] {
+            let request = rolled(&[condition], ConditionRoll::Attack);
+            assert_eq!(request.mode, D20Mode::Disadvantage, "{condition}");
+            assert_eq!(request.mode_note, format!("Disadvantage: {condition}"));
+        }
+    }
+
+    #[test]
+    fn invisible_gives_attacks_advantage() {
+        let request = rolled(&["Invisible"], ConditionRoll::Attack);
+        assert_eq!(request.mode, D20Mode::Advantage);
+        assert_eq!(request.mode_note, "Advantage: Invisible");
+    }
+
+    #[test]
+    fn checks_only_have_disadvantage_from_frightened_and_poisoned() {
+        assert_eq!(
+            rolled(&["Prone"], ConditionRoll::Check).mode,
+            D20Mode::Normal
+        );
+        for condition in ["Frightened", "Poisoned"] {
+            let request = rolled(&[condition], ConditionRoll::Check);
+            assert_eq!(request.mode, D20Mode::Disadvantage, "{condition}");
+        }
+    }
+
+    #[test]
+    fn dex_saves_have_disadvantage_only_from_restrained() {
+        let request = rolled(&["Restrained"], ConditionRoll::DexSave);
+        assert_eq!(request.mode, D20Mode::Disadvantage);
+        let request = rolled(&["Poisoned"], ConditionRoll::DexSave);
+        assert_eq!(request, RollRequest::new("Test", RollKind::D20(0)));
+    }
+
+    #[test]
+    fn advantage_and_disadvantage_cancel_out() {
+        let request = rolled(&["Invisible", "Prone"], ConditionRoll::Attack);
+        assert_eq!(request.mode, D20Mode::Normal);
+        assert_eq!(
+            request.mode_note,
+            "Advantage and disadvantage cancel out: Invisible, Prone"
+        );
+    }
+
+    #[test]
+    fn initiative_advantage_cancels_out_with_poisoned() {
+        let core = with_conditions(&["Poisoned"]);
+        let mut request = RollRequest::new("Initiative", RollKind::D20(0));
+        request.mode = D20Mode::Advantage;
+        core.apply_conditions(&mut request, ConditionRoll::Check, true);
+        assert_eq!(request.mode, D20Mode::Normal);
+        assert_eq!(
+            request.mode_note,
+            "Advantage and disadvantage cancel out: Poisoned"
+        );
+    }
+
+    #[test]
+    fn two_disadvantages_still_give_one_disadvantage() {
+        let request = rolled(&["Poisoned", "Prone"], ConditionRoll::Attack);
+        assert_eq!(request.mode, D20Mode::Disadvantage);
+        assert_eq!(request.mode_note, "Disadvantage: Poisoned, Prone");
+    }
+
+    #[test]
+    fn the_note_keeps_what_it_said_before() {
+        let core = with_conditions(&["Prone"]);
+        let mut request = roll_for("Unarmed Strike", "+5", "4 Bludgeoning", 0).unwrap();
+        core.apply_conditions(&mut request, ConditionRoll::Attack, false);
+        assert_eq!(request.mode, D20Mode::Disadvantage);
+        assert_eq!(request.note, "Damage: 4 Bludgeoning");
+        assert_eq!(request.mode_note, "Disadvantage: Prone");
+        assert_eq!(
+            request.shown_note(),
+            "Damage: 4 Bludgeoning • Disadvantage: Prone"
+        );
+    }
+
+    #[test]
+    fn without_conditions_a_roll_is_unchanged() {
+        assert_eq!(
+            rolled(&[], ConditionRoll::Attack),
+            RollRequest::new("Test", RollKind::D20(0))
+        );
+        let core = with_conditions(&[]);
+        let mut initiative = RollRequest::new("Initiative", RollKind::D20(0));
+        initiative.mode = D20Mode::Advantage;
+        core.apply_conditions(&mut initiative, ConditionRoll::Check, true);
+        assert_eq!(initiative.mode, D20Mode::Advantage);
+        assert_eq!(initiative.mode_note, "");
+    }
+
+    #[test]
+    fn a_picked_mode_replaces_the_one_from_conditions() {
+        let mut request = rolled(&["Poisoned"], ConditionRoll::Check);
+        assert_eq!(request.mode, D20Mode::Disadvantage);
+        request.set_mode(D20Mode::Advantage);
+        assert_eq!(request.mode, D20Mode::Advantage);
+        assert_eq!(request.mode_note, "");
+    }
+
+    #[test]
+    fn a_picked_mode_does_nothing_for_damage() {
+        let damage = DamageRoll::from_text("1d8 fire").unwrap();
+        let mut request = RollRequest::new("Fire bolt damage", RollKind::Damage(damage));
+        request.set_mode(D20Mode::Advantage);
+        assert_eq!(request.mode, D20Mode::Normal);
+    }
+
+    #[test]
+    fn the_list_names_the_mode_in_one_word() {
+        let mut request = RollRequest::new("Stealth check", RollKind::D20(-1));
+        request.set_mode(D20Mode::Disadvantage);
+        assert_eq!(request.short_label(), "d20-1 disadvantage");
+        assert_eq!(request.label(), "d20-1 with Disadvantage");
+        request.set_mode(D20Mode::Advantage);
+        assert_eq!(request.short_label(), "d20-1 advantage");
+        request.set_mode(D20Mode::Normal);
+        assert_eq!(request.short_label(), "1d20-1");
+    }
+
+    #[test]
+    fn spell_saves_and_death_saves_are_not_changed() {
+        let core = with_conditions(&["Blinded", "Invisible", "Poisoned"]);
+        let mut save = roll_for("Fireball", "DEX 16", "8d6 fire", 0).unwrap();
+        core.apply_conditions(&mut save, ConditionRoll::Attack, false);
+        assert_eq!(save.mode, D20Mode::Normal);
+        assert_eq!(save.note, "Target: DEX save DC 16");
+
+        let mut death = RollRequest::new("Death save", RollKind::DeathSave);
+        core.apply_conditions(&mut death, ConditionRoll::Check, false);
+        assert_eq!(death.mode, D20Mode::Normal);
+        assert_eq!(death.note, "");
+    }
+
+    fn weapon_core(
+        name: &str,
+        dmg1: &str,
+        dmg2: Option<&str>,
+        properties: &[&str],
+        feat: Option<&str>,
+    ) -> Core {
+        use serde_json::json;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut core = Core::new(crate::client::ApiClient::new(), rt.handle().clone());
+        core.active_character = Some(crate::models::character::Character {
+            strength: 12,
+            dexterity: 14,
+            ..Default::default()
+        });
+        core.active_total_level = Some(5);
+        core.active_proficiency_bonus = Some(3);
+        let mut damage = json!({"dmg1": dmg1, "dmgType": "S"});
+        if let Some(dmg2) = dmg2 {
+            damage["dmg2"] = json!(dmg2);
+        }
+        core.all_items = vec![
+            serde_json::from_value(json!({
+                "id": 1, "name": name, "source_id": 1, "type": "M|XPHB",
+                "damage": damage, "properties": properties,
+            }))
+            .unwrap(),
+        ];
+        core.char_inventory = vec![
+            serde_json::from_value(json!({
+                "id": 1, "character_id": uuid::Uuid::nil(), "item_id": 1,
+                "quantity": 1, "is_equipped": true, "is_attuned": false,
+            }))
+            .unwrap(),
+        ];
+        if let Some(name) = feat {
+            core.all_feats = vec![
+                serde_json::from_value(json!({
+                    "id": 1, "name": name, "source_id": 1, "source_slug": "XPHB",
+                    "prerequisite": null, "ability": null, "entries": [], "has_uses": false,
+                }))
+                .unwrap(),
+            ];
+            core.char_feats = vec![
+                serde_json::from_value(json!({
+                    "id": 1, "character_id": uuid::Uuid::nil(), "feat_id": 1,
+                    "uses_remaining": null,
+                }))
+                .unwrap(),
+            ];
+        }
+        core
+    }
+
+    #[test]
+    fn versatile_weapon_rolls_two_handed_damage_without_dueling_bonus() {
+        let core = weapon_core(
+            "Longsword",
+            "1d8",
+            Some("1d10"),
+            &["V|XPHB"],
+            Some("Dueling"),
+        );
+        let row = core
+            .attack_rows()
+            .into_iter()
+            .find(|r| r.name == "Longsword")
+            .unwrap();
+        // STR 12 (+1) and Dueling (+2) one-handed; two-handed drops Dueling.
+        assert_eq!(row.damage, "1d8+3 Slashing");
+        assert_eq!(row.two_handed.as_deref(), Some("1d10+1 Slashing"));
+
+        let mut attack = core.attack_roll(&row).unwrap();
+        assert!(!attack.both_hands);
+        assert_eq!(attack.active_damage().unwrap().expr(false), "1d8+3");
+        attack.both_hands = true;
+        assert_eq!(attack.active_damage().unwrap().expr(false), "1d10+1");
+        assert_eq!(attack.shown_note(), "Two hands: 1d10+1 Slashing");
+        attack.mode_note = "Disadvantage: Prone".into();
+        assert_eq!(
+            attack.shown_note(),
+            "Disadvantage: Prone • Two hands: 1d10+1 Slashing"
+        );
+    }
+
+    #[test]
+    fn a_weapon_without_versatile_has_no_two_handed_choice() {
+        let core = weapon_core("Longsword", "1d8", Some("1d10"), &["H|XPHB"], None);
+        let row = core
+            .attack_rows()
+            .into_iter()
+            .find(|r| r.name == "Longsword")
+            .unwrap();
+        assert_eq!(row.two_handed, None);
+        let attack = core.attack_roll(&row).unwrap();
+        assert_eq!(attack.two_handed, None);
+        assert_eq!(attack.active_damage().unwrap().expr(false), "1d8+1");
+    }
+
+    #[test]
+    fn martial_arts_die_still_replaces_a_smaller_two_handed_die() {
+        use serde_json::json;
+
+        let mut core = weapon_core("Quarterstaff", "1d4", Some("1d6"), &["V|XPHB"], None);
+        core.char_class_sections.push(crate::ClassFeatureSection {
+            class_name: "Monk".into(),
+            class_level: 5,
+            features: vec![
+                serde_json::from_value(json!({
+                    "id": 1, "name": "Martial Arts", "source_slug": "XPHB",
+                    "class_name": "Monk", "level": 1, "is_subclass_gate": false,
+                    "entries": [""],
+                }))
+                .unwrap(),
+            ],
+            ..Default::default()
+        });
+        let row = core
+            .attack_rows()
+            .into_iter()
+            .find(|r| r.name == "Quarterstaff")
+            .unwrap();
+        // Level 5 Martial Arts d8 replaces the smaller two-handed d6. A Monk's
+        // monk weapon uses DEX (14, +2), not STR.
+        assert_eq!(row.two_handed.as_deref(), Some("1d8+2 Slashing"));
     }
 }

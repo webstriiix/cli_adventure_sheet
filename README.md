@@ -185,9 +185,12 @@ of each screen shows its own keys. The most useful ones:
 | Sheet | `x` | Save the character as a PDF, or as a JSON file for a virtual tabletop |
 | Sheet | `m` | Switch the animations off or on; the right end of the bottom line shows which |
 | Skills, Actions, Spells | `r` | Roll the selected row |
+| Skills, Actions, Spells | `A` / `S` / `N` | Roll the selected row with advantage / disadvantage / neither |
+| Roll list | `Tab` / `Shift` + `Tab` | Change the mode of every d20 roll: auto, advantage, disadvantage, neither |
 | Dice | `Enter`, `Esc` | Skip the animation, close |
 | Dice | `r`, `a` / `s` / `n` | Roll again, with advantage / disadvantage / neither |
 | Dice | `d` / `c` | Roll the damage of an attack / of a critical hit |
+| Dice | `v` | Switch a Versatile weapon between one and two hands |
 | Core Stats | `S` / `L` | Short rest / long rest |
 | Core Stats | `h`, `s` / `d`, `c` | Hit dice, death save success / failure, conditions |
 | Actions | `-` / `+` | Spend / recover a use |
@@ -201,7 +204,9 @@ pressing `R`.
 
 A death save rolled at 0 HP is marked on the sheet. A hit die is spent and heals
 right away. Other rolls change nothing: spell slots and limited uses are still
-spent by hand. The dice need a terminal with 24-bit color.
+spent by hand. Active conditions give advantage or disadvantage to the matching rolls
+automatically; `a`, `s`, and `n` replace that choice. The dice need a terminal with
+24-bit color.
 
 ### Mouse
 

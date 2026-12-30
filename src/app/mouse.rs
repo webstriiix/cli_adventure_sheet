@@ -370,7 +370,7 @@ impl App {
                 self.open_roll_menu();
                 self.roll_menu = Some(RollMenu {
                     query: "Hit die".into(),
-                    selected: 0,
+                    ..RollMenu::default()
                 });
             }
             Click::DeathSave => {

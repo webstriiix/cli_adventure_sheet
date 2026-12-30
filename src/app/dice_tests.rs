@@ -101,6 +101,24 @@ fn the_animation_ends_by_itself() {
 }
 
 #[test]
+fn a_mode_picked_by_hand_drops_the_reason_and_again_keeps_it() {
+    let mut app = app();
+    app.conditions = vec!["Poisoned".into()];
+    app.start_roll(app.initiative_roll());
+    press(&mut app, "\n");
+    assert_eq!(request(&app).mode, D20Mode::Disadvantage);
+    assert_eq!(request(&app).mode_note, "Disadvantage: Poisoned");
+
+    press(&mut app, "r");
+    assert_eq!(request(&app).mode, D20Mode::Disadvantage);
+    assert_eq!(request(&app).mode_note, "Disadvantage: Poisoned");
+
+    press(&mut app, "\na\n");
+    assert_eq!(request(&app).mode, D20Mode::Advantage);
+    assert_eq!(request(&app).mode_note, "");
+}
+
+#[test]
 fn advantage_keeps_the_higher_die() {
     let mut app = app();
     app.start_roll(app.initiative_roll());
@@ -232,9 +250,10 @@ fn a_roll_keeps_its_values_when_bevy_fails() {
 #[test]
 fn every_key_of_an_attack_is_readable() {
     let mut app = app();
+    let initiative = app.initiative_roll();
     let attack = RollRequest {
         damage: adventure_sheet_core::sheet::dice::DamageRoll::from_text("2d10 Fire"),
-        ..app.initiative_roll()
+        ..RollRequest::new(initiative.title, initiative.kind)
     };
     let hit: &[&str] = &["d damage", "c critical"];
     // A natural 20 only offers critical damage.
@@ -257,6 +276,271 @@ fn every_key_of_an_attack_is_readable() {
                 assert!(text.contains(key), "{key} is missing:\n{text}");
             }
         }
+    }
+}
+
+fn equip_weapon(app: &mut App, name: &str, dmg1: &str, dmg2: Option<&str>, properties: &[&str]) {
+    let mut damage = json!({"dmg1": dmg1, "dmgType": "S"});
+    if let Some(dmg2) = dmg2 {
+        damage["dmg2"] = json!(dmg2);
+    }
+    app.all_items.push(
+        serde_json::from_value(json!({
+            "id": 1, "name": name, "source_id": 1, "type": "M|XPHB",
+            "damage": damage, "properties": properties,
+        }))
+        .unwrap(),
+    );
+    app.char_inventory.push(
+        serde_json::from_value(json!({
+            "id": 1, "character_id": uuid::Uuid::nil(), "item_id": 1,
+            "quantity": 1, "is_equipped": true, "is_attuned": false,
+        }))
+        .unwrap(),
+    );
+}
+
+#[test]
+fn v_switches_a_versatile_weapon_between_one_and_two_hands() {
+    let mut app = app();
+    equip_weapon(&mut app, "Longsword", "1d8", Some("1d10"), &["V|XPHB"]);
+    app.sheet_tab = SheetTab::Actions;
+    press(&mut app, "r\n");
+    assert_eq!(request(&app).title, "Longsword attack");
+    assert_eq!(
+        request(&app).two_handed.as_ref().unwrap().expr(false),
+        "1d10-1"
+    );
+    assert!(!request(&app).both_hands);
+    let natural = app.dice.as_ref().unwrap().natural();
+    let text = screen(&mut app, 100, 34);
+    assert!(text.contains("v two hands"), "{text}");
+    assert!(!text.contains("v one hand"), "{text}");
+
+    press(&mut app, "v");
+    assert!(request(&app).both_hands);
+    assert_eq!(
+        app.dice.as_ref().unwrap().natural(),
+        natural,
+        "the d20 is not rolled again"
+    );
+    let text = screen(&mut app, 100, 34);
+    assert!(text.contains("Two hands: 1d10-1 Slashing"), "{text}");
+    assert!(text.contains("v one hand"), "{text}");
+
+    press(&mut app, "v");
+    assert!(!request(&app).both_hands);
+    let text = screen(&mut app, 100, 34);
+    assert!(text.contains("v two hands"), "{text}");
+    press(&mut app, "d\n");
+    assert_eq!(request(&app).title, "Longsword damage");
+    let dice = app.dice.as_ref().unwrap();
+    assert_eq!(dice.tray.dice.len(), 1);
+    assert_eq!(dice.tray.dice[0].sides, 8);
+    assert_eq!(request(&app).expr(), "1d8-1");
+}
+
+#[test]
+fn d_rolls_the_two_handed_die_and_critical_doubles_it() {
+    let mut hit = app();
+    equip_weapon(&mut hit, "Longsword", "1d8", Some("1d10"), &["V|XPHB"]);
+    hit.sheet_tab = SheetTab::Actions;
+    press(&mut hit, "r\n");
+    press(&mut hit, "vd\n");
+    assert_eq!(request(&hit).title, "Longsword two-handed damage");
+    let dice = hit.dice.as_ref().unwrap();
+    assert_eq!(dice.tray.dice.len(), 1);
+    assert_eq!(dice.tray.dice[0].sides, 10);
+    assert_eq!(request(&hit).expr(), "1d10-1");
+
+    let mut crit = app();
+    equip_weapon(&mut crit, "Longsword", "1d8", Some("1d10"), &["V|XPHB"]);
+    crit.sheet_tab = SheetTab::Actions;
+    press(&mut crit, "r\n");
+    press(&mut crit, "v");
+    crit.dice.as_mut().unwrap().tray.dice[0].final_value = 20;
+    assert!(crit.dice.as_ref().unwrap().is_critical());
+    press(&mut crit, "c\n");
+    assert_eq!(request(&crit).title, "Longsword two-handed critical damage");
+    let dice = crit.dice.as_ref().unwrap();
+    assert_eq!(dice.tray.dice.len(), 2);
+    assert!(dice.tray.dice.iter().all(|d| d.sides == 10));
+    assert_eq!(request(&crit).expr(), "2d10-1");
+}
+
+#[test]
+fn v_does_nothing_for_an_unarmed_strike() {
+    let mut app = app();
+    app.sheet_tab = SheetTab::Actions;
+    press(&mut app, "r\n");
+    assert_eq!(request(&app).title, "Unarmed Strike attack");
+    assert!(request(&app).two_handed.is_none());
+    let before = request(&app).clone();
+    press(&mut app, "v");
+    assert_eq!(request(&app), &before);
+    let text = screen(&mut app, 100, 34);
+    assert!(!text.contains("v two hands"), "{text}");
+    assert!(!text.contains("v one hand"), "{text}");
+}
+
+fn press_code(app: &mut App, code: KeyCode) {
+    handle_sheet_key(app, KeyEvent::from(code));
+}
+
+#[test]
+fn a_s_n_roll_the_chosen_skill_with_that_mode() {
+    let mut app = app();
+    app.sheet_tab = SheetTab::Skills;
+    app.selected_list_index = 2;
+    press(&mut app, "A");
+    assert_eq!(request(&app).title, "Arcana check");
+    assert_eq!(request(&app).mode, D20Mode::Advantage);
+    assert_eq!(request(&app).mode_note, "");
+    press(&mut app, "\x1b");
+    press(&mut app, "S");
+    assert_eq!(request(&app).mode, D20Mode::Disadvantage);
+    press(&mut app, "\x1b");
+    press(&mut app, "N");
+    assert_eq!(request(&app).mode, D20Mode::Normal);
+}
+
+#[test]
+fn a_s_n_work_on_a_skill_while_poisoned_and_r_still_follows_it() {
+    let mut app = app();
+    app.conditions = vec!["Poisoned".into()];
+    app.sheet_tab = SheetTab::Skills;
+    app.selected_list_index = 2;
+    press(&mut app, "A");
+    assert_eq!(request(&app).mode, D20Mode::Advantage);
+    assert_eq!(request(&app).mode_note, "");
+    press(&mut app, "\x1b");
+    press(&mut app, "N");
+    assert_eq!(request(&app).mode, D20Mode::Normal);
+    press(&mut app, "\x1b");
+    press(&mut app, "r");
+    assert_eq!(request(&app).mode, D20Mode::Disadvantage);
+    assert_eq!(request(&app).mode_note, "Disadvantage: Poisoned");
+}
+
+#[test]
+fn a_on_a_weapon_attack_rolls_with_advantage() {
+    let mut app = app();
+    equip_weapon(&mut app, "Longsword", "1d8", None, &[]);
+    app.sheet_tab = SheetTab::Actions;
+    press(&mut app, "A");
+    assert_eq!(request(&app).title, "Longsword attack");
+    assert_eq!(request(&app).mode, D20Mode::Advantage);
+}
+
+#[test]
+fn a_on_a_damage_row_rolls_the_same_as_r() {
+    let damage_spell = |app: &mut App| {
+        add_spell(app, 2, "Test Blast", 0, "Deal {@damage 2d6} Fire damage.");
+        app.sheet_tab = SheetTab::Spells;
+    };
+    let mut with_a = app();
+    damage_spell(&mut with_a);
+    press(&mut with_a, "A");
+    let mut with_r = app();
+    damage_spell(&mut with_r);
+    press(&mut with_r, "r");
+    let (a, r) = (request(&with_a), request(&with_r));
+    assert!(matches!(a.kind, RollKind::Damage(_)), "{:?}", a.kind);
+    assert_eq!(a, r);
+}
+
+#[test]
+fn s_on_core_stats_is_still_the_short_rest_not_a_roll() {
+    let mut app = app();
+    app.sheet_tab = SheetTab::CoreStats;
+    press(&mut app, "S");
+    assert!(app.dice.is_none());
+    assert!(app.roll_menu.is_none());
+}
+
+#[test]
+fn tab_and_shift_tab_cycle_the_mode_of_the_list() {
+    let mut app = app();
+    press(&mut app, "R");
+    let mode = |app: &App| app.roll_menu.as_ref().unwrap().mode;
+    assert_eq!(mode(&app), None);
+    press_code(&mut app, KeyCode::Tab);
+    assert_eq!(mode(&app), Some(D20Mode::Advantage));
+    press_code(&mut app, KeyCode::Tab);
+    assert_eq!(mode(&app), Some(D20Mode::Disadvantage));
+    press_code(&mut app, KeyCode::Tab);
+    assert_eq!(mode(&app), Some(D20Mode::Normal));
+    press_code(&mut app, KeyCode::Tab);
+    assert_eq!(mode(&app), None);
+    press_code(&mut app, KeyCode::BackTab);
+    assert_eq!(mode(&app), Some(D20Mode::Normal));
+    press_code(&mut app, KeyCode::BackTab);
+    assert_eq!(mode(&app), Some(D20Mode::Disadvantage));
+    press_code(&mut app, KeyCode::BackTab);
+    assert_eq!(mode(&app), Some(D20Mode::Advantage));
+    press_code(&mut app, KeyCode::BackTab);
+    assert_eq!(mode(&app), None);
+}
+
+#[test]
+fn enter_rolls_with_the_chosen_mode_and_auto_follows_conditions() {
+    let mut app = app();
+    app.conditions = vec!["Poisoned".into()];
+    press(&mut app, "R");
+    press(&mut app, "initiative");
+    assert_eq!(app.menu_choices()[0].mode, D20Mode::Disadvantage);
+    assert_eq!(app.menu_choices()[0].mode_note, "Disadvantage: Poisoned");
+
+    press_code(&mut app, KeyCode::Tab);
+    assert_eq!(app.menu_choices()[0].mode, D20Mode::Advantage);
+    assert_eq!(app.menu_choices()[0].mode_note, "");
+    press(&mut app, "\n");
+    assert_eq!(request(&app).title, "Initiative");
+    assert_eq!(request(&app).mode, D20Mode::Advantage);
+    assert_eq!(request(&app).mode_note, "");
+}
+
+#[test]
+fn typed_dice_ignore_the_mode() {
+    let mut app = app();
+    press(&mut app, "R");
+    press_code(&mut app, KeyCode::Tab);
+    press(&mut app, "2d6+3\n\n");
+    assert!(matches!(request(&app).kind, RollKind::Custom(_)));
+    assert_eq!(request(&app).mode, D20Mode::Normal);
+    let total = app.dice.as_ref().unwrap().total();
+    assert!((5..=15).contains(&total));
+}
+
+#[test]
+fn the_list_names_the_mode_in_one_word_without_cutting_it() {
+    let mut app = app();
+    press(&mut app, "R");
+    press(&mut app, "stealth");
+    press_code(&mut app, KeyCode::Tab);
+    press_code(&mut app, KeyCode::Tab);
+    let text = screen(&mut app, 100, 34);
+    assert!(text.contains("Roll, d20 disadvantage"), "{text}");
+    assert!(text.contains("Tab mode"), "{text}");
+    assert!(!text.contains("with Disadvantage"), "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.contains("Stealth check") && l.contains("disadvantage")),
+        "{text}"
+    );
+}
+
+#[test]
+fn esc_back_stays_visible_at_120_columns_on_the_three_tabs() {
+    let mut app = app();
+    for (tab, esc) in [
+        (SheetTab::Skills, "Esc/Left"),
+        (SheetTab::Actions, "Esc back"),
+        (SheetTab::Spells, "Esc back"),
+    ] {
+        app.sheet_tab = tab;
+        let text = screen(&mut app, 120, 34);
+        assert!(text.contains(esc), "{esc}:\n{text}");
     }
 }
 

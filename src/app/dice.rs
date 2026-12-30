@@ -141,6 +141,26 @@ impl DiceTray {
 pub struct RollMenu {
     pub query: String,
     pub selected: usize,
+    /// The mode picked for every d20 in the list. `None` follows the conditions.
+    pub mode: Option<D20Mode>,
+}
+
+/// The mode the list shows, and cycles through with Tab.
+pub fn next_menu_mode(mode: Option<D20Mode>, back: bool) -> Option<D20Mode> {
+    // Auto, Advantage, Disadvantage, Normal, and back to Auto.
+    const ORDER: [Option<D20Mode>; 4] = [
+        None,
+        Some(D20Mode::Advantage),
+        Some(D20Mode::Disadvantage),
+        Some(D20Mode::Normal),
+    ];
+    let at = ORDER.iter().position(|m| *m == mode).unwrap_or(0);
+    let next = if back {
+        (at + ORDER.len() - 1) % ORDER.len()
+    } else {
+        (at + 1) % ORDER.len()
+    };
+    ORDER[next]
 }
 
 impl App {
@@ -182,12 +202,33 @@ impl App {
         choices
     }
 
+    /// The rolls of the open menu, with the mode picked for it on every d20.
+    pub fn menu_choices(&self) -> Vec<RollRequest> {
+        let Some(menu) = &self.roll_menu else {
+            return Vec::new();
+        };
+        let mut choices = self.roll_choices(&menu.query);
+        if let Some(mode) = menu.mode {
+            for choice in &mut choices {
+                choice.set_mode(mode);
+            }
+        }
+        choices
+    }
+
     // ── Rolling ────────────────────────────────────────────────────────────
 
     /// Roll what is selected; the menu opens when that has no roll of its own.
-    pub fn roll_selected(&mut self) {
+    /// `mode` is the d20 mode picked by the key, or `None` to follow the
+    /// conditions. A row without a d20, such as damage, ignores it.
+    pub fn roll_selected(&mut self, mode: Option<D20Mode>) {
         match self.selected_roll() {
-            Ok(Some(request)) => self.start_roll(request),
+            Ok(Some(mut request)) => {
+                if let Some(mode) = mode {
+                    request.set_mode(mode);
+                }
+                self.start_roll(request);
+            }
             Ok(None) => self.open_roll_menu(),
             Err(reason) => self.status_msg = reason,
         }
@@ -226,23 +267,35 @@ impl App {
             if !matches!(request.kind, RollKind::D20(_)) {
                 return;
             }
-            request.mode = mode;
+            request.set_mode(mode);
         }
         self.start_roll(request);
+    }
+
+    /// Switch a Versatile weapon between one and two hands. The d20 already
+    /// rolled is not thrown again.
+    pub fn toggle_two_hands(&mut self) {
+        let Some(tray) = &mut self.dice else { return };
+        if !tray.finished || tray.request.two_handed.is_none() {
+            return;
+        }
+        tray.request.both_hands = !tray.request.both_hands;
     }
 
     /// Roll the damage of the attack on the table.
     pub fn roll_damage(&mut self, critical: bool) {
         let Some(tray) = &self.dice else { return };
-        let Some(mut damage) = tray.request.damage.clone() else {
+        let two_hands = tray.request.both_hands;
+        let Some(mut damage) = tray.request.active_damage().cloned() else {
             return;
         };
         let name = tray.request.title.trim_end_matches(" attack");
+        let grip = if two_hands { " two-handed" } else { "" };
         let title = if critical {
             damage.double_dice();
-            format!("{name} critical damage")
+            format!("{name}{grip} critical damage")
         } else {
-            format!("{name} damage")
+            format!("{name}{grip} damage")
         };
         self.start_roll(RollRequest::new(title, RollKind::Damage(damage)));
     }
