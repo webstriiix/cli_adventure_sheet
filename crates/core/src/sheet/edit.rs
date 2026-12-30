@@ -155,6 +155,13 @@ impl Core {
             None
         };
 
+        // The subrace stays only while the species stays the same.
+        let subrace_id = self
+            .active_character
+            .as_ref()
+            .filter(|c| c.id == id && edit.race_id == c.race_id)
+            .and_then(|c| c.subrace_id);
+
         let req = UpdateCharacterRequest {
             name: edit.name.clone(),
             // Sent only for a deliberate change of the primary class.
@@ -174,7 +181,7 @@ impl Core {
             charisma: edit.abilities[5].unwrap_or_default(),
             inspiration: edit.inspiration,
             race_id: edit.race_id,
-            subrace_id: None,
+            subrace_id,
             background_id: edit.background_id,
             notes: None,
             death_saves_successes: None,
@@ -248,11 +255,22 @@ impl Core {
                         level: Some(class_level),
                         subclass_id,
                     };
-                    if let Err(e) =
-                        rt.block_on(self.client.patch_character_class(id, class_id, &patch_req))
+                    let patched = match rt
+                        .block_on(self.client.patch_character_class(id, class_id, &patch_req))
                     {
-                        self.status_msg = format!("Save failed: {e}");
-                        return outcome;
+                        Ok(patched) => patched,
+                        Err(e) => {
+                            self.status_msg = format!("Save failed: {e}");
+                            return outcome;
+                        }
+                    };
+                    // The server may recount max HP with the level, so keep its copy.
+                    if self.active_character.as_ref().map(|c| c.id) == Some(patched.id) {
+                        if outcome.new_max_hp.is_some() {
+                            outcome.new_max_hp = Some(patched.max_hp);
+                        }
+                        self.active_character = Some(patched);
+                        self.refresh_derived_actions();
                     }
                     // Sync local class level
                     if let Some(cc) = self
@@ -276,6 +294,187 @@ impl Core {
             }
         }
         outcome
+    }
+}
+
+/// Saving and removing against a fake server. It answers each method with a
+/// fixed body, so the server's answers can be checked against what the app keeps.
+#[cfg(test)]
+mod server_tests {
+    use super::*;
+    use crate::Core;
+    use crate::client::ApiClient;
+    use crate::models::character::{Character, CharacterClass};
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::mpsc::{Receiver, channel};
+    use uuid::Uuid;
+
+    /// Answers each request with the body for its method (404 for a method
+    /// with none) and passes the request line and body on to the receiver.
+    fn fake_server(answers: Vec<(&'static str, String)>) -> (String, Receiver<(String, String)>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
+        let (sent, received) = channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.unwrap());
+                let mut head = String::new();
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                    head.push_str(&line);
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+
+                let request = head.lines().next().unwrap_or("").to_string();
+                let method = request.split(' ').next().unwrap_or("").to_string();
+                let reply = answers
+                    .iter()
+                    .find(|(m, _)| *m == method.as_str())
+                    .map(|(_, b)| b.clone());
+                let _ = sent.send((request, String::from_utf8_lossy(&body).into_owned()));
+
+                let mut stream = reader.into_inner();
+                let (status, reply) = match reply {
+                    Some(reply) => ("200 OK", reply),
+                    None => ("404 Not Found", String::new()),
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        (url, received)
+    }
+
+    /// A character of class 7 with species 3 and subspecies 9.
+    fn active(id: Uuid) -> Character {
+        Character {
+            id,
+            max_hp: 30,
+            current_hp: 30,
+            class_id: Some(7),
+            race_id: Some(3),
+            subrace_id: Some(9),
+            ..Default::default()
+        }
+    }
+
+    fn new_core(url: String) -> (Core, tokio::runtime::Runtime) {
+        crate::test_env::ensure();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let core = Core::new(ApiClient::for_server(url), rt.handle().clone());
+        (core, rt)
+    }
+
+    /// An edit of the character from level 5 with 6500 XP, class 7.
+    fn edit(id: Uuid, race_id: Option<i32>, level: Option<i32>, xp: i32) -> CharacterEdit {
+        CharacterEdit {
+            character_id: id,
+            old_level: 5,
+            old_xp: 6500,
+            name: "Tester".into(),
+            xp,
+            level,
+            max_hp: 30,
+            current_hp: None,
+            temp_hp: None,
+            abilities: [Some(10); 6],
+            inspiration: None,
+            size: "Medium".into(),
+            race_id,
+            background_id: None,
+            class_id: 7,
+            choose_subclass: false,
+            subclass_id: None,
+        }
+    }
+
+    #[test]
+    fn a_level_up_keeps_the_max_hp_the_server_recounts() {
+        let id = Uuid::new_v4();
+        let class = CharacterClass {
+            id: 1,
+            character_id: id,
+            class_id: 7,
+            level: 5,
+            is_primary: true,
+            subclass_id: None,
+        };
+        let put = serde_json::to_string(&Character {
+            max_hp: 38,
+            ..active(id)
+        })
+        .unwrap();
+        let patch = serde_json::to_string(&Character {
+            max_hp: 40,
+            ..active(id)
+        })
+        .unwrap();
+        let (url, sent) = fake_server(vec![("PUT", put), ("PATCH", patch)]);
+        let (mut core, _rt) = new_core(url);
+        core.active_character = Some(active(id));
+        core.char_classes = vec![class];
+
+        // 6500 XP is level 5 and 14000 XP is level 6.
+        let outcome = core.save_character_edit(&edit(id, Some(3), Some(5), 14000));
+        assert!(outcome.saved);
+        assert_eq!(outcome.new_max_hp, Some(40));
+        assert_eq!(core.active_character.as_ref().unwrap().max_hp, 40);
+        assert!(sent.recv().unwrap().0.starts_with("PUT "));
+        assert!(sent.recv().unwrap().0.starts_with("PATCH "));
+    }
+
+    #[test]
+    fn saving_keeps_the_subrace_only_while_the_species_stays() {
+        let id = Uuid::new_v4();
+        let put = serde_json::to_string(&active(id)).unwrap();
+        let (url, sent) = fake_server(vec![("PUT", put)]);
+        let (mut core, _rt) = new_core(url);
+        core.active_character = Some(active(id));
+
+        core.save_character_edit(&edit(id, Some(3), Some(5), 6500));
+        let (_, body) = sent.recv().unwrap();
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["subrace_id"], 9);
+
+        core.save_character_edit(&edit(id, Some(4), Some(5), 6500));
+        let (_, body) = sent.recv().unwrap();
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert!(body["subrace_id"].is_null(), "{body}");
+    }
+
+    #[test]
+    fn removing_a_feat_takes_the_max_hp_the_server_gives() {
+        let id = Uuid::new_v4();
+        let fresh = serde_json::to_string(&Character {
+            max_hp: 25,
+            ..active(id)
+        })
+        .unwrap();
+        let (url, _sent) = fake_server(vec![("DELETE", String::new()), ("GET", fresh)]);
+        let (mut core, _rt) = new_core(url);
+        core.active_character = Some(active(id));
+        core.char_feats = vec![
+            serde_json::from_value(json!({
+                "id": 1, "character_id": id, "feat_id": 1, "uses_remaining": null,
+            }))
+            .unwrap(),
+        ];
+
+        assert!(core.remove_feat(0));
+        assert!(core.char_feats.is_empty());
+        assert_eq!(core.active_character.as_ref().unwrap().max_hp, 25);
     }
 }
 
