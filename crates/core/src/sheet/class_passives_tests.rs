@@ -365,3 +365,62 @@ fn archery_adds_two_to_ranged_attacks() {
     assert_eq!(attack(&core, "Longbow").0, "+7");
     assert_eq!(attack(&core, "Mace").0, "+4");
 }
+
+#[test]
+fn dueling_adds_two_to_damage_with_one_melee_weapon() {
+    let mut core = hero();
+    take_feat(&mut core, "Dueling", "XPHB");
+    equip(&mut core, &[("Mace", "M", 0)]);
+    let (hit, damage) = attack(&core, "Mace");
+    assert_eq!(hit, "+4");
+    assert_eq!(damage, "1d6+3 Bludgeoning");
+}
+
+#[test]
+fn dueling_still_applies_with_a_shield() {
+    let mut core = hero();
+    take_feat(&mut core, "Dueling", "XPHB");
+    equip(&mut core, &[("Mace", "M", 0), SHIELD]);
+    let (hit, damage) = attack(&core, "Mace");
+    assert_eq!(hit, "+4");
+    assert_eq!(damage, "1d6+3 Bludgeoning");
+}
+
+#[test]
+fn dueling_needs_exactly_one_melee_weapon() {
+    let mace = ("Mace", "M", 0);
+    let dagger = ("Dagger", "M", 0);
+    let bow = ("Shortbow", "R", 0);
+    for pair in [[mace, dagger], [mace, bow]] {
+        let mut core = hero();
+        take_feat(&mut core, "Dueling", "XPHB");
+        equip(&mut core, &pair);
+        assert_eq!(attack(&core, "Mace").1, "1d6+1 Bludgeoning");
+    }
+    let mut core = hero();
+    take_feat(&mut core, "Dueling", "XPHB");
+    equip(&mut core, &[bow]);
+    assert_eq!(attack(&core, "Shortbow").1, "1d6+2 Bludgeoning");
+}
+
+#[test]
+fn dueling_skips_two_handed_but_not_versatile() {
+    let mut core = hero();
+    take_feat(&mut core, "Dueling", "XPHB");
+    equip(&mut core, &[("Greatsword", "M", 0)]);
+    core.all_items[0].properties = Some(vec!["2H|XPHB".into()]);
+    assert_eq!(attack(&core, "Greatsword").1, "1d6+1 Bludgeoning");
+
+    let mut core = hero();
+    take_feat(&mut core, "Dueling", "XPHB");
+    equip(&mut core, &[("Quarterstaff", "M", 0)]);
+    core.all_items[0].properties = Some(vec!["V|XPHB".into()]);
+    assert_eq!(attack(&core, "Quarterstaff").1, "1d6+3 Bludgeoning");
+}
+
+#[test]
+fn dueling_does_nothing_without_the_feat() {
+    let mut core = hero();
+    equip(&mut core, &[("Mace", "M", 0)]);
+    assert_eq!(attack(&core, "Mace").1, "1d6+1 Bludgeoning");
+}

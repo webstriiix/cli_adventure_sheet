@@ -516,8 +516,14 @@ impl Core {
                     if is_ranged {
                         hit_bonus += self.ranged_attack_bonus();
                     }
+                    // The Dueling bonus goes into melee damage only.
+                    let damage_mod = if is_ranged {
+                        ability_mod
+                    } else {
+                        ability_mod + self.dueling_damage_bonus()
+                    };
                     let mut damage =
-                        crate::utils::weapon_properties::weapon_damage(item, ability_mod);
+                        crate::utils::weapon_properties::weapon_damage(item, damage_mod);
                     if let Some(die) = monk_die {
                         damage = class_passives::with_martial_die(damage, die);
                     }
