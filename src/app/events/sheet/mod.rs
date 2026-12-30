@@ -156,7 +156,8 @@ fn only_reads(app: &App, key: KeyEvent) -> bool {
             !app.sidebar_focused && actions::counts_here(app)
         }
         KeyCode::Enter => app.sidebar_focused,
-        // Conditions, or which currency is selected
+        // Opens the condition list. Choosing one is a change: toggle_condition
+        // refuses it while the server's data is not confirmed.
         KeyCode::Char('c') => true,
         // Quit, move, details, concentration
         KeyCode::Char(c) => "qjkKz".contains(c),

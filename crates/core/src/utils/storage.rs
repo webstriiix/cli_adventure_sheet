@@ -36,6 +36,20 @@ pub struct FullCharacterCache {
     /// Counters the server keeps. `None` when the server does not keep them.
     #[serde(default)]
     pub resource_pools: Option<Vec<ResourcePool>>,
+    /// Active conditions (Poisoned, Prone, …). Kept here when the server does
+    /// not keep them, and as a copy when it does.
+    #[serde(default)]
+    pub conditions: Vec<String>,
+    /// Whether `conditions` came from a server that keeps them. `false` for an
+    /// older server, whose list is kept on this computer only.
+    #[serde(default)]
+    pub conditions_on_server: bool,
+    /// Spell the character concentrates on. Same rules as `conditions`.
+    #[serde(default)]
+    pub concentration: Option<i32>,
+    /// Whether `concentration` came from a server that keeps it.
+    #[serde(default)]
+    pub concentration_on_server: bool,
     /// Spell sources: (spell_id, source_name) pairs.
     #[serde(default)]
     pub spell_sources: Vec<(i32, String)>,

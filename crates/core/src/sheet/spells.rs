@@ -51,6 +51,18 @@ impl Core {
                 }
                 if !self.char_spells.iter().any(|s| s.spell_id == spell_id) {
                     self.spell_sources.remove(&spell_id);
+                    // Its `z` key is gone with its last row, so the concentration stops here.
+                    if self.concentrating_on == Some(spell_id) {
+                        let saved = match self.active_character.as_ref().map(|c| c.id) {
+                            Some(id) => self.save_concentration(id, None),
+                            None => Ok(()),
+                        };
+                        self.status_msg = match saved {
+                            Ok(()) => "Spell removed".to_string(),
+                            Err(e) => format!("Spell removed, but concentration not saved: {e}"),
+                        };
+                        return true;
+                    }
                 }
                 self.status_msg = "Spell removed".to_string();
                 true
@@ -343,5 +355,107 @@ fn casting_name(name: &str) -> String {
     match name.split_once(" (") {
         Some((_, subclass)) => subclass.trim_end_matches(')').to_string(),
         None => name.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::character::CharacterSpell;
+    use crate::sheet::combat::condition_tests::{
+        Route, character_route, concentration_route, core_for, routed_server,
+    };
+    use std::sync::mpsc::Receiver;
+    use uuid::Uuid;
+
+    fn spell_row(spell_id: i32) -> CharacterSpell {
+        CharacterSpell {
+            spell_id,
+            is_prepared: true,
+            ..Default::default()
+        }
+    }
+
+    fn delete_route(id: Uuid, spell_id: i32) -> Route {
+        (
+            format!("DELETE /api/v1/characters/{id}/spells/{spell_id}"),
+            200,
+            String::new(),
+        )
+    }
+
+    /// A sheet that concentrates on spell 7 and has spells 7 and 8, with the
+    /// given extra routes for the server.
+    fn concentrating_on_seven(
+        id: Uuid,
+        extra: Vec<Route>,
+    ) -> (Core, tokio::runtime::Runtime, Receiver<(String, String)>) {
+        let mut routes = vec![
+            character_route(id),
+            concentration_route("GET", id, 200, r#"{"spell_id":7}"#),
+        ];
+        routes.extend(extra);
+        let (url, sent) = routed_server(routes);
+        let (mut core, rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.char_spells = vec![spell_row(7), spell_row(8)];
+        (core, rt, sent)
+    }
+
+    #[test]
+    fn removing_the_last_row_of_the_spell_stops_its_concentration() {
+        let id = Uuid::new_v4();
+        let (mut core, _rt, sent) = concentrating_on_seven(
+            id,
+            vec![
+                delete_route(id, 7),
+                concentration_route("PUT", id, 200, r#"{"spell_id":null}"#),
+            ],
+        );
+        assert!(core.remove_spell(7, None));
+        assert_eq!(core.concentrating_on, None);
+        assert_eq!(core.status_msg, "Spell removed");
+        let (_, body) = sent
+            .try_iter()
+            .find(|(request, _)| request.starts_with("PUT"))
+            .expect("the concentration was saved");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"spell_id": null})
+        );
+    }
+
+    #[test]
+    fn removing_another_spell_keeps_the_concentration() {
+        let id = Uuid::new_v4();
+        let (mut core, _rt, sent) = concentrating_on_seven(id, vec![delete_route(id, 8)]);
+        assert!(core.remove_spell(8, None));
+        assert_eq!(core.concentrating_on, Some(7));
+        assert!(
+            !sent
+                .try_iter()
+                .any(|(request, _)| request.starts_with("PUT"))
+        );
+    }
+
+    #[test]
+    fn a_failed_stop_keeps_the_spell_removed_and_says_so() {
+        let id = Uuid::new_v4();
+        let (mut core, _rt, _sent) = concentrating_on_seven(
+            id,
+            vec![
+                delete_route(id, 7),
+                concentration_route("PUT", id, 400, "unknown spell: x"),
+            ],
+        );
+        assert!(core.remove_spell(7, None));
+        assert!(!core.char_spells.iter().any(|s| s.spell_id == 7));
+        assert_eq!(core.concentrating_on, Some(7));
+        assert!(
+            core.status_msg
+                .starts_with("Spell removed, but concentration not saved:"),
+            "{}",
+            core.status_msg
+        );
     }
 }

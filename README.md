@@ -36,7 +36,8 @@ provided, so you need a server of your own, or an account on someone else's.
   [JSON file for Adventure Table](#exporting-for-a-virtual-tabletop).
 - **Accounts**: characters are stored on the server, so you can open them from
   another computer. Spent uses of most class features are kept only on the
-  computer where you marked them.
+  computer where you marked them. Conditions and concentration are kept on the
+  server too; an older server keeps them on the computer only.
 
 ## Supported content
 
@@ -160,7 +161,9 @@ Characters you have opened before appear at once from a copy on your computer,
 while the app gets the latest data from the server. The title says
 `saved copy, updating` for that time. You can read and roll dice, but keys that
 change the character wait until the server has answered, so an old copy never
-overwrites newer data. A free server that was asleep can take a minute.
+overwrites newer data. The exception is a condition on an older server, which is
+saved on the computer, so it can be changed as long as the update of the copy is
+not running. A free server that was asleep can take a minute.
 When it says that the server is asleep, press `F5`: this opens the server's page
 in your browser, which wakes it, and the app loads again once the server is up.
 

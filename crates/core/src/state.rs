@@ -130,10 +130,15 @@ pub struct Core {
     pub char_resources: Option<crate::models::ClassResourceResponse>,
 
     // ── Combat state ──────────────────────────────────────────────────────────
-    /// Active conditions (Poisoned, Blinded, …).
+    /// Active conditions (Poisoned, Blinded, …) of the open character.
     pub conditions: Vec<String>,
+    /// Whether the server keeps `conditions`. `false` for an older server,
+    /// whose list is saved on this computer only.
+    pub conditions_on_server: bool,
     /// spell_id of active concentration spell, `None` if not concentrating.
     pub concentrating_on: Option<i32>,
+    /// Whether the server keeps `concentrating_on`. Same rule as conditions.
+    pub concentration_on_server: bool,
 
     // ── Spell slots and hit dice ──────────────────────────────────────────────
     /// Max slots per level from the API, indexed [level-1][slot_idx].
@@ -235,7 +240,9 @@ impl Core {
             char_actions: None,
             char_resources: None,
             conditions: Vec::new(),
+            conditions_on_server: false,
             concentrating_on: None,
+            concentration_on_server: false,
             char_spell_slots: Vec::new(),
             char_spellcasting_slots: None,
             spell_slots_used: [0u8; 9],

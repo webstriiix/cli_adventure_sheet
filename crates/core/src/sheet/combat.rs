@@ -4,7 +4,9 @@
 use crate::Core;
 use crate::models::UpdateCharacterRequest;
 use crate::models::actions::ResourcePool;
+use crate::refresh::REFUSED;
 use crate::sheet::actions_view::{FeatureRow, Uses};
+use uuid::Uuid;
 
 pub const ALL_CONDITIONS: &[&str] = &[
     "Blinded",
@@ -407,25 +409,94 @@ impl Core {
 
     /// Concentrate on a spell, or stop when it is the one already.
     pub fn toggle_concentration(&mut self, sid: i32) {
-        if self.concentrating_on == Some(sid) {
-            self.concentrating_on = None;
-            self.status_msg = "Concentration dropped.".to_string();
+        let Some(id) = self.active_character.as_ref().map(|c| c.id) else {
+            return;
+        };
+        if self.refuse_sheet_change(self.concentration_on_server) {
+            return;
+        }
+        let (next, message) = if self.concentrating_on == Some(sid) {
+            (None, "Concentration dropped.".to_string())
         } else {
-            self.concentrating_on = Some(sid);
-            let name = self.spell_name(sid);
-            self.status_msg = format!("Concentrating on {name}.");
+            (
+                Some(sid),
+                format!("Concentrating on {}.", self.spell_name(sid)),
+            )
+        };
+        match self.save_concentration(id, next) {
+            Ok(()) => self.status_msg = message,
+            Err(e) => self.status_msg = format!("Concentration not saved: {e}"),
         }
     }
 
-    /// Add a condition, or remove it when the character has it.
+    /// Whether a change to the open sheet must wait. A server that keeps the
+    /// value needs confirmed data; an older one only needs the copy not to be
+    /// refreshing, because a running refresh would write back what it read first.
+    pub(crate) fn refuse_sheet_change(&mut self, on_server: bool) -> bool {
+        if on_server {
+            self.refuse_while_sheet_refreshes()
+        } else if self.sheet_refreshing() {
+            self.status_msg = REFUSED.into();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Set the concentration of `id`. A server that keeps it stores it first and
+    /// the stored value is kept; an older one saves it on this computer. On
+    /// failure nothing changes and the error is returned.
+    pub(crate) fn save_concentration(&mut self, id: Uuid, next: Option<i32>) -> Result<(), String> {
+        if self.concentration_on_server {
+            let rt = self.rt.clone();
+            let stored = rt
+                .block_on(self.client.put_concentration(id, next))
+                .map_err(|e| e.to_string())?;
+            self.concentrating_on = stored;
+        } else {
+            self.concentrating_on = next;
+        }
+        self.save_open_sheet();
+        Ok(())
+    }
+
+    /// Add a condition, or remove it when the character has it. A server that
+    /// keeps conditions gets the whole new list; an older one keeps the list on
+    /// this computer only. Nothing changes when the server refuses it.
     pub fn toggle_condition(&mut self, cond: &str) {
+        let Some(id) = self.active_character.as_ref().map(|c| c.id) else {
+            return;
+        };
+        if self.refuse_sheet_change(self.conditions_on_server) {
+            return;
+        }
+
+        let before = self.conditions.clone();
         let cond = cond.to_string();
-        if let Some(pos) = self.conditions.iter().position(|c| c == &cond) {
+        let message = if let Some(pos) = self.conditions.iter().position(|c| c == &cond) {
             self.conditions.remove(pos);
-            self.status_msg = format!("Removed: {cond}");
+            format!("Removed: {cond}")
         } else {
             self.conditions.push(cond.clone());
-            self.status_msg = format!("Added: {cond}");
+            format!("Added: {cond}")
+        };
+
+        if !self.conditions_on_server {
+            self.status_msg = message;
+            self.save_open_sheet();
+            return;
+        }
+        let rt = self.rt.clone();
+        match rt.block_on(self.client.put_conditions(id, &self.conditions)) {
+            Ok(list) => {
+                self.conditions = list;
+                self.status_msg = message;
+                self.save_open_sheet();
+            }
+            Err(e) => {
+                self.conditions = before;
+                self.status_msg = format!("Conditions not saved: {e}");
+            }
         }
     }
 
@@ -507,5 +578,395 @@ mod tests {
                 "{change:?} at {current}/{max} +{temporary}"
             );
         }
+    }
+}
+
+/// Conditions against a fake server. Each route is one request line with its
+/// answer; a request without a route gets a 404, as an older server answers.
+#[cfg(test)]
+pub(crate) mod condition_tests {
+    use crate::Core;
+    use crate::client::ApiClient;
+    use crate::models::character::Character;
+    use crate::refresh::sheet_file;
+    use crate::utils::storage::FullCharacterCache;
+    use serde_json::json;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::mpsc::{Receiver, channel};
+    use uuid::Uuid;
+
+    /// Request line without the version, the status and the body to answer with.
+    pub(crate) type Route = (String, u16, String);
+
+    /// Returns the server's address and a receiver of (request line, body) for
+    /// every request it gets.
+    pub(crate) fn routed_server(routes: Vec<Route>) -> (String, Receiver<(String, String)>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
+        let (sent, received) = channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.unwrap());
+                let mut head = String::new();
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                    head.push_str(&line);
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+
+                let request = head
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches(" HTTP/1.1")
+                    .to_string();
+                let (status, reply) = match routes.iter().find(|(line, ..)| *line == request) {
+                    Some((_, status, reply)) => (*status, reply.clone()),
+                    None => (404, String::new()),
+                };
+                let _ = sent.send((request, String::from_utf8_lossy(&body).into_owned()));
+
+                let mut stream = reader.into_inner();
+                let reason = match status {
+                    200 => "OK",
+                    400 => "Bad Request",
+                    _ => "Not Found",
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        (url, received)
+    }
+
+    pub(crate) fn active(id: Uuid) -> Character {
+        Character {
+            id,
+            max_hp: 30,
+            current_hp: 30,
+            ..Default::default()
+        }
+    }
+
+    /// The character route, which every sheet needs.
+    pub(crate) fn character_route(id: Uuid) -> Route {
+        (
+            format!("GET /api/v1/characters/{id}"),
+            200,
+            serde_json::to_string(&active(id)).unwrap(),
+        )
+    }
+
+    fn conditions_route(method: &str, id: Uuid, status: u16, body: &str) -> Route {
+        (
+            format!("{method} /api/v1/characters/{id}/conditions"),
+            status,
+            body.into(),
+        )
+    }
+
+    pub(crate) fn concentration_route(method: &str, id: Uuid, status: u16, body: &str) -> Route {
+        (
+            format!("{method} /api/v1/characters/{id}/concentration"),
+            status,
+            body.into(),
+        )
+    }
+
+    pub(crate) fn core_for(url: String) -> (Core, tokio::runtime::Runtime) {
+        crate::test_env::ensure();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let core = Core::new(ApiClient::for_server(url), rt.handle().clone());
+        (core, rt)
+    }
+
+    #[test]
+    fn the_list_of_a_server_that_keeps_conditions_is_used() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":["Poisoned"]}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.conditions, ["Poisoned"]);
+        assert!(core.conditions_on_server);
+    }
+
+    #[test]
+    fn an_older_server_keeps_the_saved_list() {
+        let id = Uuid::new_v4();
+        // No conditions route: the server answers 404.
+        let (url, _sent) = routed_server(vec![character_route(id)]);
+        let (mut core, _rt) = core_for(url);
+        core.storage.save_cache(
+            &sheet_file(id),
+            &FullCharacterCache {
+                character: active(id),
+                conditions: vec!["Prone".into()],
+                conditions_on_server: true,
+                ..Default::default()
+            },
+        );
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.conditions, ["Prone"]);
+        assert!(!core.conditions_on_server);
+    }
+
+    #[test]
+    fn a_cache_from_before_conditions_still_loads() {
+        let id = Uuid::new_v4();
+        let mut old = serde_json::to_value(FullCharacterCache {
+            character: active(id),
+            ..Default::default()
+        })
+        .unwrap();
+        let fields = old.as_object_mut().unwrap();
+        fields.remove("conditions");
+        fields.remove("conditions_on_server");
+        let (url, _sent) = routed_server(vec![]);
+        let (core, _rt) = core_for(url);
+        core.storage.save_cache(&sheet_file(id), &old);
+
+        let loaded: FullCharacterCache = core
+            .storage
+            .load_cache(&sheet_file(id))
+            .expect("the old cache still reads");
+        assert!(loaded.conditions.is_empty());
+        assert!(!loaded.conditions_on_server);
+    }
+
+    #[test]
+    fn another_character_does_not_carry_the_conditions() {
+        let (url, _sent) = routed_server(vec![]);
+        let (mut core, _rt) = core_for(url);
+        core.conditions = vec!["Poisoned".into()];
+        core.conditions_on_server = true;
+        core.apply_character_data(FullCharacterCache {
+            character: active(Uuid::new_v4()),
+            ..Default::default()
+        });
+        assert!(core.conditions.is_empty());
+        assert!(!core.conditions_on_server);
+    }
+
+    #[test]
+    fn choosing_a_condition_sends_the_whole_list() {
+        let id = Uuid::new_v4();
+        let (url, sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":["Prone"]}"#),
+            conditions_route("PUT", id, 200, r#"{"conditions":["Prone","Poisoned"]}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.toggle_condition("Poisoned");
+
+        let (request, body) = sent
+            .try_iter()
+            .find(|(request, _)| request.starts_with("PUT"))
+            .expect("a PUT was sent");
+        assert_eq!(request, format!("PUT /api/v1/characters/{id}/conditions"));
+        let sent_list: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(sent_list, json!({"conditions": ["Prone", "Poisoned"]}));
+        assert_eq!(core.conditions, ["Prone", "Poisoned"]);
+        assert_eq!(core.status_msg, "Added: Poisoned");
+    }
+
+    #[test]
+    fn a_refused_change_restores_the_list_and_says_why() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":["Prone"]}"#),
+            conditions_route("PUT", id, 400, "unknown condition: Bogus"),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.toggle_condition("Bogus");
+        assert_eq!(core.conditions, ["Prone"]);
+        assert!(
+            core.status_msg.starts_with("Conditions not saved:"),
+            "{}",
+            core.status_msg
+        );
+    }
+
+    #[test]
+    fn with_an_older_server_a_condition_comes_back_after_reloading() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![character_route(id)]);
+        let (mut core, _rt) = core_for(url.clone());
+        assert!(core.load_character_sheet(id));
+        core.toggle_condition("Poisoned");
+        assert_eq!(core.conditions, ["Poisoned"]);
+        assert!(!core.conditions_on_server);
+
+        // Another run of the app, opening the same saved copy.
+        let (mut reopened, _rt2) = core_for(url);
+        assert!(reopened.load_character_sheet(id));
+        assert_eq!(reopened.conditions, ["Poisoned"]);
+    }
+
+    #[test]
+    fn the_concentration_of_a_server_that_keeps_it_is_used() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            concentration_route("GET", id, 200, r#"{"spell_id":12}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.concentrating_on, Some(12));
+        assert!(core.concentration_on_server);
+    }
+
+    #[test]
+    fn an_older_server_keeps_the_saved_concentration() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![character_route(id)]);
+        let (mut core, _rt) = core_for(url);
+        core.storage.save_cache(
+            &sheet_file(id),
+            &FullCharacterCache {
+                character: active(id),
+                concentration: Some(5),
+                concentration_on_server: true,
+                ..Default::default()
+            },
+        );
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.concentrating_on, Some(5));
+        assert!(!core.concentration_on_server);
+    }
+
+    #[test]
+    fn a_cache_from_before_concentration_still_loads() {
+        let id = Uuid::new_v4();
+        let mut old = serde_json::to_value(FullCharacterCache {
+            character: active(id),
+            ..Default::default()
+        })
+        .unwrap();
+        let fields = old.as_object_mut().unwrap();
+        fields.remove("concentration");
+        fields.remove("concentration_on_server");
+        let (url, _sent) = routed_server(vec![]);
+        let (core, _rt) = core_for(url);
+        core.storage.save_cache(&sheet_file(id), &old);
+
+        let loaded: FullCharacterCache = core
+            .storage
+            .load_cache(&sheet_file(id))
+            .expect("the old cache still reads");
+        assert_eq!(loaded.concentration, None);
+        assert!(!loaded.concentration_on_server);
+    }
+
+    #[test]
+    fn another_character_does_not_carry_the_concentration() {
+        let (url, _sent) = routed_server(vec![]);
+        let (mut core, _rt) = core_for(url);
+        core.concentrating_on = Some(12);
+        core.concentration_on_server = true;
+        core.apply_character_data(FullCharacterCache {
+            character: active(Uuid::new_v4()),
+            ..Default::default()
+        });
+        assert_eq!(core.concentrating_on, None);
+        assert!(!core.concentration_on_server);
+    }
+
+    #[test]
+    fn z_sends_the_spell_and_z_again_sends_null() {
+        let id = Uuid::new_v4();
+        let (url, sent) = routed_server(vec![
+            character_route(id),
+            concentration_route("GET", id, 200, r#"{"spell_id":null}"#),
+            concentration_route("PUT", id, 200, r#"{"spell_id":12}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.toggle_concentration(12);
+        let (request, body) = sent
+            .try_iter()
+            .find(|(request, _)| request.starts_with("PUT"))
+            .expect("a PUT was sent");
+        assert_eq!(
+            request,
+            format!("PUT /api/v1/characters/{id}/concentration")
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            json!({"spell_id": 12})
+        );
+        assert_eq!(core.concentrating_on, Some(12));
+    }
+
+    #[test]
+    fn z_on_the_spell_you_concentrate_on_sends_null() {
+        let id = Uuid::new_v4();
+        let (url, sent) = routed_server(vec![
+            character_route(id),
+            concentration_route("GET", id, 200, r#"{"spell_id":12}"#),
+            concentration_route("PUT", id, 200, r#"{"spell_id":null}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.toggle_concentration(12);
+        let (_, body) = sent
+            .try_iter()
+            .find(|(request, _)| request.starts_with("PUT"))
+            .expect("a PUT was sent");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            json!({"spell_id": null})
+        );
+        assert_eq!(core.concentrating_on, None);
+        assert_eq!(core.status_msg, "Concentration dropped.");
+    }
+
+    #[test]
+    fn a_refused_concentration_comes_back_with_its_message() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            concentration_route("GET", id, 200, r#"{"spell_id":12}"#),
+            concentration_route("PUT", id, 400, "unknown spell: Bogus"),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.toggle_concentration(13);
+        assert_eq!(core.concentrating_on, Some(12));
+        assert!(
+            core.status_msg.starts_with("Concentration not saved:"),
+            "{}",
+            core.status_msg
+        );
+    }
+
+    #[test]
+    fn with_an_older_server_a_concentration_comes_back_after_reloading() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![character_route(id)]);
+        let (mut core, _rt) = core_for(url.clone());
+        assert!(core.load_character_sheet(id));
+        core.toggle_concentration(12);
+        assert_eq!(core.concentrating_on, Some(12));
+
+        let (mut reopened, _rt2) = core_for(url);
+        assert!(reopened.load_character_sheet(id));
+        assert_eq!(reopened.concentrating_on, Some(12));
     }
 }
