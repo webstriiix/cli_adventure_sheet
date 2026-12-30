@@ -6,8 +6,9 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
 
 - Versi terakhir: **0.12.0** (30 Des 2026), terbit di GitHub, AUR, dan Homebrew. Di
   Chocolatey masih menunggu moderator.
-- `main` lebih baru dari 0.12.0: hitungan limited use ikut tersimpan di server. Belum dirilis.
-- 666 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- `main` berisi 0.13.0: hitungan limited use tersimpan di server, dan Lay on Hands Paladin
+  multiclass memakai level Paladin. Terbit setelah pemilik push tag `v0.13.0`.
+- 668 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
