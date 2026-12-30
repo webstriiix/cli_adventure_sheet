@@ -32,6 +32,35 @@ fn app() -> App {
     app
 }
 
+#[test]
+fn the_exhaustion_row_of_the_conditions_takes_plus_minus_and_enter() {
+    use crate::app::ui_state::PickerMode;
+    use adventure_sheet_core::sheet::combat::ALL_CONDITIONS;
+
+    let row = |name: &str| ALL_CONDITIONS.iter().position(|c| *c == name).unwrap();
+    let mut app = app();
+    app.picker_mode = PickerMode::ConditionPicker;
+
+    app.picker_selected = row("Exhaustion");
+    press(&mut app, "++");
+    assert_eq!(app.exhaustion, 2);
+    press(&mut app, "-");
+    assert_eq!(app.exhaustion, 1);
+    press(&mut app, "\n");
+    assert_eq!(app.exhaustion, 0);
+    press(&mut app, "\n");
+    assert_eq!(app.exhaustion, 1);
+    press(&mut app, "-");
+    assert_eq!(app.exhaustion, 0);
+
+    // On another row the keys change nothing and are not typed into the search.
+    app.picker_selected = row("Poisoned");
+    press(&mut app, "++--");
+    assert_eq!(app.exhaustion, 0);
+    assert!(app.picker_search.is_empty());
+    assert!(app.conditions.is_empty());
+}
+
 fn add_spell(app: &mut App, id: i32, name: &str, level: i32, text: &str) {
     app.all_spells.push(
         serde_json::from_value(json!({

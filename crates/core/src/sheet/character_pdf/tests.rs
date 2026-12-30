@@ -43,6 +43,30 @@ fn plain(shown: &str) -> String {
 }
 
 #[test]
+fn exhaustion_does_not_change_the_printed_sheet() {
+    for source in ["PHB", "XPHB"] {
+        // The fixture has no classes: this Wizard is the primary class of the sheet.
+        let mut core = wizard();
+        core.classes = vec![
+            serde_json::from_value(json!({
+                "id": 1, "name": "Wizard", "source_slug": source, "hit_die": 6,
+                "skill_choices": null, "starting_equipment": null,
+            }))
+            .unwrap(),
+        ];
+        core.active_class_id = 1;
+        core.active_character = Some(crate::models::character::Character::default());
+        assert_eq!(core.exhaustion_2024(), source == "XPHB", "{source}");
+        let before = pages(&core);
+        let speed_before = core.speed_lines();
+        core.exhaustion = 3;
+        core.conditions = vec!["Exhaustion".into()];
+        assert_eq!(pages(&core), before, "{source}");
+        assert_eq!(core.speed_lines(), speed_before, "{source}");
+    }
+}
+
+#[test]
 fn a_wizard_gets_five_pages() {
     let core = wizard();
     assert_eq!(

@@ -195,6 +195,7 @@ const SECTIONS: &[Section] = &[
             ("Up/Down", "Choose"),
             ("Tab, Shift+Tab", "Mode of the d20 rolls, in the roll list"),
             ("1-9", "Roll at that slot level, in the slot list"),
+            ("+ / -", "Exhaustion level, on its row in the conditions"),
             ("Enter", "Confirm"),
             ("Esc", "Close"),
         ],

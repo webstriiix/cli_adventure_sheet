@@ -26,7 +26,7 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
         Constraint::Length(1), // senses header
         Constraint::Length(3), // senses
         Constraint::Length(1), // conditions header
-        Constraint::Min(1),    // conditions
+        Constraint::Min(2),    // conditions, and what Exhaustion does
     ])
     .split(area);
 
@@ -392,24 +392,43 @@ pub fn render(app: &App, frame: &mut Frame, area: Rect) {
     ));
     frame.render_widget(cond_header, chunks[8]);
 
-    let cond_text = if app.conditions.is_empty() {
-        Paragraph::new(Span::styled("  None", Style::default().fg(Color::DarkGray)))
+    let mut cond_lines = if app.conditions.is_empty() {
+        vec![Line::from(Span::styled(
+            "  None",
+            Style::default().fg(Color::DarkGray),
+        ))]
     } else {
         let spans: Vec<Span> = app
             .conditions
             .iter()
-            .flat_map(|c| {
-                [Span::styled(
-                    format!("  ⚠ {c}"),
+            .map(|c| {
+                Span::styled(
+                    format!("  ⚠ {}", condition_label(app, c)),
                     Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-                )]
+                )
             })
             .collect();
-        Paragraph::new(Line::from(spans))
+        vec![Line::from(spans)]
     };
-    frame.render_widget(cond_text, chunks[9]);
+    let effects = app.exhaustion_effects();
+    if !effects.is_empty() {
+        cond_lines.push(Line::from(Span::styled(
+            format!("  {effects}"),
+            label_style,
+        )));
+    }
+    frame.render_widget(Paragraph::new(cond_lines), chunks[9]);
     for area in [chunks[8], chunks[9]] {
         let first_line = Rect { height: 1, ..area }.intersection(area);
         app.mouse.add(first_line, Click::Key(KeyCode::Char('c')));
+    }
+}
+
+/// A condition as the sheet names it: Exhaustion with its level.
+pub(crate) fn condition_label(app: &App, condition: &str) -> String {
+    if condition == "Exhaustion" {
+        format!("Exhaustion {}", app.exhaustion)
+    } else {
+        condition.to_string()
     }
 }

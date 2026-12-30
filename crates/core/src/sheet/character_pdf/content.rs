@@ -77,7 +77,8 @@ impl Core {
     }
 
     pub(super) fn speed_lines(&self) -> Vec<String> {
-        let walking = self.speed();
+        // The printed sheet keeps the speed without Exhaustion.
+        let walking = self.base_speed();
         let mut lines = vec![format!("{walking} ft. (Walking)")];
         let race_id = self.active_character.as_ref().and_then(|c| c.race_id);
         let race = self.races.iter().find(|r| Some(r.id) == race_id);

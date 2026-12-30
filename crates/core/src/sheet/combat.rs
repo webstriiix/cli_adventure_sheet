@@ -4,9 +4,12 @@
 use crate::Core;
 use crate::models::UpdateCharacterRequest;
 use crate::models::actions::ResourcePool;
-use crate::refresh::REFUSED;
+use crate::refresh::{REFUSED, sync_exhaustion_name};
 use crate::sheet::actions_view::{FeatureRow, Uses};
 use uuid::Uuid;
+
+/// The condition whose level is set with `+` and `-`.
+pub const EXHAUSTION: &str = "Exhaustion";
 
 pub const ALL_CONDITIONS: &[&str] = &[
     "Blinded",
@@ -319,6 +322,7 @@ impl Core {
             Some(id) => id,
             None => return,
         };
+        let had_exhaustion = self.exhaustion > 0;
         let rt = self.rt.clone();
         match rt.block_on(self.client.long_rest(id)) {
             Ok(updated) => {
@@ -329,9 +333,34 @@ impl Core {
                 self.active_character = Some(updated);
                 self.refill_local_uses(true);
                 self.status_msg = "Long rest complete! HP and spell slots restored.".to_string();
+                if had_exhaustion {
+                    self.lower_exhaustion_after_rest(id);
+                }
             }
             Err(e) => self.status_msg = format!("Long rest failed: {e}"),
         }
+    }
+
+    /// A long rest takes one level of Exhaustion off. A server that keeps the
+    /// level says what it is now, so it is read again; otherwise the level goes
+    /// down here and is saved like any other change.
+    fn lower_exhaustion_after_rest(&mut self, id: Uuid) {
+        if self.exhaustion_on_server && self.conditions_on_server {
+            let rt = self.rt.clone();
+            if let Ok(answer) = rt.block_on(self.client.get_conditions(id))
+                && let Some(level) = answer.exhaustion
+            {
+                self.conditions = answer.conditions;
+                sync_exhaustion_name(&mut self.conditions, level);
+                self.exhaustion = level;
+                self.status_msg = format!("{} Exhaustion now {level}.", self.status_msg);
+                self.save_open_sheet();
+                return;
+            }
+        }
+        let level = (self.exhaustion - 1).max(0);
+        let message = format!("{} Exhaustion now {level}.", self.status_msg);
+        self.save_conditions(id, self.conditions.clone(), level, message);
     }
 
     pub fn short_rest(&mut self) {
@@ -460,10 +489,16 @@ impl Core {
         Ok(())
     }
 
-    /// Add a condition, or remove it when the character has it. A server that
-    /// keeps conditions gets the whole new list; an older one keeps the list on
-    /// this computer only. Nothing changes when the server refuses it.
+    /// Add a condition, or remove it when the character has it. Exhaustion
+    /// goes from level 0 to 1 and back. A server that keeps conditions gets the
+    /// whole new list; an older one keeps it on this computer only. Nothing
+    /// changes when the server refuses it.
     pub fn toggle_condition(&mut self, cond: &str) {
+        if cond == EXHAUSTION {
+            let next = if self.exhaustion > 0 { 0 } else { 1 };
+            self.set_exhaustion(next);
+            return;
+        }
         let Some(id) = self.active_character.as_ref().map(|c| c.id) else {
             return;
         };
@@ -471,32 +506,75 @@ impl Core {
             return;
         }
 
-        let before = self.conditions.clone();
+        let mut conditions = self.conditions.clone();
         let cond = cond.to_string();
-        let message = if let Some(pos) = self.conditions.iter().position(|c| c == &cond) {
-            self.conditions.remove(pos);
+        let message = if let Some(pos) = conditions.iter().position(|c| c == &cond) {
+            conditions.remove(pos);
             format!("Removed: {cond}")
         } else {
-            self.conditions.push(cond.clone());
+            conditions.push(cond.clone());
             format!("Added: {cond}")
         };
+        self.save_conditions(id, conditions, self.exhaustion, message);
+    }
 
+    /// Set the Exhaustion level, from 0 to 6, and save it with the other
+    /// conditions. Nothing changes when the server refuses it.
+    pub fn set_exhaustion(&mut self, level: i32) {
+        let Some(id) = self.active_character.as_ref().map(|c| c.id) else {
+            return;
+        };
+        if self.refuse_sheet_change(self.conditions_on_server) {
+            return;
+        }
+        let level = level.clamp(0, 6);
+        if level == self.exhaustion {
+            self.status_msg = format!("Exhaustion is {level}.");
+            return;
+        }
+        let message = match level {
+            0 => "Exhaustion removed.".to_string(),
+            n => format!("Exhaustion: {n}"),
+        };
+        self.save_conditions(id, self.conditions.clone(), level, message);
+    }
+
+    /// Raise or lower the Exhaustion level by `delta`, within 0 to 6.
+    pub fn change_exhaustion(&mut self, delta: i32) {
+        self.set_exhaustion(self.exhaustion + delta);
+    }
+
+    /// Save the conditions and the Exhaustion level together. A server that
+    /// keeps them gets both, and its answer is what is shown; an older one keeps
+    /// them on this computer. On failure nothing changes.
+    fn save_conditions(
+        &mut self,
+        id: Uuid,
+        mut conditions: Vec<String>,
+        level: i32,
+        message: String,
+    ) {
+        sync_exhaustion_name(&mut conditions, level);
         if !self.conditions_on_server {
+            self.conditions = conditions;
+            self.exhaustion = level;
             self.status_msg = message;
             self.save_open_sheet();
             return;
         }
         let rt = self.rt.clone();
-        match rt.block_on(self.client.put_conditions(id, &self.conditions)) {
-            Ok(list) => {
-                self.conditions = list;
+        match rt.block_on(self.client.put_conditions(id, &conditions, level)) {
+            Ok(answer) => {
+                // A server without the level answers without it: the level sent stays.
+                let level = answer.exhaustion.unwrap_or(level);
+                self.conditions = answer.conditions;
+                sync_exhaustion_name(&mut self.conditions, level);
+                self.exhaustion = level;
+                self.exhaustion_on_server = answer.exhaustion.is_some();
                 self.status_msg = message;
                 self.save_open_sheet();
             }
-            Err(e) => {
-                self.conditions = before;
-                self.status_msg = format!("Conditions not saved: {e}");
-            }
+            Err(e) => self.status_msg = format!("Conditions not saved: {e}"),
         }
     }
 
@@ -779,7 +857,10 @@ pub(crate) mod condition_tests {
             .expect("a PUT was sent");
         assert_eq!(request, format!("PUT /api/v1/characters/{id}/conditions"));
         let sent_list: serde_json::Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(sent_list, json!({"conditions": ["Prone", "Poisoned"]}));
+        assert_eq!(
+            sent_list,
+            json!({"conditions": ["Prone", "Poisoned"], "exhaustion": 0})
+        );
         assert_eq!(core.conditions, ["Prone", "Poisoned"]);
         assert_eq!(core.status_msg, "Added: Poisoned");
     }
@@ -968,5 +1049,324 @@ pub(crate) mod condition_tests {
         let (mut reopened, _rt2) = core_for(url);
         assert!(reopened.load_character_sheet(id));
         assert_eq!(reopened.concentrating_on, Some(12));
+    }
+
+    fn long_rest_route(id: Uuid) -> Route {
+        (
+            format!("POST /api/v1/characters/{id}/long-rest"),
+            200,
+            serde_json::to_string(&active(id)).unwrap(),
+        )
+    }
+
+    /// A saved copy of a character with the given conditions and level.
+    fn saved_with(id: Uuid, conditions: &[&str], exhaustion: i32) -> FullCharacterCache {
+        FullCharacterCache {
+            character: active(id),
+            conditions: conditions.iter().map(|c| c.to_string()).collect(),
+            conditions_on_server: true,
+            exhaustion,
+            exhaustion_on_server: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_level_of_a_server_that_keeps_it_is_used() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            conditions_route(
+                "GET",
+                id,
+                200,
+                r#"{"conditions":["Exhaustion"],"exhaustion":3}"#,
+            ),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.exhaustion, 3);
+        assert!(core.exhaustion_on_server);
+        assert_eq!(core.conditions, ["Exhaustion"]);
+    }
+
+    #[test]
+    fn a_server_without_the_level_keeps_the_saved_one() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":["Prone","Exhaustion"]}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        core.storage.save_cache(
+            &sheet_file(id),
+            &saved_with(id, &["Prone", "Exhaustion"], 2),
+        );
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.exhaustion, 2);
+        assert!(!core.exhaustion_on_server);
+        assert_eq!(core.conditions, ["Prone", "Exhaustion"]);
+    }
+
+    #[test]
+    fn a_name_on_the_server_without_a_saved_level_counts_as_one() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":["Exhaustion"]}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        core.storage
+            .save_cache(&sheet_file(id), &saved_with(id, &[], 0));
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.exhaustion, 1);
+        assert_eq!(core.conditions, ["Exhaustion"]);
+    }
+
+    #[test]
+    fn no_name_on_the_server_clears_the_saved_level() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":["Prone"]}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        core.storage
+            .save_cache(&sheet_file(id), &saved_with(id, &["Exhaustion"], 2));
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.exhaustion, 0);
+        assert_eq!(core.conditions, ["Prone"]);
+    }
+
+    #[test]
+    fn an_older_server_keeps_the_level_on_this_computer() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![character_route(id)]);
+        let (mut core, _rt) = core_for(url);
+        core.storage
+            .save_cache(&sheet_file(id), &saved_with(id, &["Exhaustion"], 4));
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.exhaustion, 4);
+        assert!(!core.exhaustion_on_server);
+    }
+
+    #[test]
+    fn a_saved_name_without_a_level_counts_as_one() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![character_route(id)]);
+        let (mut core, _rt) = core_for(url);
+        core.storage
+            .save_cache(&sheet_file(id), &saved_with(id, &["Exhaustion"], 0));
+        assert!(core.load_character_sheet(id));
+        assert_eq!(core.exhaustion, 1);
+    }
+
+    #[test]
+    fn another_character_does_not_carry_the_level() {
+        let (url, _sent) = routed_server(vec![]);
+        let (mut core, _rt) = core_for(url);
+        core.exhaustion = 3;
+        core.exhaustion_on_server = true;
+        core.apply_character_data(FullCharacterCache {
+            character: active(Uuid::new_v4()),
+            ..Default::default()
+        });
+        assert_eq!(core.exhaustion, 0);
+        assert!(!core.exhaustion_on_server);
+    }
+
+    #[test]
+    fn plus_sends_the_level_with_the_list() {
+        let id = Uuid::new_v4();
+        let (url, sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":[],"exhaustion":0}"#),
+            conditions_route(
+                "PUT",
+                id,
+                200,
+                r#"{"conditions":["Exhaustion"],"exhaustion":1}"#,
+            ),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.change_exhaustion(1);
+
+        let (_, body) = sent
+            .try_iter()
+            .find(|(request, _)| request.starts_with("PUT"))
+            .expect("a PUT was sent");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            json!({"conditions": ["Exhaustion"], "exhaustion": 1})
+        );
+        assert_eq!(core.exhaustion, 1);
+        assert!(core.exhaustion_on_server);
+        assert_eq!(core.conditions, ["Exhaustion"]);
+        assert_eq!(core.status_msg, "Exhaustion: 1");
+    }
+
+    #[test]
+    fn the_level_stays_between_0_and_6_without_a_request() {
+        let id = Uuid::new_v4();
+        let (url, sent) = routed_server(vec![
+            character_route(id),
+            conditions_route(
+                "GET",
+                id,
+                200,
+                r#"{"conditions":["Exhaustion"],"exhaustion":6}"#,
+            ),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.change_exhaustion(1);
+        assert_eq!(
+            (core.exhaustion, core.status_msg.as_str()),
+            (6, "Exhaustion is 6.")
+        );
+        core.set_exhaustion(9);
+        assert_eq!(core.exhaustion, 6);
+
+        let (url, sent_low) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":[],"exhaustion":0}"#),
+        ]);
+        let (mut low, _rt2) = core_for(url);
+        assert!(low.load_character_sheet(id));
+        low.change_exhaustion(-1);
+        assert_eq!(
+            (low.exhaustion, low.status_msg.as_str()),
+            (0, "Exhaustion is 0.")
+        );
+
+        assert!(
+            sent.try_iter()
+                .all(|(request, _)| !request.starts_with("PUT"))
+        );
+        assert!(
+            sent_low
+                .try_iter()
+                .all(|(request, _)| !request.starts_with("PUT"))
+        );
+    }
+
+    #[test]
+    fn enter_on_the_exhaustion_row_toggles_level_one() {
+        let id = Uuid::new_v4();
+        let (url, sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":[],"exhaustion":0}"#),
+            conditions_route(
+                "PUT",
+                id,
+                200,
+                r#"{"conditions":["Exhaustion"],"exhaustion":1}"#,
+            ),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.toggle_condition("Exhaustion");
+
+        let (_, body) = sent
+            .try_iter()
+            .find(|(request, _)| request.starts_with("PUT"))
+            .expect("a PUT was sent");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap()["exhaustion"],
+            1
+        );
+        assert_eq!(core.exhaustion, 1);
+    }
+
+    #[test]
+    fn a_refused_level_stays_as_it_was() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            character_route(id),
+            conditions_route("GET", id, 200, r#"{"conditions":[],"exhaustion":0}"#),
+            conditions_route("PUT", id, 400, "exhaustion out of range"),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        assert!(core.load_character_sheet(id));
+        core.change_exhaustion(1);
+        assert_eq!(core.exhaustion, 0);
+        assert!(core.conditions.is_empty());
+        assert!(
+            core.status_msg.starts_with("Conditions not saved:"),
+            "{}",
+            core.status_msg
+        );
+    }
+
+    #[test]
+    fn a_long_rest_takes_a_level_off_what_the_server_says() {
+        let id = Uuid::new_v4();
+        let (url, _sent) = routed_server(vec![
+            long_rest_route(id),
+            conditions_route(
+                "GET",
+                id,
+                200,
+                r#"{"conditions":["Exhaustion"],"exhaustion":1}"#,
+            ),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        core.active_character = Some(active(id));
+        core.conditions = vec!["Exhaustion".into()];
+        core.conditions_on_server = true;
+        core.exhaustion = 2;
+        core.exhaustion_on_server = true;
+        core.long_rest();
+        assert_eq!(core.exhaustion, 1);
+        assert_eq!(core.conditions, ["Exhaustion"]);
+        assert!(
+            core.status_msg.ends_with("Exhaustion now 1."),
+            "{}",
+            core.status_msg
+        );
+    }
+
+    #[test]
+    fn a_long_rest_lowers_the_level_and_saves_it_when_the_server_does_not_keep_it() {
+        let id = Uuid::new_v4();
+        let (url, sent) = routed_server(vec![
+            long_rest_route(id),
+            conditions_route("PUT", id, 200, r#"{"conditions":["Exhaustion"]}"#),
+        ]);
+        let (mut core, _rt) = core_for(url);
+        core.active_character = Some(active(id));
+        core.conditions = vec!["Exhaustion".into()];
+        core.conditions_on_server = true;
+        core.exhaustion = 2;
+        core.long_rest();
+
+        let (_, body) = sent
+            .try_iter()
+            .find(|(request, _)| request.starts_with("PUT"))
+            .expect("a PUT was sent");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            json!({"conditions": ["Exhaustion"], "exhaustion": 1})
+        );
+        assert_eq!(core.exhaustion, 1);
+        assert!(!core.exhaustion_on_server);
+    }
+
+    #[test]
+    fn a_long_rest_on_an_older_server_lowers_the_level_here() {
+        let id = Uuid::new_v4();
+        let (url, sent) = routed_server(vec![long_rest_route(id)]);
+        let (mut core, _rt) = core_for(url);
+        core.active_character = Some(active(id));
+        core.conditions = vec!["Exhaustion".into()];
+        core.exhaustion = 2;
+        core.long_rest();
+        assert_eq!(core.exhaustion, 1);
+        assert!(core.status_msg.ends_with("Exhaustion now 1."));
+        assert!(
+            sent.try_iter()
+                .all(|(request, _)| !request.starts_with("PUT"))
+        );
     }
 }

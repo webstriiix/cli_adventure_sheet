@@ -42,6 +42,14 @@ pub fn sheet_file(character_id: Uuid) -> String {
     format!("char_{character_id}.json")
 }
 
+/// Keep "Exhaustion" in a condition list exactly when the level is above 0.
+pub(crate) fn sync_exhaustion_name(conditions: &mut Vec<String>, level: i32) {
+    conditions.retain(|c| c != "Exhaustion");
+    if level > 0 {
+        conditions.push("Exhaustion".into());
+    }
+}
+
 const REFUSED_OFFLINE: &str = "Not changed: this is a saved copy. Trying the server again.";
 
 /// A request that runs while the app stays usable. Dropping it cancels it.
@@ -515,6 +523,8 @@ impl Core {
         saved.resource_pools = self.resource_pools.clone();
         saved.conditions = self.conditions.clone();
         saved.conditions_on_server = self.conditions_on_server;
+        saved.exhaustion = self.exhaustion;
+        saved.exhaustion_on_server = self.exhaustion_on_server;
         saved.concentration = self.concentrating_on;
         saved.concentration_on_server = self.concentration_on_server;
         if let (Some(actions), Some(now)) = (&mut saved.actions, &self.char_actions) {
@@ -717,12 +727,33 @@ pub(crate) async fn fetch_sheet(
     let saved = saved.unwrap_or_default();
 
     // 404 means an older server that does not keep conditions: the saved list
-    // is the only one there is. Another failure keeps what was saved.
-    let (conditions, conditions_on_server) = match conditions {
-        Ok(list) => (list, true),
-        Err(ApiError::Api { status: 404, .. }) => (saved.conditions.clone(), false),
-        Err(_) => (saved.conditions.clone(), saved.conditions_on_server),
+    // is the only one there is. Another failure keeps what was saved. The
+    // Exhaustion level is the server's when it sends one; otherwise the saved one.
+    let fallback = saved.kept_exhaustion();
+    let (conditions, conditions_on_server, exhaustion, exhaustion_on_server) = match conditions {
+        Ok(answer) => {
+            // Without the level, the server's list says whether Exhaustion is on.
+            let level = match answer.exhaustion {
+                Some(level) => level,
+                None if answer.conditions.iter().any(|c| c == "Exhaustion") => {
+                    saved.exhaustion.max(1)
+                }
+                None => 0,
+            };
+            (answer.conditions, true, level, answer.exhaustion.is_some())
+        }
+        Err(ApiError::Api { status: 404, .. }) => {
+            (saved.conditions.clone(), false, fallback, false)
+        }
+        Err(_) => (
+            saved.conditions.clone(),
+            saved.conditions_on_server,
+            fallback,
+            saved.exhaustion_on_server,
+        ),
     };
+    let mut conditions = conditions;
+    sync_exhaustion_name(&mut conditions, exhaustion);
     // The same rule for concentration: 404 is an older server, not a stop.
     let (concentration, concentration_on_server) = match concentration {
         Ok(spell) => (spell, true),
@@ -836,6 +867,8 @@ pub(crate) async fn fetch_sheet(
         },
         conditions,
         conditions_on_server,
+        exhaustion,
+        exhaustion_on_server,
         concentration,
         concentration_on_server,
         spellcasting_slots: spellcasting_slots.ok().or(saved.spellcasting_slots),

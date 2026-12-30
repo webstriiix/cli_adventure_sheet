@@ -183,8 +183,26 @@ impl Core {
 
     // ── Speed and initiative ───────────────────────────────────────────────
 
-    /// Walking speed: species plus class features and feats.
+    /// Walking speed with Exhaustion taken off. This is what the sheet shows.
     pub fn speed(&self) -> i32 {
+        let base = self.base_speed();
+        let level = self.exhaustion;
+        if level <= 0 {
+            base
+        } else if self.exhaustion_2024() {
+            (base - 5 * level).max(0)
+        } else if level >= 5 {
+            0
+        } else if level >= 2 {
+            base / 2
+        } else {
+            base
+        }
+    }
+
+    /// Walking speed: species plus class features and feats, before Exhaustion.
+    /// Exports keep this number.
+    pub fn base_speed(&self) -> i32 {
         let worn = self.worn();
         let mut speed = self.race_speed();
         if !worn.heavy {
@@ -262,6 +280,57 @@ impl Core {
                 || has("Fighter", "Remarkable Athlete", "Initiative")
                 || has("Rogue", "Assassinate", "Initiative"),
         }
+    }
+
+    // ── Exhaustion ─────────────────────────────────────────────────────────
+
+    /// Whether Exhaustion follows the 2024 rules. The primary class decides:
+    /// its source is the 2024 book, the same for every feature of it.
+    pub fn exhaustion_2024(&self) -> bool {
+        self.primary_class()
+            .is_some_and(|class| class.source_slug.eq_ignore_ascii_case("XPHB"))
+    }
+
+    /// The penalty of the Exhaustion level on every d20 roll in the 2024 rules,
+    /// as a negative number. 0 in the other rules and without Exhaustion.
+    pub fn exhaustion_d20_penalty(&self) -> i32 {
+        if self.exhaustion > 0 && self.exhaustion_2024() {
+            -2 * self.exhaustion
+        } else {
+            0
+        }
+    }
+
+    /// What the current Exhaustion level does, in short, for the conditions
+    /// list. Empty without Exhaustion.
+    pub fn exhaustion_effects(&self) -> String {
+        let level = self.exhaustion;
+        if level <= 0 {
+            return String::new();
+        }
+        let mut parts: Vec<String> = Vec::new();
+        if self.exhaustion_2024() {
+            parts.push(format!("d20 {}", self.exhaustion_d20_penalty()));
+            parts.push(format!("speed -{} ft", 5 * level));
+        } else {
+            if level >= 3 {
+                parts.push("disadvantage on all d20 rolls".into());
+            } else {
+                parts.push("disadvantage on checks".into());
+            }
+            if (2..=4).contains(&level) {
+                parts.push("speed halved".into());
+            } else if level >= 5 {
+                parts.push("speed 0".into());
+            }
+            if level >= 4 {
+                parts.push("max HP halved".into());
+            }
+        }
+        if level >= 6 {
+            parts.push("death".into());
+        }
+        parts.join(", ")
     }
 
     // ── Checks and saves ───────────────────────────────────────────────────

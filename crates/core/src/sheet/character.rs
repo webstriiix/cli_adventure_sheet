@@ -107,6 +107,8 @@ impl Core {
         // Always this character's own list, never the one of the sheet before.
         self.conditions = cache.conditions;
         self.conditions_on_server = cache.conditions_on_server;
+        self.exhaustion = cache.exhaustion;
+        self.exhaustion_on_server = cache.exhaustion_on_server;
         self.concentrating_on = cache.concentration;
         self.concentration_on_server = cache.concentration_on_server;
         self.char_resources = cache.resources;

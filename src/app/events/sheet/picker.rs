@@ -103,6 +103,15 @@ pub fn handle_picker_key(app: &mut App, key: KeyEvent) {
                 }
             }
         }
+        // The level of Exhaustion, on its own row only.
+        KeyCode::Char(sign @ ('+' | '=' | '-' | '_'))
+            if app.picker_mode == PickerMode::ConditionPicker =>
+        {
+            if ALL_CONDITIONS.get(app.picker_selected) == Some(&"Exhaustion") {
+                let delta = if matches!(sign, '+' | '=') { 1 } else { -1 };
+                app.change_exhaustion(delta);
+            }
+        }
         KeyCode::Char('k') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             if app.picker_mode == PickerMode::ItemPicker {
                 // Ctrl+K toggles item detail in picker (existing behavior)

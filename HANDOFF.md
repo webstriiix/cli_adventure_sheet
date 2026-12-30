@@ -11,6 +11,10 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
   tersimpan di server lewat `GET` dan `PUT` `/characters/{id}/conditions` dan
   `/characters/{id}/concentration`. Server yang belum punya endpoint itu (404) tetap
   dipakai, dan keduanya disimpan di komputer saja.
+- Branch `feat/exhaustion-level` berisi 0.16.0, belum di-merge. Isinya: level Exhaustion 0 sampai 6, disimpan di server lewat
+  `/characters/{id}/conditions` (field `exhaustion`), dan memengaruhi d20 serta kecepatan
+  menurut edisi: 2024 (class utama dari sumber `XPHB`) memberi -2 per level pada setiap d20,
+  2014 memberi disadvantage bertingkat. Istirahat panjang mengurangi satu level.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
 - 745 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
@@ -25,7 +29,8 @@ Kekurangan yang diketahui:
 **Aturan dan sheet**
 - Dueling versi 2014 belum dihitung, karena tersimpan sebagai pilihan class, bukan feat.
 - Iron Mind belum menawarkan pilihan save kalau WIS sudah proficient.
-- Dadu: Exhaustion belum memengaruhi lemparan, karena levelnya belum disimpan.
+- Exhaustion 2014 level 4 ke atas: HP maksimal hanya disebut di daftar efek. Angka HP dan
+  max HP di sheet tidak dibagi dua.
 - Fitur pasif class baru diuji lewat unit test, belum dengan karakter Barbarian atau Monk
   sungguhan.
 
@@ -77,6 +82,9 @@ Jangan diubah atau ditawarkan ulang tanpa diminta.
 - **Animasi:** `src/ui/fx.rs` membandingkan keadaan antar frame lalu mengubah buffer yang
   sudah jadi, jadi layar baru tidak perlu tahu soal animasi.
 - **Windows:** event tombol dilepas harus diabaikan, kalau tidak setiap ketikan jadi dobel.
+- **Exhaustion:** `Core::speed()` sudah memakai level, `Core::base_speed()` tidak. Ekspor
+  PDF dan JSON harus memakai `base_speed()`. Nama "Exhaustion" ada di `conditions` tepat
+  kalau level di atas 0.
 - **Dua format JSON:** format impor (`I`) tidak sama dengan format export untuk meja virtual
   (`x` lalu `j`), dan keduanya tidak saling bisa dibuka.
 - **Server tidur:** hosting gratis bisa menjawab 429 atau 502 berisi HTML. Pengenalannya ada
