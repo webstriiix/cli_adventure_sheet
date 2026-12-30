@@ -123,6 +123,8 @@ pub struct Core {
     /// Aggregated combat actions.
     /// Uses spent per counter, for limited uses the server does not track.
     pub spent_uses: HashMap<String, i32>,
+    /// Counters the server keeps; `None` when the server does not keep them.
+    pub resource_pools: Option<Vec<crate::models::actions::ResourcePool>>,
     pub char_actions: Option<crate::models::actions::CharacterActionsResponse>,
     /// Class resources (LOH, Channel Divinity, …).
     pub char_resources: Option<crate::models::ClassResourceResponse>,
@@ -229,6 +231,7 @@ impl Core {
             char_subrace_name: String::new(),
             char_race_lineage: None,
             spent_uses: HashMap::new(),
+            resource_pools: None,
             char_actions: None,
             char_resources: None,
             conditions: Vec::new(),

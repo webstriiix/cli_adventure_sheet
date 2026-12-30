@@ -103,6 +103,7 @@ impl Core {
         self.char_proficiencies = cache.proficiencies;
         self.char_actions = cache.actions;
         self.spent_uses = self.storage.load_spent_uses(c.id);
+        self.resource_pools = cache.resource_pools;
         self.char_resources = cache.resources;
         self.class_detail = cache.class_detail;
 
