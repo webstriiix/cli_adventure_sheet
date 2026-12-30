@@ -201,7 +201,9 @@ pressing `R`.
 
 A death save rolled at 0 HP is marked on the sheet. A hit die is spent and heals
 right away. Other rolls change nothing: spell slots and limited uses are still
-spent by hand. The dice need a terminal with 24-bit color.
+spent by hand. Active conditions give advantage or disadvantage to the matching rolls
+automatically; `a`, `s`, and `n` replace that choice. The dice need a terminal with
+24-bit color.
 
 ### Mouse
 

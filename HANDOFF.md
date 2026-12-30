@@ -23,8 +23,8 @@ Kekurangan yang diketahui:
 **Aturan dan sheet**
 - Dueling versi 2014 belum dihitung, karena tersimpan sebagai pilihan class, bukan feat.
 - Iron Mind belum menawarkan pilihan save kalau WIS sudah proficient.
-- Dadu: belum ada spell upcast, damage versatile dua tangan, dan disadvantage otomatis dari
-  condition.
+- Dadu: belum ada spell upcast dan damage versatile dua tangan. Exhaustion belum memengaruhi
+  lemparan, karena levelnya belum disimpan.
 - Fitur pasif class baru diuji lewat unit test, belum dengan karakter Barbarian atau Monk
   sungguhan.
 
