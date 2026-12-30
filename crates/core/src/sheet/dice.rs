@@ -9,7 +9,7 @@ use crate::models::character::CharacterSpell;
 use crate::models::rules::{ABILITY_NAMES, SKILLS, format_modifier};
 use crate::sheet::actions_view::{AttackRow, FeatureRow};
 use crate::utils::spell_info::{
-    SpellCheck, adds_spell_modifier, higher_dice, spell_check, spell_effect,
+    SpellCheck, adds_spell_modifier, has_higher_dice, higher_dice_at, spell_check, spell_effect,
 };
 
 /// Dice and a flat bonus with what they stand for, e.g. "2d6+3 Slashing".
@@ -424,7 +424,7 @@ impl Core {
         let Some(spell) = self.all_spells.iter().find(|s| s.id == spell_id) else {
             return Vec::new();
         };
-        if spell.level < 1 || higher_dice(spell).is_none() {
+        if spell.level < 1 || !has_higher_dice(spell) {
             return Vec::new();
         }
         let mut choices: Vec<SlotChoice> = (spell.level..=9)
@@ -456,26 +456,26 @@ impl Core {
         choices
     }
 
-    /// The roll of a spell cast with a slot of `level`. A higher level adds the
-    /// spell's dice once for every level above its own. Nothing else changes.
+    /// The roll of a spell cast with a slot of `level`. The dice the spell adds at
+    /// that level are added, which can be none for a list of levels that has not
+    /// been reached. Any slot above the spell's own level is named in the title.
     pub fn upcast(&self, mut request: RollRequest, spell_id: i32, level: i32) -> RollRequest {
         let Some(spell) = self.all_spells.iter().find(|s| s.id == spell_id) else {
             return request;
         };
-        let Some(more) = higher_dice(spell) else {
-            return request;
-        };
-        let Ok(times) = u32::try_from(level - spell.level) else {
-            return request;
-        };
-        if spell.level < 1 || times == 0 {
+        if spell.level < 1 || level <= spell.level {
             return request;
         }
-        if let RollKind::Damage(damage) = &mut request.kind {
-            *damage = damage.clone().with_more(&more, times);
-        }
-        if let Some(damage) = &mut request.damage {
-            *damage = damage.clone().with_more(&more, times);
+        let Some((more, times)) = higher_dice_at(spell, level) else {
+            return request;
+        };
+        if times > 0 {
+            if let RollKind::Damage(damage) = &mut request.kind {
+                *damage = damage.clone().with_more(&more, times);
+            }
+            if let Some(damage) = &mut request.damage {
+                *damage = damage.clone().with_more(&more, times);
+            }
         }
         request.title = format!("{} (level {level})", request.title);
         request
@@ -1156,5 +1156,95 @@ mod tests {
         // Level 5 Martial Arts d8 replaces the smaller two-handed d6. A Monk's
         // monk weapon uses DEX (14, +2), not STR.
         assert_eq!(row.two_handed.as_deref(), Some("1d8+2 Slashing"));
+    }
+
+    /// A spell of `level` that deals `base` damage, with `tag` for its higher levels.
+    fn tagged(level: i32, base: &str, tag: &str) -> crate::models::compendium::Spell {
+        use serde_json::json;
+        serde_json::from_value(json!({
+            "id": 7, "name": "Test Blast", "source_id": 1, "level": level, "school": "V",
+            "entries": [format!("Deal {{@damage {base}}} Fire damage.")],
+            "entries_higher_lvl": [{"type": "entries", "entries": [format!("More: {tag}.")]}],
+        }))
+        .unwrap()
+    }
+
+    /// A character with one slot of every level from 1 to 9.
+    fn every_level(spell: crate::models::compendium::Spell) -> Core {
+        let mut core = slotted(spell);
+        core.char_spell_slots = vec![vec![1; 9]; 5];
+        core
+    }
+
+    #[test]
+    fn a_list_of_levels_adds_dice_only_at_the_listed_levels() {
+        let core = every_level(tagged(1, "3d6", "{@scaledamage 3d6|2,4,6,8|1d6}"));
+        let entry = cast(7);
+        let dice: Vec<String> = (1..=9)
+            .map(|slot| core.spell_roll_at(&entry, slot).unwrap().expr())
+            .collect();
+        assert_eq!(
+            dice,
+            [
+                "3d6", "3d6", "3d6", "4d6", "4d6", "5d6", "5d6", "6d6", "6d6"
+            ]
+        );
+        let levels: Vec<i32> = core.slot_choices(7).iter().map(|c| c.level).collect();
+        assert_eq!(levels, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    }
+
+    #[test]
+    fn a_list_that_starts_higher_adds_nothing_below_its_first_level() {
+        let core = every_level(tagged(1, "2d6", "{@scaledamage 1d6|3,5,7,9|1d6}"));
+        let dice: Vec<String> = (1..=9)
+            .map(|slot| core.spell_roll_at(&cast(7), slot).unwrap().expr())
+            .collect();
+        assert_eq!(
+            dice,
+            [
+                "2d6", "2d6", "2d6", "2d6", "3d6", "3d6", "4d6", "4d6", "5d6"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_range_still_adds_at_every_level_above_the_spells_own() {
+        let core = every_level(tagged(3, "8d6", "{@scaledamage 8d6|3-9|1d6}"));
+        let roll = core.spell_roll_at(&cast(7), 5).unwrap();
+        assert_eq!(roll.title, "Test Blast damage (level 5)");
+        assert_eq!(roll.expr(), "10d6");
+        assert_eq!(core.spell_roll_at(&cast(7), 3).unwrap().expr(), "8d6");
+    }
+
+    #[test]
+    fn an_attack_spell_offers_each_level_with_its_own_dice() {
+        let core = every_level(tagged(1, "3d6", "{@scaledamage 3d6|2,4,6,8|1d6}"));
+        let mut attack = RollRequest::new("Test Blast attack", RollKind::D20(5));
+        attack.damage = DamageRoll::from_text("3d6 fire");
+        let dice: Vec<String> = core
+            .slot_choices(7)
+            .iter()
+            .map(|c| {
+                core.upcast(attack.clone(), 7, c.level)
+                    .damage
+                    .unwrap()
+                    .expr(false)
+            })
+            .collect();
+        assert_eq!(
+            dice,
+            [
+                "3d6", "3d6", "3d6", "4d6", "4d6", "5d6", "5d6", "6d6", "6d6"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_broken_tag_rolls_the_base_dice_without_a_panic() {
+        let core = every_level(tagged(1, "3d6", "{@scaledamage 3d6|two,four|1d6}"));
+        let roll = core.spell_roll_at(&cast(7), 5).unwrap();
+        assert_eq!(roll.expr(), "3d6");
+        let empty = every_level(tagged(1, "3d6", "{@scaledamage |2,4|}"));
+        assert!(empty.slot_choices(7).is_empty());
     }
 }
