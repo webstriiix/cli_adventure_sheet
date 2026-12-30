@@ -60,6 +60,11 @@ impl Core {
         match rt.block_on(self.client.remove_feat(character_id, compendium_feat_id)) {
             Ok(()) => {
                 self.char_feats.remove(index);
+                // The server recounts max HP when a feat goes. If the copy cannot
+                // be fetched, the one kept here stays.
+                if let Ok(fresh) = rt.block_on(self.client.get_character(character_id)) {
+                    self.active_character = Some(fresh);
+                }
                 self.status_msg = "Feat removed".to_string();
                 true
             }
