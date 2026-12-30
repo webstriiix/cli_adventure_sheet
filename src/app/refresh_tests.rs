@@ -3,6 +3,7 @@ use crate::models::character::Character;
 use crate::utils::storage::{
     COMPENDIUM_CACHE_VERSION, CharacterListCache, CompendiumCache, FullCharacterCache,
 };
+use adventure_sheet_core::models::actions::ResourcePool;
 use adventure_sheet_core::refresh::{COMPENDIUM_FILE, LIST_FILE, REFUSED, sheet_file};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use std::collections::HashMap;
@@ -23,6 +24,8 @@ struct State {
     character: Character,
     /// Answer everything with this status and text instead.
     broken: Option<(u16, &'static str)>,
+    /// Answer for the counters the server keeps; 404 like an older server.
+    resources: (u16, String),
     writes: Vec<String>,
     bodies: Vec<String>,
 }
@@ -35,6 +38,7 @@ impl Backend {
             asleep: false,
             character,
             broken: None,
+            resources: (404, String::new()),
             writes: Vec::new(),
             bodies: Vec::new(),
         };
@@ -88,6 +92,8 @@ impl Backend {
             (200, format!("[{one}]"))
         } else if path == format!("/characters/{}", state.character.id) {
             (200, one)
+        } else if path == format!("/characters/{}/resources", state.character.id) {
+            state.resources.clone()
         } else if ["/classes", "/races", "/spells", "/items", "/feats"]
             .iter()
             .any(|p| path.starts_with(p))
@@ -293,6 +299,41 @@ fn a_late_answer_does_not_replace_what_is_on_screen() {
     app.refresh_characters();
     app.logout();
     assert!(!app.refreshing());
+}
+
+#[test]
+fn counters_the_server_keeps_follow_its_answer() {
+    let rt = runtime();
+    let ours = character(30);
+    let backend = Backend::start(ours.clone());
+    let mut app = app_with_copy(&backend, &ours, &rt);
+    let rage = || ResourcePool {
+        resource_name: "Rage".into(),
+        uses_remaining: 1,
+        reset_on: Some("long_rest".into()),
+    };
+
+    // 200: the server's list is shown.
+    let list = serde_json::to_string(&vec![rage()]).unwrap();
+    backend.change(|s| s.resources = (200, list));
+    app.open_character(ours.id);
+    app.wait_for_refreshes();
+    assert_eq!(app.resource_pools, Some(vec![rage()]));
+
+    // 404: an older server keeps no counters.
+    backend.change(|s| s.resources = (404, String::new()));
+    app.open_character(ours.id);
+    app.wait_for_refreshes();
+    assert_eq!(app.resource_pools, None);
+
+    // 500: the copy saved before is kept.
+    let mut copy: FullCharacterCache = app.storage.load_cache(&sheet_file(ours.id)).unwrap();
+    copy.resource_pools = Some(vec![rage()]);
+    app.storage.save_cache(&sheet_file(ours.id), &copy);
+    backend.change(|s| s.resources = (500, "oops".into()));
+    app.open_character(ours.id);
+    app.wait_for_refreshes();
+    assert_eq!(app.resource_pools, Some(vec![rage()]));
 }
 
 #[test]

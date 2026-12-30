@@ -3,7 +3,7 @@ use ratatui::{Terminal, backend::TestBackend};
 
 use super::*;
 use crate::app::events::sheet::handle_sheet_key;
-use crate::models::actions::ActionEntry;
+use crate::models::actions::{ActionEntry, ResourcePool};
 use adventure_sheet_core::sheet::actions_view::{ActionRow, FeatureRow};
 use adventure_sheet_core::sheet::test_sheets::{self, entry};
 
@@ -204,4 +204,151 @@ fn features_share_the_perfect_plan_dice() {
     app.refill_local_uses(true);
     assert!(app.storage.load_spent_uses(id).is_empty());
     assert_eq!(find(&app, "Perfect Plan").uses.unwrap().current, 5);
+}
+
+/// Answers every request with `status` and `body`, and passes each request it
+/// got to the returned receiver.
+fn recording_server(
+    status: u16,
+    body: &'static str,
+) -> (String, std::sync::mpsc::Receiver<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                request.extend_from_slice(&buf[..n]);
+                if n == 0 || request.contains(&b'}') {
+                    break;
+                }
+            }
+            let _ = sent.send(String::from_utf8_lossy(&request).into_owned());
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (format!("http://{address}/api/v1"), received)
+}
+
+#[test]
+fn counters_the_server_keeps_are_saved_there() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut app = biru();
+    app.core.rt = rt.handle().clone();
+    app.resource_pools = Some(vec![]);
+    let (url, sent) = recording_server(200, "");
+    app.core.client = ApiClient::for_server(url);
+
+    press_on(&mut app, "Perfect Plan", '-');
+    assert_eq!(find(&app, "Perfect Plan").uses.unwrap().current, 4);
+    let request = sent.recv().unwrap();
+    assert!(request.starts_with("PATCH "), "{request}");
+    assert!(request.contains("/resources/Perfect%20Plan "), "{request}");
+    assert!(request.contains("\"uses_remaining\":4"), "{request}");
+    assert!(request.contains("\"reset_on\":\"long_rest\""), "{request}");
+    assert!(app.spent_uses.is_empty());
+    let id = app.active_character.as_ref().unwrap().id;
+    assert!(app.storage.load_spent_uses(id).is_empty());
+}
+
+#[test]
+fn a_counter_the_server_did_not_save_keeps_its_number() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut app = biru();
+    app.core.rt = rt.handle().clone();
+    app.resource_pools = Some(vec![]);
+    app.core.client = ApiClient::for_server("http://127.0.0.1:9/api/v1".into());
+
+    press_on(&mut app, "Perfect Plan", '-');
+    assert_eq!(find(&app, "Perfect Plan").uses.unwrap().current, 5);
+    assert!(app.status_msg.starts_with("Perfect Plan not saved"));
+    assert_eq!(app.resource_pools, Some(vec![]));
+}
+
+#[test]
+fn counts_kept_on_this_computer_move_to_the_server() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut app = biru();
+    app.core.rt = rt.handle().clone();
+    let id = app.active_character.as_ref().unwrap().id;
+    app.spent_uses.insert("Perfect Plan".into(), 2);
+    app.storage.save_spent_uses(id, &app.spent_uses);
+    app.resource_pools = Some(vec![]);
+    assert_eq!(find(&app, "Perfect Plan").uses.unwrap().current, 3);
+
+    let (url, _sent) = recording_server(200, "");
+    app.core.client = ApiClient::for_server(url);
+    press_on(&mut app, "Perfect Plan", '-');
+    assert_eq!(find(&app, "Perfect Plan").uses.unwrap().current, 2);
+    assert!(!app.spent_uses.contains_key("Perfect Plan"));
+    assert!(!app.storage.load_spent_uses(id).contains_key("Perfect Plan"));
+    assert_eq!(
+        app.resource_pools,
+        Some(vec![ResourcePool {
+            resource_name: "Perfect Plan".into(),
+            uses_remaining: 2,
+            reset_on: Some("long_rest".into()),
+        }])
+    );
+}
+
+#[test]
+fn server_counters_refill_like_the_server_does() {
+    let mut app = biru();
+    let pool = |name: &str, reset: Option<&str>| ResourcePool {
+        resource_name: name.into(),
+        uses_remaining: 0,
+        reset_on: reset.map(Into::into),
+    };
+    app.resource_pools = Some(vec![
+        pool("Rage", Some("short_rest")),
+        pool("Lay on Hands", Some("long_rest")),
+        pool("Wild Shape", None),
+    ]);
+
+    app.refill_local_uses(false);
+    assert_eq!(
+        app.resource_pools,
+        Some(vec![
+            pool("Lay on Hands", Some("long_rest")),
+            pool("Wild Shape", None),
+        ])
+    );
+
+    app.refill_local_uses(true);
+    assert_eq!(app.resource_pools, Some(vec![]));
+}
+
+#[test]
+fn a_shared_pool_the_server_keeps_is_refilled_there() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut app = biru();
+    app.core.rt = rt.handle().clone();
+    app.resource_pools = Some(vec![ResourcePool {
+        resource_name: "Perfect Plan".into(),
+        uses_remaining: 1,
+        reset_on: Some("long_rest".into()),
+    }]);
+    let (url, sent) = recording_server(200, "");
+    app.core.client = ApiClient::for_server(url);
+
+    press_on(&mut app, "Contingency Plan", '-');
+    assert_eq!(find(&app, "Contingency Plan").uses.unwrap().current, 0);
+    assert_eq!(find(&app, "Perfect Plan").uses.unwrap().current, 4);
+
+    let first = sent.recv().unwrap();
+    assert!(first.contains("/resources/Contingency%20Plan "), "{first}");
+    let second = sent.recv().unwrap();
+    assert!(second.contains("/resources/Perfect%20Plan "), "{second}");
+    assert!(second.contains("\"uses_remaining\":4"), "{second}");
+    assert!(app.spent_uses.is_empty());
 }

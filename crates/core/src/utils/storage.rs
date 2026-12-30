@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::folders::Folders;
-use crate::models::actions::CharacterActionsResponse;
+use crate::models::actions::{CharacterActionsResponse, ResourcePool};
 use crate::models::character::{
     Character, CharacterClass, CharacterFeat, CharacterHitDice, CharacterProficiency,
     CharacterSpell, CharacterSpellSlot, InventoryItem, SpellcastingSlots,
@@ -33,6 +33,9 @@ pub struct FullCharacterCache {
     pub class_detail: Option<ClassDetailResponse>,
     pub actions: Option<CharacterActionsResponse>,
     pub resources: Option<ClassResourceResponse>,
+    /// Counters the server keeps. `None` when the server does not keep them.
+    #[serde(default)]
+    pub resource_pools: Option<Vec<ResourcePool>>,
     /// Spell sources: (spell_id, source_name) pairs.
     #[serde(default)]
     pub spell_sources: Vec<(i32, String)>,

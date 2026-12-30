@@ -3,7 +3,8 @@
 
 use crate::Core;
 use crate::models::UpdateCharacterRequest;
-use crate::sheet::actions_view::FeatureRow;
+use crate::models::actions::ResourcePool;
+use crate::sheet::actions_view::{FeatureRow, Uses};
 
 pub const ALL_CONDITIONS: &[&str] = &[
     "Blinded",
@@ -191,11 +192,6 @@ impl Core {
         if new_val == uses.current {
             return;
         }
-        if uses.on_server {
-            self.status_msg = format!("{}: {}/{}", feature.name, new_val, uses.max);
-            self.change_server_uses(&uses.counter, new_val);
-            return;
-        }
 
         // Using a feature such as Contingency Plan refills the pool it shares.
         let refilled = feature
@@ -207,33 +203,78 @@ impl Core {
             self.status_msg = format!("{}: no {} to regain", feature.name, pool.label);
             return;
         }
-        self.change_local_uses(&uses, delta);
+        // A failed save leaves everything else untouched, the shared pool too.
+        let saved = if uses.on_server {
+            self.change_server_uses(&uses, new_val)
+        } else {
+            self.change_local_uses(&uses, delta);
+            true
+        };
+        if !saved {
+            return;
+        }
         self.status_msg = format!("{}: {}/{}", uses.counter, new_val, uses.max);
+
         if let Some(pool) = refilled {
-            self.change_local_uses(&pool.uses, pool.regain);
             let left = (pool.uses.current + pool.regain).min(pool.uses.max);
+            let saved = if pool.uses.on_server {
+                self.change_server_uses(&pool.uses, left)
+            } else {
+                self.change_local_uses(&pool.uses, pool.regain);
+                true
+            };
+            if !saved {
+                return;
+            }
             self.status_msg = format!("{}: {} {left}/{}", feature.name, pool.label, pool.uses.max);
         }
     }
 
-    fn change_server_uses(&mut self, counter: &str, new_val: i32) {
+    /// Save a counter on the server. Returns whether it was saved; on failure
+    /// nothing that is shown or stored changes.
+    fn change_server_uses(&mut self, uses: &Uses, new_val: i32) -> bool {
         let Some(char_id) = self.active_character.as_ref().map(|c| c.id) else {
-            return;
+            return false;
         };
-        let Some(item) = self
-            .char_actions
-            .as_mut()
-            .and_then(|a| a.limited_use.iter_mut().find(|a| a.name == counter))
-        else {
-            return;
+        // A short rest on the server removes the counters that reset on it.
+        let reset_on = if uses.reset.contains("Short") {
+            "short_rest"
+        } else {
+            "long_rest"
         };
         let request = self
             .client
-            .patch_resource_uses(char_id, &item.name, new_val);
-        match self.rt.block_on(request) {
-            Ok(_) => item.current_uses = Some(new_val),
-            Err(e) => self.status_msg = format!("{counter} not saved: {e}"),
+            .patch_resource_uses(char_id, &uses.counter, new_val, reset_on);
+        if let Err(e) = self.rt.block_on(request) {
+            self.status_msg = format!("{} not saved: {e}", uses.counter);
+            return false;
         }
+
+        if let Some(pools) = &mut self.resource_pools {
+            match pools.iter_mut().find(|p| p.resource_name == uses.counter) {
+                Some(pool) => {
+                    pool.uses_remaining = new_val;
+                    pool.reset_on = Some(reset_on.into());
+                }
+                None => pools.push(ResourcePool {
+                    resource_name: uses.counter.clone(),
+                    uses_remaining: new_val,
+                    reset_on: Some(reset_on.into()),
+                }),
+            }
+        }
+        if let Some(item) = self
+            .char_actions
+            .as_mut()
+            .and_then(|a| a.limited_use.iter_mut().find(|a| a.name == uses.counter))
+        {
+            item.current_uses = Some(new_val);
+        }
+        // The server counts it now, so the count kept on this computer goes.
+        if self.spent_uses.remove(&uses.counter).is_some() {
+            self.save_spent_uses();
+        }
+        true
     }
 
     /// Returns whether they were saved.

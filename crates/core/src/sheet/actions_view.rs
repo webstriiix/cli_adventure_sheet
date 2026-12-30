@@ -586,16 +586,24 @@ impl Core {
             .map(|(max, reset)| self.local_uses(&feature.name, max, reset))
     }
 
-    /// Uses counted on this computer.
+    /// Uses of a counter the app keeps. When the server keeps the counters
+    /// (`resource_pools` is `Some`), its number is used and it is saved there;
+    /// otherwise the uses spent on this computer count.
     fn local_uses(&self, counter: &str, max: i32, reset: String) -> Uses {
-        let spent = self.spent_uses.get(counter).copied().unwrap_or(0);
+        let current = match &self.resource_pools {
+            Some(pools) => match pools.iter().find(|p| p.resource_name == counter) {
+                Some(pool) => pool.uses_remaining,
+                None => max - self.spent_uses.get(counter).copied().unwrap_or(0),
+            },
+            None => max - self.spent_uses.get(counter).copied().unwrap_or(0),
+        };
         Uses {
             counter: counter.to_string(),
             max,
-            current: (max - spent).clamp(0, max),
+            current: current.clamp(0, max),
             reset,
             die: None,
-            on_server: false,
+            on_server: self.resource_pools.is_some(),
         }
     }
 
@@ -770,10 +778,18 @@ impl Core {
             .iter()
             .find(|a| a.name.eq_ignore_ascii_case(name))?;
         let max = entry.max_uses.filter(|m| *m > 0)?;
+        // With the server's counters, a counter missing from its list is full.
+        let left = match &self.resource_pools {
+            Some(pools) => pools
+                .iter()
+                .find(|p| p.resource_name == entry.name)
+                .map_or(max, |p| p.uses_remaining),
+            None => entry.current_uses.unwrap_or(max),
+        };
         Some(Uses {
             counter: entry.name.clone(),
             max,
-            current: entry.current_uses.unwrap_or(max).clamp(0, max),
+            current: left.clamp(0, max),
             reset: entry
                 .reset_type
                 .clone()
@@ -815,6 +831,8 @@ impl Core {
     }
 
     /// Refill the counters kept on this computer after a rest.
+    /// The server does the same to its counters: a long rest removes them all,
+    /// a short rest only those that reset on a short rest.
     pub fn refill_local_uses(&mut self, long_rest: bool) {
         if long_rest {
             self.spent_uses.clear();
@@ -828,10 +846,17 @@ impl Core {
                 self.spent_uses.remove(&uses.counter);
             }
         }
+        if let Some(pools) = &mut self.resource_pools {
+            if long_rest {
+                pools.clear();
+            } else {
+                pools.retain(|p| p.reset_on.as_deref() != Some("short_rest"));
+            }
+        }
         self.save_spent_uses();
     }
 
-    fn save_spent_uses(&self) {
+    pub(crate) fn save_spent_uses(&self) {
         if let Some(character) = &self.active_character {
             self.storage.save_spent_uses(character.id, &self.spent_uses);
         }

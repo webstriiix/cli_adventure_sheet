@@ -6,8 +6,8 @@ Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
 
 - Versi terakhir: **0.12.0** (30 Des 2026), terbit di GitHub, AUR, dan Homebrew. Di
   Chocolatey masih menunggu moderator.
-- Tidak ada PR yang terbuka. `main` sama dengan 0.12.0.
-- 659 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- `main` lebih baru dari 0.12.0: hitungan limited use ikut tersimpan di server. Belum dirilis.
+- 666 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
@@ -32,8 +32,9 @@ Kekurangan yang diketahui:
 - Login, alamat server, builder, dan raw edit belum bisa diklik dengan mouse.
 
 **Lain-lain**
-- Hitungan limited use selain Lay on Hands dan Channel Divinity disimpan di komputer, bukan
-  di server, jadi tidak ikut pindah perangkat.
+- Hitungan limited use disimpan di server kalau server punya `GET /characters/{id}/resources`.
+  Dengan server yang lebih lama, selain Lay on Hands dan Channel Divinity hitungannya tetap di
+  komputer. Angka lama di komputer pindah ke server saat fitur itu dipakai lagi.
 - Export PDF belum dicoba dengan karakter dari server asli, dan hurufnya hanya Eropa Barat.
 - Tampilan dan dadu belum dicoba orang di layar Windows atau Mac asli. Programnya tidak
   ditandatangani.

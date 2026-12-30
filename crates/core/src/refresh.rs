@@ -512,6 +512,7 @@ impl Core {
                 })
             })
             .collect();
+        saved.resource_pools = self.resource_pools.clone();
         if let (Some(actions), Some(now)) = (&mut saved.actions, &self.char_actions) {
             for action in &mut actions.limited_use {
                 if let Some(now) = now.limited_use.iter().find(|a| a.name == action.name) {
@@ -686,6 +687,7 @@ pub(crate) async fn fetch_sheet(
         spellcasting_slots,
         masteries,
         optional_features,
+        resource_pools,
     ) = tokio::join!(
         client.get_character(id),
         client.get_character_classes(id),
@@ -701,6 +703,7 @@ pub(crate) async fn fetch_sheet(
         client.get_spellcasting_slots(id),
         client.get_weapon_masteries(id),
         client.get_character_optional_features(id),
+        client.get_resource_pools(id),
     );
     let character = character?;
     let saved = saved.unwrap_or_default();
@@ -798,6 +801,12 @@ pub(crate) async fn fetch_sheet(
         proficiency_bonus,
         extra_class_details,
         spellcasting,
+        // 404 means an older server that does not keep these counters.
+        resource_pools: match resource_pools {
+            Ok(pools) => Some(pools),
+            Err(ApiError::Api { status: 404, .. }) => None,
+            Err(_) => saved.resource_pools,
+        },
         spellcasting_slots: spellcasting_slots.ok().or(saved.spellcasting_slots),
         weapon_masteries: match masteries {
             Ok(masteries) => masteries

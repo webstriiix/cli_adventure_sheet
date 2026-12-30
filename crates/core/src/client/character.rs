@@ -2,6 +2,7 @@ use uuid::Uuid;
 
 use serde_json::json;
 
+use crate::models::actions::ResourcePool;
 use crate::models::character::{
     AddCharacterClassRequest, AddInventoryRequest, AddProficiencyRequest, AddSpellRequest,
     AsiChoiceRequest, Character, CharacterClassResponse, CharacterFeat, CharacterProficiency,
@@ -538,17 +539,31 @@ impl ApiClient {
         Ok(rest.character)
     }
 
+    /// GET /characters/{id}/resources. Servers before this endpoint answer 404.
+    pub async fn get_resource_pools(
+        &self,
+        character_id: Uuid,
+    ) -> Result<Vec<ResourcePool>, ApiError> {
+        let resp = self
+            .auth_get(&format!("/characters/{character_id}/resources"))
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
     pub async fn patch_resource_uses(
         &self,
         character_id: Uuid,
         resource_name: &str,
         uses_remaining: i32,
+        reset_on: &str,
     ) -> Result<(), ApiError> {
         let resp = self
             .auth_patch(&format!(
-                "/characters/{character_id}/resources/{resource_name}"
+                "/characters/{character_id}/resources/{}",
+                encode_path_segment(resource_name)
             ))
-            .json(&serde_json::json!({ "uses_remaining": uses_remaining }))
+            .json(&json!({ "uses_remaining": uses_remaining, "reset_on": reset_on }))
             .send()
             .await?;
 
@@ -613,5 +628,30 @@ impl ApiClient {
             .send()
             .await?;
         self.handle_empty_response(resp).await
+    }
+}
+
+/// Percent-encodes every byte except ASCII letters, digits, `-`, `_`, `.` and
+/// `~`, so a counter name with `/`, `?` or `#` stays one path segment.
+fn encode_path_segment(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::encode_path_segment;
+
+    #[test]
+    fn counter_names_are_percent_encoded() {
+        assert_eq!(encode_path_segment("Fire/Ice? #1"), "Fire%2FIce%3F%20%231");
+        assert_eq!(encode_path_segment("Rage-x_y.z~"), "Rage-x_y.z~");
     }
 }
