@@ -62,10 +62,19 @@ expect_styled "<focus>[3. Species]</focus>"
 type "Human"
 key Enter
 key Enter
-# Skill, Origin feat and size of the Human: the first option of each
+# Skill and Origin feat of the Human: the first option of each. The feat
+# Crafter then asks for three artisan's tools before the size.
 key Enter
 key Enter
 key Enter
+key Enter
+key Enter
+expect "Crafter: "
+key Space
+key Down
+key Space
+key Down
+key Space
 key Enter
 key Enter
 key Enter

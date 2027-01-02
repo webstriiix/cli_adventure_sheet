@@ -9,6 +9,7 @@
 use crate::app::App;
 use crate::theme;
 use crate::widgets::picker::{PickerItem, handle_picker_key};
+use adventure_sheet_core::builder::feat_choices::FeatSource;
 use adventure_sheet_core::builder::state::CharacterCreationStep;
 
 pub use adventure_sheet_core::builder::background::*;
@@ -265,7 +266,12 @@ fn render_hero_card(app: &App, frame: &mut Frame, area: Rect) {
     }
 
     // Origin Feat
-    if let Some(feat_id) = bg.granted_feat_id {
+    // The feat the player chose for the selected background, else the granted one.
+    let chosen = app
+        .builder
+        .background_feat_id
+        .filter(|_| app.builder.bg_id == Some(bg.id));
+    if let Some(feat_id) = chosen.or(bg.granted_feat_id) {
         let feat_name = app
             .all_feats
             .iter()
@@ -273,6 +279,15 @@ fn render_hero_card(app: &App, frame: &mut Frame, area: Rect) {
             .map(|f| f.name.clone())
             .unwrap_or_else(|| "Unknown Feat".to_string());
         lines.push(format!("+ Origin Feat: {}", feat_name));
+        // One line per choice the feat asks for, with what was picked so far.
+        for choice in app.feat_choices(FeatSource::Background) {
+            let text = if choice.picks.is_empty() {
+                format!("  {}: <choose {}>", choice.label, choice.count)
+            } else {
+                format!("  {}: {}", choice.label, choice.picks.join(", "))
+            };
+            lines.push(text);
+        }
     }
 
     // Ability bonuses
@@ -498,6 +513,16 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                     "This background grants an Origin Feat — press 'F' to choose it!".to_string();
                 app.builder_ui.show_feat_modal = true;
                 app.builder_ui.feat_list_state.select(Some(0));
+                return;
+            }
+
+            // The Origin Feat's own choices come before the ability step.
+            if app.open_next_feat_picker(FeatSource::Background) {
+                let name = app
+                    .feat_for_source(FeatSource::Background)
+                    .map(|f| f.name.clone())
+                    .unwrap_or_default();
+                app.status_msg = format!("Choose what {name} gives you.");
                 return;
             }
 
@@ -1224,6 +1249,135 @@ mod tests {
             )
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod skilled_background_tests {
+    use super::*;
+    use crate::client::ApiClient;
+    use crate::models::compendium::Background;
+    use adventure_sheet_core::builder::state::CharacterCreationStep;
+    use crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    /// Charlatan-like background that grants Skilled (feat 1) and asks for an
+    /// Origin ASI, so the Origin ASI popup follows the feat.
+    fn charlatan() -> Background {
+        serde_json::from_value(serde_json::json!({
+            "id": 137, "name": "Charlatan", "source_id": 3, "source_slug": "XPHB",
+            "grants_bonus_feat": true, "granted_feat_id": 1,
+            "skill_proficiencies": [{"deception": true}, {"sleight of hand": true}],
+            "ability_bonuses": [
+                {"choose": {"weighted": {"from": ["con", "dex", "cha"], "weights": [2, 1]}}},
+                {"choose": {"weighted": {"from": ["con", "dex", "cha"], "weights": [1, 1, 1]}}}
+            ]
+        }))
+        .expect("charlatan")
+    }
+
+    fn skilled_app() -> App {
+        adventure_sheet_core::test_env::ensure();
+        let rt: &'static tokio::runtime::Runtime =
+            Box::leak(Box::new(tokio::runtime::Runtime::new().expect("runtime")));
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        app.all_feats = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": 1, "name": "Skilled", "source_id": 1, "source_slug": "XPHB",
+                "prerequisite": null, "ability": null, "entries": [], "has_uses": false
+            }))
+            .expect("feat fixture"),
+        ];
+        app.backgrounds = vec![charlatan()];
+        app.builder.step = CharacterCreationStep::Background;
+        on_background_selected(&mut app, 137);
+        app
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        crate::ui::builder::handle_key(app, KeyEvent::from(code));
+    }
+
+    /// Types `text` into the open picker, marks its first match and clears the search.
+    fn pick(app: &mut App, text: &str) {
+        for c in text.chars() {
+            press(app, KeyCode::Char(c));
+        }
+        press(app, KeyCode::Enter);
+        for _ in text.chars() {
+            press(app, KeyCode::Backspace);
+        }
+    }
+
+    fn screen(app: &mut App) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        terminal
+            .draw(|frame| render(app, frame, frame.area()))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area.height {
+            for x in 0..buf.area.width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn enter_opens_the_skilled_picker_then_origin_asi_after_three_picks() {
+        let mut app = skilled_app();
+        press(&mut app, KeyCode::Enter);
+        let picker = app
+            .builder
+            .active_grant_picker
+            .as_ref()
+            .expect("the Skilled picker opens first");
+        assert_eq!(
+            picker.grant_key.as_deref(),
+            Some("feat:background:skilltool")
+        );
+        assert_eq!(picker.title, "Skilled: 3 skills or tools");
+        assert_eq!(app.status_msg, "Choose what Skilled gives you.");
+        assert!(!app.builder_ui.show_origin_asi_modal);
+
+        pick(&mut app, "Stealth");
+        pick(&mut app, "Insight");
+        // The third pick completes the choice: the picker closes, the hint goes.
+        pick(&mut app, "Athletics");
+        assert!(app.builder.active_grant_picker.is_none());
+        assert_eq!(
+            app.status_msg, "",
+            "the hint is cleared after the last pick"
+        );
+
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            app.builder_ui.show_origin_asi_modal,
+            "Origin ASI opens next"
+        );
+    }
+
+    #[test]
+    fn the_mechanics_card_shows_the_pick_count_then_the_picks() {
+        let mut app = skilled_app();
+        let before = screen(&mut app);
+        assert!(
+            before.contains("Skill or tool: <choose 3>"),
+            "before picking: {before}"
+        );
+
+        press(&mut app, KeyCode::Enter);
+        pick(&mut app, "Stealth");
+        pick(&mut app, "Insight");
+        pick(&mut app, "Athletics");
+        let after = screen(&mut app);
+        assert!(
+            after.contains("Skill or tool: Stealth, Insight, Athletics"),
+            "after picking: {after}"
+        );
+        assert!(!after.contains("<choose 3>"), "{after}");
     }
 }
 

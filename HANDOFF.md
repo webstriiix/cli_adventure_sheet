@@ -4,28 +4,25 @@ Keadaan per 2 Jan 2027. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
 
 ## Status
 
-- Versi terakhir di GitHub, AUR, Homebrew, dan Chocolatey: **0.16.0**.
-- 0.16.0 sudah terbit. Isinya ringkas:
-  - Exhaustion level 0 sampai 6, disimpan di server lewat `/characters/{id}/conditions`
-    (field `exhaustion`), dan memengaruhi d20 dan kecepatan sesuai edisi;
-  - istirahat panjang mengurangi satu level;
-  - `K` di popup condition menampilkan efeknya, dengan teks sendiri di
-    `crates/core/src/sheet/condition_text.rs`;
-  - speed di Core Stats merinci asalnya (`crates/core/src/sheet/speed.rs`);
-  - pilihan level slot untuk Flame Blade, Spiritual Weapon, dan Spirit Shroud.
-- 0.15.0 berisi pilihan level slot saat melempar spell yang tumbuh dengan slot, serta
-  condition dan konsentrasi yang tersimpan di server lewat `GET` dan `PUT`
-  `/characters/{id}/conditions` dan `/characters/{id}/concentration`. Server yang belum
-  punya endpoint itu (404) tetap dipakai, dan keduanya disimpan di komputer saja.
+- Versi terakhir: **0.17.0**. Sudah terbit di GitHub, AUR, dan Homebrew; Chocolatey
+  menunggu moderator.
+- Yang sudah terbit:
+  - 0.17.0: simpan dari builder berjalan di latar belakang (`crates/core/src/builder/saving.rs`)
+    dengan popup progres; Ctrl+C minta ditekan dua kali; slot skill class yang dilewati
+    dihitung belum dipilih.
+  - 0.16.0: exhaustion level 0 sampai 6 di server, istirahat panjang mengurangi satu level,
+    speed merinci asalnya, dan pilihan level slot untuk tiga spell.
+  - 0.15.0: pilihan level slot saat melempar spell, serta condition dan konsentrasi yang
+    tersimpan di server (server tanpa endpoint-nya tetap dipakai dengan penyimpanan lokal).
 - Server online berjalan commit `5df9cda` (deploy 30 Des 2026, 16.20 WIB), yang sudah
   menyimpan level Exhaustion.
-- `main` berisi 0.17.0, terbit setelah pemilik push tag `v0.17.0`: simpan dari builder
-  berjalan di latar belakang (`crates/core/src/builder/saving.rs`) dengan popup progres;
-  tombol lain ditahan selama itu; Ctrl+C minta ditekan dua kali. Slot skill class yang
-  dilewati sekarang dihitung belum dipilih.
+- `main` berisi 0.18.0, terbit setelah pemilik push tag `v0.18.0`: builder menanyakan
+  pilihan di dalam feat (+1 ability, skill, tool, expertise, saving throw). Aturannya di
+  `crates/core/src/builder/feat_choices.rs`, kuncinya `feat:<class_id>:<level>:<apa>`.
+  Butuh server dengan kenaikan skor dari feat; dengan server lama, +1 itu diabaikan.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
-- 826 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- 890 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
@@ -43,8 +40,10 @@ Kekurangan yang diketahui:
   sungguhan.
 
 **Builder**
-- Belum ada: isi feat Skilled dan Crafter, invocation yang boleh diambil berkali-kali, feat
-  dari Lessons of the First Ones, Pact Boon 2014, pengecekan syarat spell pada invocation.
+- Belum ada: invocation yang boleh diambil berkali-kali, feat dari Lessons of the First
+  Ones, Pact Boon 2014, pengecekan syarat spell pada invocation.
+- Bahasa dari feat (Linguist, Prodigy, dan sejenisnya) belum ditanyakan.
+- Di mode Edit, Summary belum menunjukkan skor setelah turun level.
 - Impor JSON masih mengirim langkahnya sambil menahan layar (`Core::run_import`).
 - Login, alamat server, builder, dan raw edit belum bisa diklik dengan mouse.
 

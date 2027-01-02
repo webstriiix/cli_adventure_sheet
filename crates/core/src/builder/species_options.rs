@@ -3,6 +3,7 @@
 //! `builder.grant_choices`.
 
 use crate::Core;
+use crate::builder::feat_choices::FeatSource;
 use crate::builder::{class, species};
 use crate::models::compendium::{Feat, Race};
 use crate::models::grant_picker::GrantPicker;
@@ -15,8 +16,9 @@ pub const SIZE_KEY: &str = "species:size";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeciesChoice {
-    pub key: &'static str,
-    pub label: &'static str,
+    /// A grant key: one of the species keys, or a feat choice's key.
+    pub key: String,
+    pub label: String,
     pub count: usize,
     pub options: Vec<String>,
     /// Picks that are still valid.
@@ -107,21 +109,51 @@ impl Core {
             let options = sizes.into_iter().map(String::from).collect();
             out.push((SIZE_KEY, "Size", 1, options, picked(SIZE_KEY)));
         }
-        out.into_iter()
+        let mut choices: Vec<SpeciesChoice> = out
+            .into_iter()
             .map(|(key, label, count, options, mut picks)| {
                 picks.retain(|p| options.contains(p));
                 SpeciesChoice {
-                    key,
-                    label,
+                    key: key.to_string(),
+                    label: label.to_string(),
                     count: count.min(options.len()),
                     options,
                     picks,
                 }
             })
-            .collect()
+            .collect();
+        // The Origin Feat may ask for its own picks (an ability, a skill, ...).
+        if own_choices {
+            let extra: Vec<SpeciesChoice> = self
+                .feat_choices(FeatSource::Species)
+                .into_iter()
+                .map(|c| SpeciesChoice {
+                    key: c.key,
+                    label: c.label,
+                    count: c.count,
+                    options: c.options,
+                    picks: c.picks,
+                })
+                .collect();
+            let at = choices
+                .iter()
+                .position(|c| c.key == FEAT_KEY)
+                .map_or(choices.len(), |i| i + 1);
+            for (i, choice) in extra.into_iter().enumerate() {
+                choices.insert(at + i, choice);
+            }
+        }
+        choices
     }
 
     pub fn open_species_picker(&mut self, choice: SpeciesChoice) {
+        // A feat's own choice gets the feat's title, the same as in a class.
+        if choice.key.starts_with("feat:")
+            && let Some(feat_choice) = self.feat_choice_by_key(&choice.key)
+        {
+            self.open_feat_picker(feat_choice);
+            return;
+        }
         let picker = GrantPicker {
             grant_key: Some(choice.key.to_string()),
             choice_type: "species".to_string(),
@@ -148,14 +180,22 @@ impl Core {
             let feats = self.species_feats(race);
             feats.iter().find(|f| f.name == *name).map(|f| f.id)
         });
+        if feat != self.builder.bonus_feat_id {
+            // Picks of the old feat do not carry over to the new one.
+            self.builder
+                .grant_choices
+                .retain(|key, _| !key.starts_with("feat:species:"));
+        }
         self.builder.bonus_feat_id = feat;
+        self.prune_feat_choices();
     }
 
     pub fn clear_species_choices(&mut self) {
         self.builder
             .grant_choices
-            .retain(|key, _| !key.starts_with(KEY_PREFIX));
+            .retain(|key, _| !key.starts_with(KEY_PREFIX) && !key.starts_with("feat:species:"));
         self.builder.bonus_feat_id = None;
+        self.prune_feat_choices();
     }
 
     /// Rules text of a species feat shown in the picker.
@@ -236,6 +276,33 @@ mod tests {
     }
 
     #[test]
+    fn a_species_feat_picker_has_the_feat_title() {
+        let mut core = app(json!({}));
+        core.all_feats.push(
+            serde_json::from_value(json!({
+                "id": 9, "name": "Musician", "source_id": 1, "source_slug": "XPHB",
+                "prerequisite": null, "ability": null, "entries": [], "has_uses": false
+            }))
+            .expect("musician"),
+        );
+        pick(&mut core, FEAT_KEY, "Musician");
+        let choice = core
+            .species_choices()
+            .into_iter()
+            .find(|c| c.key.starts_with("feat:species:"))
+            .expect("the feat's own choice");
+        let key = choice.key.clone();
+        let expected = core.feat_choice_title(
+            Some(&key),
+            &core.feat_choice_by_key(&key).unwrap().counted_label(),
+        );
+        core.open_species_picker(choice);
+        let picker = core.builder.active_grant_picker.as_ref().expect("picker");
+        assert_eq!(picker.title, expected);
+        assert!(picker.title.starts_with("Musician: "), "{}", picker.title);
+    }
+
+    #[test]
     fn a_background_with_the_same_feat_reopens_the_choice() {
         let mut core = app(json!({}));
         pick(&mut core, FEAT_KEY, "Tough");
@@ -281,7 +348,11 @@ mod tests {
 
         // The lineage flow does not ask for the size, so it stays here.
         core.builder.race_lineage_id = Some(1);
-        let keys: Vec<_> = core.species_choices().iter().map(|c| c.key).collect();
+        let keys: Vec<_> = core
+            .species_choices()
+            .iter()
+            .map(|c| c.key.clone())
+            .collect();
         assert_eq!(keys, [SIZE_KEY]);
     }
 

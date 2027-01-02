@@ -24,6 +24,7 @@ pub fn commit_grant_picker(core: &mut Core, picker: GrantPicker) {
             }
             // Swapping one pick can break the prerequisite of another.
             core.prune_class_options();
+            core.prune_feat_choices();
         }
         None => {}
     }
@@ -33,7 +34,7 @@ pub fn commit_grant_picker(core: &mut Core, picker: GrantPicker) {
         .builder
         .grant_choices
         .iter()
-        .find(|(k, _)| k.ends_with(":expertise"))
+        .find(|(k, _)| k.ends_with(":expertise") && !k.starts_with("feat:"))
         .and_then(|(_, v)| v.first().cloned());
     core.builder.weapon_mastery_choices = core
         .builder

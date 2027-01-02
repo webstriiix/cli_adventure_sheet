@@ -92,17 +92,17 @@ fn on_list(spell: &Spell, class_id: i32) -> Option<bool> {
 
 impl Core {
     /// Ability scores as they will be on the finished character.
-    fn builder_final_scores(&self) -> [i32; 6] {
+    pub fn builder_final_scores(&self) -> [i32; 6] {
         let b = &self.builder;
-        std::array::from_fn(|i| {
-            let asi: i32 = b
-                .structured_asi_choices
-                .iter()
-                .filter(|c| c.feat_id.is_none())
-                .map(|c| c.bumps[i])
-                .sum();
-            b.abilities[i] + b.bg_ability_bonuses[i] + asi
-        })
+        let increases = self.ability_increases();
+        std::array::from_fn(|i| b.abilities[i] + b.bg_ability_bonuses[i] + increases[i])
+    }
+
+    /// Increases from the ASI choices and from the origin feats, per ability.
+    pub fn ability_increases(&self) -> [i32; 6] {
+        let asi = self.counted_asi_bumps();
+        let origin = self.origin_feat_bumps();
+        std::array::from_fn(|i| asi[i] + origin[i])
     }
 
     fn builder_modifier(&self, ability: &str) -> i32 {

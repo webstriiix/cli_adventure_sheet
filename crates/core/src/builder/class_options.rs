@@ -119,7 +119,7 @@ fn invocations_at(class: &Class, level: i32) -> i32 {
 }
 
 /// Class level of `class_id` in the builder; 0 when the class is not taken.
-fn builder_class_level(b: &BuilderState, class_id: i32) -> i32 {
+pub(crate) fn builder_class_level(b: &BuilderState, class_id: i32) -> i32 {
     if b.multiclass_entries.is_empty() {
         return if b.class_id == Some(class_id) {
             b.level

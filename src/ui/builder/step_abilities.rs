@@ -184,6 +184,7 @@ fn render_summary(app: &App, frame: &mut Frame, area: Rect) {
     ];
 
     let standard = standard_scores(app);
+    let mut shown = [0; 6];
     for (i, &ab) in ABILITIES.iter().enumerate() {
         let base = if method == AbilityMethod::StandardArray {
             standard[i]
@@ -192,6 +193,7 @@ fn render_summary(app: &App, frame: &mut Frame, area: Rect) {
         };
         let origin = app.builder.bg_ability_bonuses[i];
         let total = base + origin;
+        shown[i] = total;
         lines.push(Line::from(vec![
             Span::styled(format!("{:>3}: ", ab), theme::muted_text()),
             Span::styled(
@@ -209,6 +211,28 @@ fn render_summary(app: &App, frame: &mut Frame, area: Rect) {
             ),
             Span::styled(format!("({})", mod_str(total)), theme::section_title()),
         ]));
+    }
+
+    // Scores that an ASI or a feat raises: only the ones that changed.
+    let increases = app.ability_increases();
+    let changed: Vec<(&str, i32)> = ABILITIES
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| increases[*i] != 0)
+        .map(|(i, &ab)| (ab, shown[i] + increases[i]))
+        .collect();
+    if !changed.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            "With ASI and feats:",
+            theme::warning_text().add_modifier(Modifier::BOLD),
+        )));
+        for (ab, total) in changed {
+            lines.push(Line::from(Span::styled(
+                format!("{ab}: {total} ({})", mod_str(total)),
+                theme::normal_text(),
+            )));
+        }
     }
 
     // Hint about next step
@@ -545,6 +569,57 @@ mod render_tests {
             text.contains("+/-") || text.contains("Manual"),
             "hint drawn: {text}"
         );
+    }
+
+    /// A Fighter at level 4 on the Standard Array, with DEX 14 from the array,
+    /// +2 from the background and, when `asi` is set, +1 from a feat at level 4.
+    fn standard_app(asi: bool) -> App {
+        let mut app = manual_app();
+        app.builder.ability_method = AbilityMethod::StandardArray;
+        app.builder.standard_scores = Some([15, 14, 13, 12, 10, 8]);
+        app.builder.abilities = [10; 6];
+        app.builder.bg_ability_bonuses = [0, 2, 0, 0, 0, 0];
+        app.builder.class_id = Some(7);
+        app.builder.level = 4;
+        if asi {
+            app.builder.structured_asi_choices.push(
+                adventure_sheet_core::builder::state::BuilderAsiChoice {
+                    class_id: 7,
+                    level: 4,
+                    bumps: [0, 1, 0, 0, 0, 0],
+                    feat_id: Some(1),
+                    label: "Skilled".into(),
+                },
+            );
+        }
+        app
+    }
+
+    fn preview_text(app: &mut App) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        terminal.draw(|f| super::render(app, f, f.area())).unwrap();
+        buffer_text(&terminal)
+    }
+
+    #[test]
+    fn the_preview_shows_only_the_abilities_an_asi_or_feat_raised() {
+        let mut app = standard_app(true);
+        let text = preview_text(&mut app);
+        let after = text
+            .split("With ASI and feats:")
+            .nth(1)
+            .expect("the increase heading");
+        assert!(after.contains("DEX: 17 (+3)"), "{after}");
+        // Only DEX changed: no other ability row follows the heading.
+        assert!(!after.contains("STR:"), "{after}");
+        assert!(!after.contains("CHA:"), "{after}");
+    }
+
+    #[test]
+    fn the_preview_has_no_increase_heading_without_asi_or_feat() {
+        let mut app = standard_app(false);
+        let text = preview_text(&mut app);
+        assert!(!text.contains("With ASI and feats:"), "{text}");
     }
 
     #[test]

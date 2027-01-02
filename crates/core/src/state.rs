@@ -1662,6 +1662,9 @@ impl Core {
         b.multiclass_entries = d.multiclass_entries.clone();
         // The draft stores the species feat as a pick, by name.
         self.sync_species_feat();
+        // Feat picks from drafts saved before feat choices existed have no keys:
+        // they simply have nothing to prune or sync.
+        self.prune_feat_choices();
         let b = &mut self.builder;
         // A subclass without a confirmed class is meaningless; repairs drafts
         // saved while the right pane could confirm a subclass with no class.
