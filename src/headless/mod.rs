@@ -63,6 +63,12 @@ impl TempEnv {
     /// Create a fresh temporary directory and redirect the storage variables
     /// into it.
     pub fn new() -> Self {
+        // `ensure()` takes ENV_LOCK itself on its first call, so it must run
+        // before this function locks it: otherwise a headless-only test run
+        // deadlocks on the first `App::new` inside the driver.
+        #[cfg(test)]
+        adventure_sheet_core::test_env::ensure();
+
         let guard = adventure_sheet_core::test_env::ENV_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -184,6 +190,17 @@ impl Driver {
     /// Redraw the app into the test backend.
     fn redraw(&mut self) {
         let _ = self.terminal.draw(|frame| self.app.render(frame));
+    }
+
+    /// Change the screen size. The backend itself is resized: ratatui's
+    /// `Terminal::draw` compares its area with the backend's size and would
+    /// undo a resize of the `Terminal` alone.
+    pub fn resize(&mut self, width: u16, height: u16) {
+        self.terminal.backend_mut().resize(width, height);
+        self.terminal
+            .resize(ratatui::layout::Rect::new(0, 0, width, height))
+            .expect("headless: resize");
+        self.redraw();
     }
 
     /// The application state (read-only access for assertions).
