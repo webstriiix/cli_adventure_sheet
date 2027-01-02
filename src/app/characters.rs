@@ -63,8 +63,20 @@ impl App {
             .refresh_label(self.screen == Screen::CharacterList)
     }
 
+    /// Take over the builder save once it is done, and show what it changed.
+    pub fn poll_saving(&mut self) {
+        let selected = self.selected_character_id();
+        let Some(outcome) = self.core.poll_saving() else {
+            return;
+        };
+        self.quit_asked = false;
+        self.keep_character_selected(selected);
+        crate::app::events::builder::after_saving(self, outcome);
+    }
+
     /// Take over what has arrived since the last call.
     pub fn poll_refreshes(&mut self) {
+        self.poll_saving();
         let selected = self.selected_character_id();
         let showing = self.showing();
         let refreshed = self.core.poll_refreshes(showing);
@@ -80,6 +92,12 @@ impl App {
     /// right after a key press.
     #[cfg(any(test, feature = "headless"))]
     pub fn wait_for_refreshes(&mut self) {
+        let started = std::time::Instant::now();
+        while self.core.saving().is_some() && started.elapsed() < std::time::Duration::from_secs(60)
+        {
+            self.poll_saving();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
         let selected = self.selected_character_id();
         let showing = self.showing();
         let refreshed = self.core.wait_for_refreshes(showing);
@@ -134,7 +152,7 @@ impl App {
         }
     }
 
-    fn show_sheet(&mut self) {
+    pub(crate) fn show_sheet(&mut self) {
         self.screen = Screen::CharacterSheet;
         self.sheet_tab = SheetTab::CoreStats;
         self.sheet_tab_index = 0;

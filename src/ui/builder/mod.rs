@@ -15,6 +15,7 @@ use adventure_sheet_core::builder::background::BG_SKILL_REPLACEMENT_KEY;
 use adventure_sheet_core::builder::{asi, grants};
 use asi::*;
 
+pub mod saving;
 pub mod step_abilities;
 pub mod step_background;
 pub mod step_class;
@@ -141,7 +142,10 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     // Footer
     let class_help = step_class::class_step_help(app);
-    let help_text: &str = if app.builder.active_grant_picker.is_some() {
+    let saving = app.core.saving().is_some();
+    let help_text: &str = if saving {
+        "Ctrl+C quit"
+    } else if app.builder.active_grant_picker.is_some() {
         "↑↓ navigate   Space/Enter pick   Type to search   Backspace clear   Esc close"
     } else if app.builder_ui.show_skill_choice_modal {
         "↑↓/JK navigate   Type to search   Enter pick   Backspace clear   Esc close"
@@ -204,8 +208,18 @@ pub fn render(app: &mut App, frame: &mut Frame) {
             theme::warning_text(),
         )));
     }
-    let hints = crate::ui::shortcuts::render_hint(app, frame, outer[2]);
+    // While saving, the other keys do nothing, so the "all keys" hint goes too.
+    let hints = if saving {
+        outer[2]
+    } else {
+        crate::ui::shortcuts::render_hint(app, frame, outer[2])
+    };
     frame.render_widget(Paragraph::new(footer_lines), hints);
+
+    // Last, so it covers everything while a save runs.
+    if let Some(progress) = app.core.saving() {
+        saving::render(app, frame, area, progress);
+    }
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
@@ -1659,7 +1673,7 @@ fn render_submission_failure(app: &App, frame: &mut Frame, area: Rect) {
         )));
     } else {
         lines.push(Line::from(Span::styled(
-            "No character was created — nothing to delete.",
+            "There is nothing to delete here.",
             theme::muted_text(),
         )));
     }

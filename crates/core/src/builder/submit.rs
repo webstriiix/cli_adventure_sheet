@@ -5,14 +5,10 @@
 //! level, lineage) and runs the plan through an `ApiClient`-backed executor.
 
 use serde_json::json;
-use uuid::Uuid;
 
 use crate::Core;
-use crate::builder::state::{BuilderMode, CharacterCreationStep};
 use crate::builder::submission::{
-    LineageSelection, Method, PlanError, PlanExecutor, PlanInputs, PlanStep, RunOutcome,
-    StepResult, SubmissionPlan, execute_plan, execute_plan_for_character, map_error,
-    plan_for_builder,
+    LineageSelection, Method, PlanError, PlanExecutor, PlanInputs, PlanStep, StepResult, map_error,
 };
 
 // ── Real executor (one HTTP call per step) ────────────────────────────────────
@@ -25,30 +21,39 @@ pub struct ApiPlanExecutor<'a> {
 
 impl PlanExecutor for ApiPlanExecutor<'_> {
     fn execute(&mut self, step: &PlanStep, character_id: Option<&str>) -> StepResult {
-        let path = step.resolved_path(character_id);
-        let req = match step.method {
-            Method::Post => self.client.raw_post(&path).json(&step.body),
-            Method::Patch => self.client.raw_patch(&path).json(&step.body),
-            Method::Put => self.client.raw_put(&path).json(&step.body),
-            Method::Delete => self.client.raw_delete(&path),
-        };
-        let resp = match self.rt.block_on(req.send()) {
-            Ok(r) => r,
-            Err(e) => {
-                return Err(PlanError {
-                    status: 0,
-                    message: format!("network error: {e}"),
-                });
-            }
-        };
-        let status = resp.status();
-        let headers = resp.headers().clone();
-        let body = self.rt.block_on(resp.text()).unwrap_or_default();
-        if status.is_success() {
-            Ok(serde_json::from_str(&body).unwrap_or_else(|_| json!({})))
-        } else {
-            Err(plan_error(self.client, status.as_u16(), &headers, &body))
+        self.rt.block_on(send_step(self.client, step, character_id))
+    }
+}
+
+/// Send one planned step and read its answer.
+pub(crate) async fn send_step(
+    client: &crate::client::ApiClient,
+    step: &PlanStep,
+    character_id: Option<&str>,
+) -> StepResult {
+    let path = step.resolved_path(character_id);
+    let req = match step.method {
+        Method::Post => client.raw_post(&path).json(&step.body),
+        Method::Patch => client.raw_patch(&path).json(&step.body),
+        Method::Put => client.raw_put(&path).json(&step.body),
+        Method::Delete => client.raw_delete(&path),
+    };
+    let resp = match req.send().await {
+        Ok(r) => r,
+        Err(e) => {
+            return Err(PlanError {
+                status: 0,
+                message: format!("network error: {e}"),
+            });
         }
+    };
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let body = resp.text().await.unwrap_or_default();
+    if status.is_success() {
+        Ok(serde_json::from_str(&body).unwrap_or_else(|_| json!({})))
+    } else {
+        Err(plan_error(client, status.as_u16(), &headers, &body))
     }
 }
 
@@ -70,7 +75,7 @@ fn plan_error(
 // ── Plan resolution from app data ─────────────────────────────────────────────
 
 /// Resolve everything the pure planner needs from the loaded app state.
-fn resolve_inputs(core: &Core) -> PlanInputs {
+pub(crate) fn resolve_inputs(core: &Core) -> PlanInputs {
     let b = &core.builder;
 
     // Subclass unlock level + id from the loaded class detail.
@@ -149,12 +154,13 @@ pub enum Submission {
     Refused,
     /// An edit without changes; nothing was sent.
     NoChanges,
-    /// The id is `None` when the server's answer had no usable one.
+    /// A character was created. `opened` is whether its sheet is now shown.
     Created {
-        character_id: Option<Uuid>,
+        opened: bool,
     },
+    /// An edit was saved. `opened` is whether its sheet is now shown.
     Edited {
-        character_id: Uuid,
+        opened: bool,
         summary: String,
     },
     /// Creating stopped halfway. The draft is kept for a retry.
@@ -163,126 +169,6 @@ pub enum Submission {
 }
 
 impl Core {
-    /// Save the builder's character: create it, or change it in Edit mode. The
-    /// builder keeps its state, so reset it once the character is saved.
-    pub fn submit_builder(&mut self) -> Submission {
-        if self.builder.class_id.is_none() {
-            self.status_msg = "No class selected!".to_string();
-            return Submission::Refused;
-        }
-        if self.builder.name.value().trim().is_empty() {
-            self.status_msg = "Character name is required!".to_string();
-            self.builder.step = CharacterCreationStep::Summary;
-            return Submission::Refused;
-        }
-
-        if let Some(skill) = super::class::expertise_proficiency_gap(self) {
-            self.status_msg = format!(
-                "Expertise in {skill} requires proficiency — pick it as a skill or change the expertise."
-            );
-            return Submission::Refused;
-        }
-
-        let mut plan = {
-            let inputs = resolve_inputs(self);
-            if !self.builder.is_edit_mode() {
-                self.builder.equipment_notes = self.resolve_equipment().notes;
-                self.set_magic_initiate_abilities();
-            }
-            plan_for_builder(&self.builder, &inputs)
-        };
-        self.add_class_option_steps(&mut plan);
-
-        // Report anything the backend cannot persist (never invented as a step).
-        if !plan.skipped.is_empty() {
-            tracing::warn!("submission skipped: {:?}", plan.skipped);
-        }
-
-        match self.builder.mode {
-            BuilderMode::Edit { character_id, .. } => self.submit_edit(character_id, &plan),
-            BuilderMode::Create => self.submit_new(&plan),
-        }
-    }
-
-    fn submit_new(&mut self, plan: &SubmissionPlan) -> Submission {
-        let outcome = execute_plan(
-            plan,
-            &mut ApiPlanExecutor {
-                rt: &self.rt,
-                client: &self.client,
-            },
-        );
-
-        match outcome {
-            RunOutcome::Success { character_id } => {
-                tracing::info!("character created: {character_id}");
-                // Every step succeeded → the local draft is no longer needed.
-                self.discard_draft();
-                Submission::Created {
-                    character_id: character_id.parse().ok(),
-                }
-            }
-            RunOutcome::Failed {
-                character_id,
-                step_name,
-                error,
-                completed,
-            } => {
-                let message = error.display(&step_name);
-                tracing::error!(
-                    "submission failed at step '{step_name}' (completed {completed}): {message}"
-                );
-                self.status_msg = message.clone();
-                Submission::Failed(SubmissionFailure {
-                    character_id,
-                    step_name,
-                    message,
-                })
-            }
-        }
-    }
-
-    /// Save an edit to an existing character. Never creates a character and never
-    /// touches the local create draft: the draft belongs to Create mode only.
-    fn submit_edit(&mut self, character_id: Uuid, plan: &SubmissionPlan) -> Submission {
-        if plan.steps.is_empty() {
-            return Submission::NoChanges;
-        }
-
-        let mut recorder = ShrinkRecorder {
-            inner: ApiPlanExecutor {
-                rt: &self.rt,
-                client: &self.client,
-            },
-            responses: Vec::new(),
-        };
-        let outcome =
-            execute_plan_for_character(plan, Some(character_id.to_string()), &mut recorder);
-
-        match outcome {
-            RunOutcome::Success { .. } => {
-                tracing::info!("character edited: {character_id}");
-                for r in &recorder.responses {
-                    tracing::info!("shrink step response: {r}");
-                }
-                Submission::Edited {
-                    character_id,
-                    summary: shrink_summary(&recorder.responses),
-                }
-            }
-            RunOutcome::Failed {
-                step_name, error, ..
-            } => {
-                // Not a `SubmissionFailure`: its delete action would remove the
-                // existing character, which an edit must never do.
-                let message = error.display(&step_name);
-                tracing::error!("edit failed at step '{step_name}': {message}");
-                self.status_msg = message;
-                Submission::EditFailed
-            }
-        }
-    }
-
     /// Delete the partially-created character after a failed submission. Returns
     /// whether nothing of it is left on the server.
     pub fn delete_partial_character(&mut self, failure: &SubmissionFailure) -> bool {
@@ -314,23 +200,10 @@ impl Core {
     }
 }
 
-/// Keeps the JSON answers of the shrink steps (`level-down` and class DELETE)
-/// so a successful save can report what the server removed.
-struct ShrinkRecorder<E> {
-    inner: E,
-    responses: Vec<serde_json::Value>,
-}
-
-impl<E: PlanExecutor> PlanExecutor for ShrinkRecorder<E> {
-    fn execute(&mut self, step: &PlanStep, character_id: Option<&str>) -> StepResult {
-        let result = self.inner.execute(step, character_id);
-        if let Ok(body) = &result
-            && (step.method == Method::Delete || step.path.ends_with("/level-down"))
-        {
-            self.responses.push(body.clone());
-        }
-        result
-    }
+/// Whether a step shrinks the character (`level-down` or a class DELETE). Its
+/// answer tells the player what the server removed.
+pub(crate) fn is_shrink_step(step: &PlanStep) -> bool {
+    step.method == Method::Delete || step.path.ends_with("/level-down")
 }
 
 const SUMMARY_MAX_CHARS: usize = 200;

@@ -27,14 +27,14 @@ pub const COMPENDIUM_FILE: &str = "compendium.json";
 pub const LIST_FILE: &str = "characters.json";
 
 /// How long a refresh may take. A sleeping server needs about a minute.
-const REFRESH_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const REFRESH_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The compendium is several megabytes and rarely changes, so a saved copy is
 /// used this long before it is downloaded again.
 const COMPENDIUM_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// After this long the server was probably asleep.
-const SLOW_SERVER: Duration = Duration::from_secs(4);
+pub(crate) const SLOW_SERVER: Duration = Duration::from_secs(4);
 
 pub const REFUSED: &str = "Still getting the latest data from the server. Try again in a moment.";
 
@@ -72,12 +72,21 @@ impl<T: Send + 'static> Job<T> {
         rt: &tokio::runtime::Handle,
         work: impl Future<Output = Result<T, String>> + Send + 'static,
     ) -> Self {
+        Self::start_unlimited(rt, async move {
+            tokio::time::timeout(limit, work)
+                .await
+                .unwrap_or_else(|_| Err("the server did not answer".into()))
+        })
+    }
+
+    /// Like `start_within`, but without a limit on the total time.
+    pub(crate) fn start_unlimited(
+        rt: &tokio::runtime::Handle,
+        work: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> Self {
         let (tx, result) = channel();
         let task = rt.spawn(async move {
-            let done = tokio::time::timeout(limit, work)
-                .await
-                .unwrap_or_else(|_| Err("the server did not answer".into()));
-            let _ = tx.send(done);
+            let _ = tx.send(work.await);
         });
         Self {
             result,
@@ -143,6 +152,7 @@ impl Core {
             || self.refreshes.compendium.is_some()
             || self.refreshes.waking.is_some()
             || self.reference.loading()
+            || self.saving.is_some()
     }
 
     /// Whether the open sheet is a saved copy that the server has not confirmed.

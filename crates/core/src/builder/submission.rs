@@ -1054,6 +1054,81 @@ pub fn plan_for_builder(b: &BuilderState, inputs: &PlanInputs) -> SubmissionPlan
     }
 }
 
+/// Walks a plan one answer at a time. The sync and async runners both use it,
+/// so they stop and report the same way.
+pub struct PlanRun<'a> {
+    plan: &'a SubmissionPlan,
+    character_id: Option<String>,
+    next: usize,
+    completed: usize,
+}
+
+impl<'a> PlanRun<'a> {
+    /// `existing_id` is the character in Edit mode; `None` in Create mode.
+    pub fn new(plan: &'a SubmissionPlan, existing_id: Option<String>) -> Self {
+        Self {
+            plan,
+            character_id: existing_id,
+            next: 0,
+            completed: 0,
+        }
+    }
+
+    /// The step to send now, or `None` once every step has succeeded.
+    pub fn next_step(&self) -> Option<&'a PlanStep> {
+        self.plan.steps.get(self.next)
+    }
+
+    /// The id to substitute into `{id}`, once known.
+    pub fn character_id(&self) -> Option<&str> {
+        self.character_id.as_deref()
+    }
+
+    /// Record the answer to the step from [`Self::next_step`]. `Some` only when
+    /// the run has failed, and then the run is over.
+    pub fn answered(&mut self, answer: StepResult) -> Option<RunOutcome> {
+        let step = self.plan.steps.get(self.next)?;
+        match answer {
+            Ok(value) => {
+                if step.creates_character && self.character_id.is_none() {
+                    self.character_id =
+                        value.get("id").and_then(|v| v.as_str()).map(str::to_string);
+                }
+                self.completed += 1;
+                self.next += 1;
+                None
+            }
+            Err(error) => Some(RunOutcome::Failed {
+                character_id: self.character_id.clone(),
+                step_name: step.name.clone(),
+                error,
+                completed: self.completed,
+            }),
+        }
+    }
+
+    /// The outcome once every step has succeeded.
+    pub fn finish(self) -> RunOutcome {
+        match self.character_id {
+            Some(id) => RunOutcome::Success { character_id: id },
+            None => RunOutcome::Failed {
+                character_id: None,
+                step_name: self
+                    .plan
+                    .steps
+                    .first()
+                    .map(|s| s.name.clone())
+                    .unwrap_or_else(|| "create character".to_string()),
+                error: PlanError {
+                    status: 0,
+                    message: "server did not return a character id".to_string(),
+                },
+                completed: self.completed,
+            },
+        }
+    }
+}
+
 /// Run a plan sequentially, starting from an optional `existing_id` (Edit mode).
 #[allow(dead_code)]
 pub fn execute_plan_for_character<E: PlanExecutor>(
@@ -1061,43 +1136,15 @@ pub fn execute_plan_for_character<E: PlanExecutor>(
     existing_id: Option<String>,
     exec: &mut E,
 ) -> RunOutcome {
-    let mut character_id: Option<String> = existing_id;
-    let mut completed = 0usize;
-
-    for step in &plan.steps {
-        match exec.execute(step, character_id.as_deref()) {
-            Ok(value) => {
-                if step.creates_character && character_id.is_none() {
-                    character_id = value.get("id").and_then(|v| v.as_str()).map(str::to_string);
-                }
-                completed += 1;
-            }
-            Err(error) => {
-                return RunOutcome::Failed {
-                    character_id,
-                    step_name: step.name.clone(),
-                    error,
-                    completed,
-                };
-            }
+    let mut run = PlanRun::new(plan, existing_id);
+    loop {
+        let Some(step) = run.next_step() else {
+            return run.finish();
+        };
+        let answer = exec.execute(step, run.character_id());
+        if let Some(failed) = run.answered(answer) {
+            return failed;
         }
-    }
-
-    match character_id {
-        Some(id) => RunOutcome::Success { character_id: id },
-        None => RunOutcome::Failed {
-            character_id: None,
-            step_name: plan
-                .steps
-                .first()
-                .map(|s| s.name.clone())
-                .unwrap_or_else(|| "create character".to_string()),
-            error: PlanError {
-                status: 0,
-                message: "server did not return a character id".to_string(),
-            },
-            completed,
-        },
     }
 }
 

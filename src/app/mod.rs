@@ -31,6 +31,8 @@ pub mod wake;
 #[cfg(test)]
 mod actions_view_tests;
 #[cfg(test)]
+mod builder_save_tests;
+#[cfg(test)]
 mod builder_wait_tests;
 #[cfg(test)]
 mod multiclass_tests;
@@ -90,6 +92,8 @@ pub struct App {
     pub import_prompt: Option<ImportPrompt>,
     /// Set when a builder submission failed; drives the failure screen.
     pub submission_failure: Option<SubmissionFailure>,
+    /// Ctrl+C was pressed while a save runs. A second press quits.
+    pub quit_asked: bool,
 
     // ── Character sheet tabs / focus ─────────────────────────────────────────
     pub sheet_tab: SheetTab,
@@ -259,6 +263,7 @@ impl App {
             draft_resume_prompt: None,
             import_prompt: None,
             submission_failure: None,
+            quit_asked: false,
 
             sheet_tab: SheetTab::CoreStats,
             sheet_tab_index: 0,
@@ -395,7 +400,16 @@ impl App {
             tracing::debug!("Input event: {key:?}");
         }
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            // A save in progress is not quit at once: a second press does that.
+            if self.core.saving().is_some() && !self.quit_asked {
+                self.quit_asked = true;
+                return;
+            }
             self.should_quit = true;
+            return;
+        }
+        // While a save runs, every other key is ignored.
+        if self.core.saving().is_some() {
             return;
         }
 
