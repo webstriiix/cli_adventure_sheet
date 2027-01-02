@@ -2,6 +2,7 @@ use uuid::Uuid;
 
 use crate::ClassFeatureSection;
 use crate::Core;
+use crate::client::ApiError;
 use crate::models::character::{Character, CharacterClass};
 use crate::models::compendium::{ClassDetailResponse, ClassFeature, SubclassFeature};
 use crate::refresh::{fetch_sheet, sheet_file};
@@ -63,6 +64,17 @@ impl Core {
             &classes,
             saved.clone(),
         ));
+        self.take_sheet(character_id, fetched, saved)
+    }
+
+    /// Show a sheet that was just fetched, or the saved copy when it failed.
+    /// Returns whether there is a sheet to show.
+    pub(crate) fn take_sheet(
+        &mut self,
+        character_id: Uuid,
+        fetched: Result<FullCharacterCache, ApiError>,
+        saved: Option<FullCharacterCache>,
+    ) -> bool {
         match (fetched, saved) {
             (Ok(mut sheet), _) => {
                 self.save_sheet(character_id, &mut sheet);

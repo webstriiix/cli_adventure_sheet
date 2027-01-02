@@ -46,6 +46,8 @@ pub struct Core {
     pub storage: StorageManager,
     pub is_offline: bool,
     pub(crate) refreshes: refresh::Refreshes,
+    /// A save of the builder's character that is still running.
+    pub(crate) saving: Option<crate::builder::saving::Saving>,
     /// A server that the player typed and that was not up, and why.
     pub(crate) not_connected: Option<(ApiClient, Trouble)>,
     /// Rules that the builder asks the server for.
@@ -196,6 +198,7 @@ impl Core {
             storage,
             is_offline,
             refreshes: refresh::Refreshes::default(),
+            saving: None,
             not_connected: None,
             reference: Default::default(),
             server_fixed: false,
@@ -394,7 +397,16 @@ impl Core {
         // It may have read the list before the last change.
         self.cancel_list_refresh();
         let rt = self.rt.clone();
-        match rt.block_on(refresh::fetch_character_list(&self.client)) {
+        let fetched = rt.block_on(refresh::fetch_character_list(&self.client));
+        self.take_character_list(fetched);
+    }
+
+    /// Use a character list that was just fetched.
+    pub(crate) fn take_character_list(
+        &mut self,
+        fetched: Result<crate::utils::storage::CharacterListCache, ApiError>,
+    ) {
+        match fetched {
             Ok(list) => {
                 self.storage.save_cache("characters.json", &list);
                 self.set_characters(list);

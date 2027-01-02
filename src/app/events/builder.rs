@@ -5,31 +5,36 @@ use crate::app::ui_state::Screen;
 use adventure_sheet_core::builder::state::CharacterCreationStep;
 use adventure_sheet_core::builder::submit::Submission;
 
-/// Save the builder's character and go to the screen that fits the outcome.
+/// Save the builder's character in the background. The outcome is taken over
+/// by `App::poll_saving` once the save is done.
 pub fn submit_character_from_builder(app: &mut App) {
-    match app.submit_builder() {
+    if let Some(outcome) = app.start_saving() {
+        after_saving(app, outcome);
+    }
+}
+
+/// Go to the screen that fits the outcome of a save.
+pub fn after_saving(app: &mut App, outcome: Submission) {
+    match outcome {
         Submission::Refused | Submission::EditFailed => {}
         Submission::NoChanges => {
             leave_edit_builder(app);
             app.status_msg = "No changes to save.".to_string();
         }
-        Submission::Edited {
-            character_id,
-            summary,
-        } => {
+        Submission::Edited { opened, summary } => {
             app.submission_failure = None;
-            app.fetch_characters();
-            app.load_character_sheet(character_id);
+            if opened {
+                app.show_sheet();
+            }
             leave_edit_builder(app);
             app.status_msg = summary;
         }
-        Submission::Created { character_id } => {
+        Submission::Created { opened } => {
             app.submission_failure = None;
             app.reset_builder();
             app.screen = Screen::CharacterList;
-            app.fetch_characters();
-            if let Some(id) = character_id {
-                app.load_character_sheet(id);
+            if opened {
+                app.show_sheet();
             }
         }
         // The draft file is kept, so the player can retry.

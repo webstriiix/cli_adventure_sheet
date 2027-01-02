@@ -1,36 +1,30 @@
 # Handoff: CLI Adventure Sheet
 
-Keadaan per 30 Des 2026. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
+Keadaan per 2 Jan 2027. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
 
 ## Status
 
-- Versi terakhir di GitHub, AUR, dan Homebrew: **0.15.0**. Di Chocolatey masih menunggu
-  moderator.
+- Versi terakhir di GitHub, AUR, Homebrew, dan Chocolatey: **0.16.0**.
+- 0.16.0 sudah terbit. Isinya ringkas:
+  - Exhaustion level 0 sampai 6, disimpan di server lewat `/characters/{id}/conditions`
+    (field `exhaustion`), dan memengaruhi d20 dan kecepatan sesuai edisi;
+  - istirahat panjang mengurangi satu level;
+  - `K` di popup condition menampilkan efeknya, dengan teks sendiri di
+    `crates/core/src/sheet/condition_text.rs`;
+  - speed di Core Stats merinci asalnya (`crates/core/src/sheet/speed.rs`);
+  - pilihan level slot untuk Flame Blade, Spiritual Weapon, dan Spirit Shroud.
 - 0.15.0 berisi pilihan level slot saat melempar spell yang tumbuh dengan slot, serta
   condition dan konsentrasi yang tersimpan di server lewat `GET` dan `PUT`
   `/characters/{id}/conditions` dan `/characters/{id}/concentration`. Server yang belum
   punya endpoint itu (404) tetap dipakai, dan keduanya disimpan di komputer saja.
 - Server online berjalan commit `5df9cda` (deploy 30 Des 2026, 16.20 WIB), yang sudah
   menyimpan level Exhaustion.
-- `main` berisi 0.16.0, terbit setelah pemilik push tag `v0.16.0`.
-  Isinya:
-  - level Exhaustion 0 sampai 6, disimpan di server lewat `/characters/{id}/conditions`
-    (field `exhaustion`);
-  - memengaruhi d20 dan kecepatan menurut edisi: 2024 (class utama dari sumber `XPHB`)
-    memberi -2 per level pada setiap d20, 2014 memberi disadvantage bertingkat;
-  - istirahat panjang mengurangi satu level;
-  - tombol `K` di popup condition (atau klik kanan) menampilkan apa yang dilakukan
-    condition itu, sesuai edisi. Teksnya kalimat sendiri di
-    `crates/core/src/sheet/condition_text.rs`, bukan dari buku;
-  - speed di Core Stats: total dan rincian baris demi baris dari satu daftar di
-    `crates/core/src/sheet/speed.rs` (species, subrace, lineage, class, feat, armor
-    berat, Exhaustion, condition). `K` atau klik pada kotak SPEED membukanya. Efek
-    sementara seperti Bladesong belum dihitung;
-  - pilihan level slot untuk Flame Blade (2014), Spiritual Weapon (2014), dan Spirit
-    Shroud.
+- `main` berisi 0.17.0, terbit setelah pemilik push tag `v0.17.0`: simpan dari builder
+  berjalan di latar belakang (`crates/core/src/builder/saving.rs`) dengan popup progres;
+  tombol lain ditahan selama itu; Ctrl+C minta ditekan dua kali.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
-- 804 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- 821 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
@@ -50,7 +44,7 @@ Kekurangan yang diketahui:
 **Builder**
 - Belum ada: isi feat Skilled dan Crafter, invocation yang boleh diambil berkali-kali, feat
   dari Lessons of the First Ones, Pact Boon 2014, pengecekan syarat spell pada invocation.
-- Menyimpan karakter masih mengirim langkahnya satu per satu dan menahan layar.
+- Impor JSON masih mengirim langkahnya sambil menahan layar (`Core::run_import`).
 - Login, alamat server, builder, dan raw edit belum bisa diklik dengan mouse.
 
 **Lain-lain**
@@ -105,6 +99,9 @@ Jangan diubah atau ditawarkan ulang tanpa diminta.
   (`x` lalu `j`), dan keduanya tidak saling bisa dibuka.
 - **Server tidur:** hosting gratis bisa menjawab 429 atau 502 berisi HTML. Pengenalannya ada
   di `crates/core/src/client/trouble.rs`, dan `F5` membangunkan server.
+- **Simpan dari builder:** `app.poll_saving` mengambil hasilnya dari `poll_refreshes`. Jangan
+  memanggil `fetch_characters` atau `load_character_sheet` sesudahnya; core sudah memuat
+  keduanya.
 - **Fighting style dan invocation:** tidak ada di manifest progression backend. Slotnya
   dihitung CLI (`builder/class_options.rs`). Fighting style disimpan sebagai feat, invocation
   dan metamagic lewat `/characters/{id}/optional-features`.
@@ -116,7 +113,7 @@ Dioxus 0.7.10. Pemilik belum memutuskan apakah akan masuk `main`, dan menganggap
 prototipe.
 
 - PR untuk Android ditujukan ke `feature-android`. Baca `mobile/README.md` di sana.
-- Branch itu 41 commit di belakang `main` dan bentrok di 16 file, terutama dadu,
+- Branch itu 76 commit di belakang `main` dan bentrok di 19 file, terutama dadu,
   `combat.rs`, dan `storage.rs`.
 - Tema diunduh dari release bertag `android`. Release itu belum berisi APK, karena secret
   `ANDROID_KEY` dan `ANDROID_KEY_PASSWORD` belum dipasang di repo saat terakhir dicek

@@ -53,12 +53,17 @@ pub fn render(app: &mut App, frame: &mut Frame, area: Rect) {
     render_recap(app, frame, body[0], body[1]);
 
     // Footer
-    let footer_text = if !app.status_msg.is_empty() {
+    let saving = app.core.saving().is_some();
+    let footer_text = if saving {
+        "Saving. The other keys work again when it is done.".to_string()
+    } else if !app.status_msg.is_empty() {
         app.status_msg.clone()
     } else {
         "Tab: Name/Personality/HP   ←→ toggle HP   Type to edit   Enter save   Esc back".to_string()
     };
-    let footer_style = if !app.status_msg.is_empty() {
+    let footer_style = if saving {
+        theme::warning_text().add_modifier(Modifier::BOLD)
+    } else if !app.status_msg.is_empty() {
         theme::error_text().add_modifier(Modifier::BOLD)
     } else {
         theme::warning_text().add_modifier(Modifier::BOLD)

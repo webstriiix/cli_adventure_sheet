@@ -279,6 +279,9 @@ fn hint_keys(x: u16, keys: &str, label: Option<(u16, &str)>) -> Vec<(u16, u16, K
 impl App {
     pub fn handle_mouse(&mut self, event: MouseEvent) {
         self.mouse.at = Some(Position::new(event.column, event.row));
+        if self.core.saving().is_some() {
+            return;
+        }
         match event.kind {
             MouseEventKind::Down(button @ (MouseButton::Left | MouseButton::Right)) => {
                 if let Some((_, click)) = self.mouse.spot() {
