@@ -161,11 +161,15 @@ fn render_recap(app: &App, frame: &mut Frame, left: Rect, right: Rect) {
     )));
     left_lines.push(Line::from(format!("Species:    {}", race_name)));
     left_lines.push(Line::from(format!("Background: {}", bg_name)));
-    if !b.skill_choices.is_empty() {
-        left_lines.push(Line::from(format!(
-            "Skills:     {}",
-            b.skill_choices.join(", ")
-        )));
+    // Skipped slots are empty text; they are not shown.
+    let skills: Vec<&str> = b
+        .skill_choices
+        .iter()
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    if !skills.is_empty() {
+        left_lines.push(Line::from(format!("Skills:     {}", skills.join(", "))));
     }
     left_lines.push(Line::from(""));
     left_lines.push(Line::from(Span::styled("Ability Scores:", the_bold())));
@@ -313,6 +317,19 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                 app.builder_ui.focus_index = F_NAME;
                 return;
             }
+            // A draft can hold a skipped slot. Only Create mode checks it.
+            if !app.builder.is_edit_mode()
+                && app
+                    .builder
+                    .skill_choices
+                    .iter()
+                    .any(|s| s.trim().is_empty())
+            {
+                app.status_msg =
+                    "A class skill is not chosen yet. Go back to the Class step to pick it."
+                        .to_string();
+                return;
+            }
             app.status_msg.clear();
             crate::app::events::builder::submit_character_from_builder(app);
         }
@@ -321,5 +338,80 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
             let field = focused_field_mut(app);
             handle_text_input_key(field, key);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::handle_key;
+    use crate::app::App;
+    use crate::app::ui_state::Screen;
+    use crate::client::ApiClient;
+    use adventure_sheet_core::builder::state::{BuilderClassEntry, CharacterCreationStep};
+    use crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    /// A Create-mode summary of a Fighter named "Tester", with a skill slot
+    /// that was skipped (empty) and one that was chosen.
+    fn summary_app() -> App {
+        adventure_sheet_core::test_env::ensure();
+        let rt: &'static tokio::runtime::Runtime =
+            Box::leak(Box::new(tokio::runtime::Runtime::new().expect("runtime")));
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        app.reset_builder();
+        app.builder.multiclass_entries = vec![BuilderClassEntry {
+            class_id: 1,
+            class_name: "Fighter".into(),
+            source_slug: "XPHB".into(),
+            level: 1,
+            subclass_id: None,
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        }];
+        app.builder.sync_primary_fields_from_entries();
+        app.builder.name.set_value("Tester");
+        app.builder.skill_choices = vec![String::new(), "Arcana".into()];
+        app.screen = Screen::CharacterBuilder;
+        app.builder.step = CharacterCreationStep::Summary;
+        app
+    }
+
+    fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let width = usize::from(buffer.area.width);
+        buffer
+            .content()
+            .chunks(width)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn enter_does_not_save_with_a_skipped_skill_slot() {
+        let _env = adventure_sheet_core::test_env::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut app = summary_app();
+        handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+        assert!(app.core.saving().is_none(), "the save must not start");
+        assert!(
+            app.status_msg.contains("class skill"),
+            "status: {:?}",
+            app.status_msg
+        );
+    }
+
+    #[test]
+    fn the_summary_lists_only_the_chosen_skills() {
+        let _env = adventure_sheet_core::test_env::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut app = summary_app();
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        terminal.draw(|frame| app.render(frame)).unwrap();
+        let text = screen_text(&terminal);
+        assert!(text.contains("Arcana"), "{text}");
+        assert!(!text.contains(", Arcana"), "{text}");
     }
 }

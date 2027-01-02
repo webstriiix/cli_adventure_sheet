@@ -21,10 +21,11 @@ Keadaan per 2 Jan 2027. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
   menyimpan level Exhaustion.
 - `main` berisi 0.17.0, terbit setelah pemilik push tag `v0.17.0`: simpan dari builder
   berjalan di latar belakang (`crates/core/src/builder/saving.rs`) dengan popup progres;
-  tombol lain ditahan selama itu; Ctrl+C minta ditekan dua kali.
+  tombol lain ditahan selama itu; Ctrl+C minta ditekan dua kali. Slot skill class yang
+  dilewati sekarang dihitung belum dipilih.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
-- 821 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- 826 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
