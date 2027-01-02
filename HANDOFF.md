@@ -14,15 +14,15 @@ Keadaan per 2 Jan 2027. Aturan yang tetap ada di [AGENTS.md](AGENTS.md).
     speed merinci asalnya, dan pilihan level slot untuk tiga spell.
   - 0.15.0: pilihan level slot saat melempar spell, serta condition dan konsentrasi yang
     tersimpan di server (server tanpa endpoint-nya tetap dipakai dengan penyimpanan lokal).
-- Server online berjalan commit `5df9cda` (deploy 30 Des 2026, 16.20 WIB), yang sudah
-  menyimpan level Exhaustion.
+- Server online berjalan commit `a57f6a6` (deploy 2 Jan 2027, 16.44 WIB), yang sudah
+  menerima kenaikan skor dari feat.
 - `main` berisi 0.18.0, terbit setelah pemilik push tag `v0.18.0`: builder menanyakan
   pilihan di dalam feat (+1 ability, skill, tool, expertise, saving throw). Aturannya di
   `crates/core/src/builder/feat_choices.rs`, kuncinya `feat:<class_id>:<level>:<apa>`.
   Butuh server dengan kenaikan skor dari feat; dengan server lama, +1 itu diabaikan.
 - Server online butuh CLI 0.13.0 ke atas. Versi lebih lama bisa menimpa HP dan skor dari
   server dengan angka lama.
-- 890 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
+- 892 tes lolos di Linux dan 1 dilewati (`bevy_draws_the_dice`, butuh GPU).
 - Yang sudah ada: login dan alamat server, builder karakter, sheet lengkap, impor JSON,
   export PDF dan JSON, dadu 3D, mouse, animasi, cache, daftar tombol `?`.
 
