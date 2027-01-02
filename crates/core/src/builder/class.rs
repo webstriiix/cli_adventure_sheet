@@ -1308,7 +1308,13 @@ pub fn build_progression_rows(core: &Core, class: &crate::models::Class) -> Vec<
         if lvl == 1 && is_primary_class(core, class.id) {
             let (choose, _from) = parse_skill_choices(class);
             for slot in 0..choose {
-                let chosen = core.builder.skill_choices.get(slot).cloned();
+                // An empty text is a slot the player skipped, not a choice.
+                let chosen = core
+                    .builder
+                    .skill_choices
+                    .get(slot)
+                    .filter(|s| !s.trim().is_empty())
+                    .cloned();
                 let (status, descs, cur) = match chosen {
                     Some(skill) => (DecisionStatus::Complete, vec![skill], 1),
                     None => (DecisionStatus::Pending, vec![], 0),
@@ -1708,6 +1714,74 @@ mod expertise_rule_tests {
         let mut core = Core::new(crate::client::ApiClient::new(), rt.handle().clone());
         core.builder.skill_choices = skills.iter().map(|s| s.to_string()).collect();
         core
+    }
+
+    /// A Wizard at level 1 whose class asks for two skills.
+    fn skill_class_core(skills: &[&str]) -> Core {
+        let mut core = app_with_skills(skills);
+        core.classes =
+            vec![serde_json::from_value(serde_json::json!({
+            "id": 7, "name": "Wizard", "source_slug": "XPHB", "hit_die": 6,
+            "skill_choices": [{"choose": 2, "from": ["arcana", "history", "investigation"]}],
+            "starting_equipment": {}
+        }))
+        .expect("wizard fixture")];
+        core.builder.multiclass_entries = vec![crate::builder::state::BuilderClassEntry {
+            class_id: 7,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level: 1,
+            subclass_id: None,
+            subclass_short_name: None,
+            subclass_unlock_level: 3,
+        }];
+        core.builder.sync_primary_fields_from_entries();
+        core
+    }
+
+    /// Status and chosen text of skill slot `n`, as the progression shows it.
+    fn skill_slot(core: &Core, n: usize) -> (DecisionStatus, i32, Vec<String>) {
+        let class = core.classes[0].clone();
+        build_progression_rows(core, &class)
+            .into_iter()
+            .find_map(|row| match row {
+                ProgressionRow::DecisionSlot {
+                    choice_type,
+                    status,
+                    current_count,
+                    descriptions,
+                    ..
+                } if choice_type == format!("skill_proficiency:{n}") => {
+                    Some((status, current_count, descriptions))
+                }
+                _ => None,
+            })
+            .expect("skill slot")
+    }
+
+    #[test]
+    fn an_empty_skill_slot_is_still_pending() {
+        let core = skill_class_core(&["", "Arcana"]);
+        let (status, count, descriptions) = skill_slot(&core, 0);
+        assert_eq!(status, DecisionStatus::Pending);
+        assert_eq!(count, 0);
+        assert!(descriptions.is_empty());
+        assert_eq!(skill_slot(&core, 1).0, DecisionStatus::Complete);
+        assert_eq!(
+            unfulfilled_choice_class(&core, None).as_deref(),
+            Some("Wizard")
+        );
+    }
+
+    #[test]
+    fn two_filled_skill_slots_are_complete() {
+        let core = skill_class_core(&["History", "Arcana"]);
+        let (first, _, first_text) = skill_slot(&core, 0);
+        let (second, _, second_text) = skill_slot(&core, 1);
+        assert_eq!(first, DecisionStatus::Complete);
+        assert_eq!(first_text, vec!["History".to_string()]);
+        assert_eq!(second, DecisionStatus::Complete);
+        assert_eq!(second_text, vec!["Arcana".to_string()]);
     }
 
     const GK: &str = "class:tacticianr20:tactician:expertise:3:expertise";

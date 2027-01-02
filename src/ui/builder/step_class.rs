@@ -2476,6 +2476,47 @@ mod multiclass_tests {
         app
     }
 
+    /// A key through the whole builder, so an open skill picker gets it too.
+    fn press_builder(app: &mut App, code: KeyCode) {
+        crate::ui::builder::handle_key(app, KeyEvent::from(code));
+    }
+
+    /// Opens the skill picker for `slot`, moves to option `cursor`, and picks it.
+    fn pick_skill(app: &mut App, slot: usize, cursor: usize) {
+        app.builder_ui.show_skill_choice_modal = true;
+        app.builder_ui.skill_choice_slot = slot;
+        app.builder_ui.skill_choice_cursor = cursor;
+        press_builder(app, KeyCode::Enter);
+    }
+
+    #[test]
+    fn a_skipped_skill_slot_blocks_tab_until_it_is_filled() {
+        let mut app = unconfirmed_wizard_app();
+        press_builder(&mut app, KeyCode::Right);
+        assert_eq!(app.builder.multiclass_entries.len(), 1);
+
+        // The second slot first: the first one stays empty.
+        pick_skill(&mut app, 1, 0);
+        assert_eq!(
+            app.builder.skill_choices.first().map(String::as_str),
+            Some("")
+        );
+        assert!(has_unfulfilled_choices(&app));
+        press_builder(&mut app, KeyCode::Tab);
+        assert_eq!(app.builder.step, CharacterCreationStep::Class);
+        assert!(
+            app.status_msg.contains("complete all choices"),
+            "status: {:?}",
+            app.status_msg
+        );
+
+        // Filling the first slot lets Tab go on.
+        pick_skill(&mut app, 0, 1);
+        assert!(!has_unfulfilled_choices(&app));
+        press_builder(&mut app, KeyCode::Tab);
+        assert_ne!(app.builder.step, CharacterCreationStep::Class);
+    }
+
     #[test]
     fn plus_twice_confirms_highlighted_class_first() {
         let mut app = unconfirmed_wizard_app();

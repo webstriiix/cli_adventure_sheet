@@ -79,7 +79,9 @@ expect "Human"
 key Enter
 expect_styled "<hl>>> Human [XPHB]"
 key Enter
-# Skill and Origin feat of the Human: the first option of each
+# Skill, Origin feat and size of the Human: the first option of each
+key Enter
+key Enter
 key Enter
 key Enter
 key Enter

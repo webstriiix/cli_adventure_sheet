@@ -32,7 +32,6 @@ key Enter
 expect "[ Defense ]"
 key Down
 key Down
-key Down
 key Enter
 key Enter
 key Down
@@ -63,7 +62,9 @@ expect_styled "<focus>[3. Species]</focus>"
 type "Human"
 key Enter
 key Enter
-# Skill and Origin feat of the Human: the first option of each
+# Skill, Origin feat and size of the Human: the first option of each
+key Enter
+key Enter
 key Enter
 key Enter
 key Enter

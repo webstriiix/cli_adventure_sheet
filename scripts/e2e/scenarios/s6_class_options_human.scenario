@@ -144,6 +144,9 @@ expect "Tavern Brawler"
 expect_not "Alert"
 type "magic i"
 key Enter
+expect "▶ Size: <Choose 1>"
+key Enter
+key Enter
 expect "Origin Feat: Magic Initiate"
 key Enter
 expect_styled "<focus>[4. Languages]</focus>"
