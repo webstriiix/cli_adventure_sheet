@@ -42,6 +42,18 @@ impl ProgressionRow {
 /// Skills the player is already proficient in, from every source the builder
 /// records: class slots, species, feats and the background's fixed grants.
 pub fn proficient_skill_names(core: &Core) -> Vec<String> {
+    proficient_skill_names_for(core, None, true)
+}
+
+/// Like [`proficient_skill_names`], but `skip_key` (a grant key) does not count
+/// as proficiency, so that a choice does not block its own picks. With
+/// `with_background` false, the background's skills are left out, for feats
+/// whose conflicts the Background step already handles.
+pub fn proficient_skill_names_for(
+    core: &Core,
+    skip_key: Option<&str>,
+    with_background: bool,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for s in &core.builder.skill_choices {
         if !s.is_empty() {
@@ -55,9 +67,17 @@ pub fn proficient_skill_names(core: &Core) -> Vec<String> {
         out.push(s.clone());
     }
     out.extend(core.builder.feat_skill_choices.iter().cloned());
-    out.extend(core.builder.background_skill_replacements.iter().cloned());
+    if with_background {
+        out.extend(core.builder.background_skill_replacements.iter().cloned());
+    }
     for (gk, picks) in &core.builder.grant_choices {
-        if gk.ends_with(":skill") || gk.as_str() == crate::builder::species_options::SKILL_KEY {
+        if Some(gk.as_str()) == skip_key {
+            continue;
+        }
+        if gk.ends_with(":skill")
+            || gk.ends_with(":skilltool")
+            || gk.as_str() == crate::builder::species_options::SKILL_KEY
+        {
             out.extend(picks.iter().cloned());
         }
     }
@@ -72,10 +92,13 @@ pub fn proficient_skill_names(core: &Core) -> Vec<String> {
         );
     }
     // Background fixed skills (e.g. {"arcana": true}) count as proficient.
-    if let Some(bg) = core
-        .builder
-        .bg_id
-        .and_then(|id| core.backgrounds.iter().find(|b| b.id == id))
+    if let Some(bg) = with_background
+        .then(|| {
+            core.builder
+                .bg_id
+                .and_then(|id| core.backgrounds.iter().find(|b| b.id == id))
+        })
+        .flatten()
     {
         out.extend(crate::builder::background::format_mechanic_list(
             &bg.skill_proficiencies,
@@ -357,7 +380,9 @@ pub fn expertise_proficiency_gap(core: &Core) -> Option<String> {
         .builder
         .grant_choices
         .iter()
-        .filter(|(k, _)| k.ends_with(":expertise"))
+        // Feat expertise may name a skill the feat itself grants (Boon of
+        // Skill), which this check does not see; feat picks are checked there.
+        .filter(|(k, _)| k.ends_with(":expertise") && !k.starts_with("feat:"))
         .flat_map(|(_, v)| v.iter().cloned())
         .chain(core.builder.expertise_choice.iter().cloned());
     picks
@@ -535,7 +560,10 @@ pub fn confirm_primary_entry(core: &mut Core, class: &crate::models::Class) -> R
             core.builder.structured_asi_choices.clear();
             // Origin choices do not depend on the class.
             core.builder.grant_choices.retain(|k, _| {
-                k.starts_with("species:") || k == crate::builder::equipment::BG_TOOL_KEY
+                k.starts_with("species:")
+                    || k.starts_with("feat:background:")
+                    || k.starts_with("feat:species:")
+                    || k == crate::builder::equipment::BG_TOOL_KEY
             });
             core.builder.skill_choices.clear();
             core.builder.subclass_id = None;
@@ -714,6 +742,7 @@ pub fn adjust_active_level(core: &mut Core, delta: i32) -> bool {
         .retain(|c| c.class_id != class_id || c.level <= new_level);
     core.builder.sync_primary_fields_from_entries();
     core.prune_class_options();
+    core.prune_feat_choices();
     ensure_class_detail(core, class_id);
     if core.builder.class_id.is_some() {
         let _ = core.save_draft();
@@ -775,6 +804,11 @@ pub fn remove_active_secondary(core: &mut Core) -> bool {
             .split(':')
             .any(|seg| seg == class_slug)
     });
+    let class_feat_prefix = format!("feat:{}:", entry.class_id);
+    core.builder
+        .grant_choices
+        .retain(|key, _| !key.starts_with(&class_feat_prefix));
+    core.prune_feat_choices();
     core.builder.active_multiclass_index = 0;
     core.builder.sync_primary_fields_from_entries();
     if let Some(first) = core.builder.multiclass_entries.first().map(|e| e.class_id) {
@@ -923,6 +957,12 @@ pub fn unfulfilled_choice_class(
 pub const ASI_FEATURE_NAMES: &[&str] = &["ability score improvement", "ability score increase"];
 
 pub const WM_FEATURE_NAMES: &[&str] = &["weapon mastery", "weapon masteries"];
+
+/// Slots that take an ability increase or a feat: the regular ASI and the
+/// Epic Boon at level 19 (which gives +1 up to 30).
+pub fn is_asi_like(choice_type: &str) -> bool {
+    matches!(choice_type, "asi" | "epic_boon")
+}
 
 pub fn feature_choice_type(name: &str) -> Option<&'static str> {
     let lower = name.to_lowercase();
@@ -1383,7 +1423,7 @@ pub fn build_progression_rows(core: &Core, class: &crate::models::Class) -> Vec<
                 {
                     grant_slot_status(core, dp, gk)
                 } else {
-                    let (status, descs) = if dp.choice_type == "asi"
+                    let (status, descs) = if is_asi_like(&dp.choice_type)
                         && (dp.status == DecisionStatus::Pending || dp.current_choices.is_empty())
                     {
                         if let Some(choice) = core.builder.asi_choices.get(&lvl) {
@@ -1495,7 +1535,47 @@ pub fn build_progression_rows(core: &Core, class: &crate::models::Class) -> Vec<
         }
     }
 
-    rows
+    // ── Source D: picks that a feat taken at an ASI level asks for ───────────
+    // They sit right after the ASI row of their level, so Tab waits for them.
+    let mut with_feats = Vec::with_capacity(rows.len());
+    for row in rows {
+        let asi_level = match &row {
+            ProgressionRow::DecisionSlot {
+                level, choice_type, ..
+            } if is_asi_like(choice_type) => Some(*level),
+            _ => None,
+        };
+        with_feats.push(row);
+        if let Some(level) = asi_level {
+            for choice in core.feat_choices(crate::builder::feat_choices::FeatSource::Asi {
+                class_id: class.id,
+                level,
+            }) {
+                let cur = choice.picks.len() as i32;
+                let status = if level > class_current_level(core, class) {
+                    DecisionStatus::Locked
+                } else if choice.is_complete() {
+                    DecisionStatus::Complete
+                } else if choice.picks.is_empty() {
+                    DecisionStatus::Pending
+                } else {
+                    DecisionStatus::Partial
+                };
+                let label = choice.counted_label();
+                with_feats.push(ProgressionRow::DecisionSlot {
+                    level,
+                    choice_type: "feat_choice".to_string(),
+                    status,
+                    required_count: choice.count as i32,
+                    current_count: cur,
+                    descriptions: choice.picks,
+                    grant_key: Some(choice.key),
+                    label,
+                });
+            }
+        }
+    }
+    with_feats
 }
 
 /// Convert an ASCII identifier like "intelligence" → "Intelligence".
@@ -1682,6 +1762,157 @@ mod subclass_header_tests {
     fn subclass_title_header_maps_to_the_subclass_choice() {
         assert_eq!(feature_choice_type("Wizard Subclass"), Some("subclass"));
         assert_eq!(feature_choice_type("Subclass Feature"), None);
+    }
+}
+
+#[cfg(test)]
+mod feat_row_tests {
+    use super::*;
+    use crate::builder::state::BuilderAsiChoice;
+    use crate::models::character::DecisionStatus;
+    use serde_json::json;
+
+    /// A Wizard at level 4 with a Skilled feat at its ASI. The subclass is
+    /// unlocked later (level 5), so it does not block the check.
+    fn wizard_with_skilled(manifest: bool) -> Core {
+        crate::test_env::ensure();
+        let rt: &'static tokio::runtime::Runtime =
+            Box::leak(Box::new(tokio::runtime::Runtime::new().expect("runtime")));
+        let mut core = Core::new(crate::client::ApiClient::new(), rt.handle().clone());
+        core.classes = vec![
+            serde_json::from_value(json!({
+                "id": 7, "name": "Wizard", "source_slug": "XPHB", "hit_die": 6,
+                "skill_choices": [{"choose": 2, "from": ["arcana", "history", "investigation"]}],
+                "starting_equipment": {}
+            }))
+            .expect("wizard"),
+        ];
+        core.all_feats = vec![
+            serde_json::from_value(json!({
+                "id": 1, "name": "Skilled", "source_id": 1, "source_slug": "XPHB",
+                "prerequisite": null, "ability": null, "entries": [], "has_uses": false
+            }))
+            .expect("feat"),
+        ];
+        core.builder.multiclass_entries = vec![crate::builder::state::BuilderClassEntry {
+            class_id: 7,
+            class_name: "Wizard".into(),
+            source_slug: "XPHB".into(),
+            level: 4,
+            subclass_id: None,
+            subclass_short_name: None,
+            subclass_unlock_level: 5,
+        }];
+        core.builder.sync_primary_fields_from_entries();
+        core.builder.level = 4;
+        core.builder.skill_choices = vec!["History".into(), "Arcana".into()];
+        core.builder.structured_asi_choices.push(BuilderAsiChoice {
+            class_id: 7,
+            level: 4,
+            bumps: [0; 6],
+            feat_id: Some(1),
+            label: "Skilled".into(),
+        });
+        core.builder.asi_choices.insert(4, "Skilled".into());
+        if manifest {
+            core.builder.progression_manifest = Some(
+                serde_json::from_value(json!({
+                    "character_id": "00000000-0000-0000-0000-000000000000",
+                    "total_level": 4,
+                    "class_name": "Wizard",
+                    "class_source": "XPHB",
+                    "decision_points": [{
+                        "name": "Ability Score Improvement", "level": 4,
+                        "choice_type": "asi", "required_count": 1,
+                        "current_choices": [], "status": "pending",
+                        "grant_key": null, "class_name": "Wizard",
+                        "source_slug": "XPHB", "subclass_short_name": null,
+                        "options": null
+                    }]
+                }))
+                .expect("manifest"),
+            );
+        }
+        core
+    }
+
+    fn wizard_rows(core: &Core) -> Vec<ProgressionRow> {
+        let class = core.classes[0].clone();
+        build_progression_rows(core, &class)
+    }
+
+    /// The row right after the level-4 ASI row must be the feat's choice.
+    fn assert_feat_row_follows_asi(core: &Core, slot_type: &str) {
+        let rows = wizard_rows(core);
+        let at = rows
+            .iter()
+            .position(|r| {
+                matches!(r, ProgressionRow::DecisionSlot { level: 4, choice_type, .. }
+                    if choice_type == slot_type)
+            })
+            .expect("asi row");
+        match rows.get(at + 1) {
+            Some(ProgressionRow::DecisionSlot {
+                level,
+                choice_type,
+                status,
+                ..
+            }) => {
+                assert_eq!(*level, 4);
+                assert_eq!(choice_type, "feat_choice");
+                assert_eq!(*status, DecisionStatus::Pending);
+            }
+            other => panic!("expected the feat row after the asi row, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_feat_row_follows_its_asi_row_without_a_manifest() {
+        assert_feat_row_follows_asi(&wizard_with_skilled(false), "asi");
+    }
+
+    #[test]
+    fn the_feat_row_follows_its_asi_row_with_a_manifest() {
+        assert_feat_row_follows_asi(&wizard_with_skilled(true), "asi");
+    }
+
+    #[test]
+    fn the_class_is_held_until_the_feat_is_finished() {
+        let mut core = wizard_with_skilled(false);
+        assert_eq!(
+            unfulfilled_choice_class(&core, None).as_deref(),
+            Some("Wizard")
+        );
+        core.builder.grant_choices.insert(
+            "feat:7:4:skilltool".into(),
+            vec!["Stealth".into(), "Insight".into(), "Athletics".into()],
+        );
+        assert_eq!(unfulfilled_choice_class(&core, None), None);
+    }
+
+    #[test]
+    fn an_epic_boon_slot_is_an_asi_slot() {
+        let mut core = wizard_with_skilled(false);
+        core.builder.progression_manifest = Some(
+            serde_json::from_value(json!({
+                "character_id": "00000000-0000-0000-0000-000000000000",
+                "total_level": 4,
+                "class_name": "Wizard",
+                "class_source": "XPHB",
+                "decision_points": [{
+                    "name": "Epic Boon", "level": 4,
+                    "choice_type": "epic_boon", "required_count": 1,
+                    "current_choices": [], "status": "pending",
+                    "grant_key": null, "class_name": "Wizard",
+                    "source_slug": "XPHB", "subclass_short_name": null,
+                    "options": null
+                }]
+            }))
+            .expect("manifest"),
+        );
+        assert_feat_row_follows_asi(&core, "epic_boon");
+        assert!(is_asi_like("epic_boon"));
+        assert!(!is_asi_like("weapon_mastery"));
     }
 }
 

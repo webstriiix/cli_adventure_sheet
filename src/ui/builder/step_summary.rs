@@ -173,16 +173,10 @@ fn render_recap(app: &App, frame: &mut Frame, left: Rect, right: Rect) {
     }
     left_lines.push(Line::from(""));
     left_lines.push(Line::from(Span::styled("Ability Scores:", the_bold())));
-    for i in 0..6 {
-        // Final preview: base + background bonus + structured ASI bumps
-        // (the backend applies the bumps after the create call).
-        let asi_bump: i32 = b
-            .structured_asi_choices
-            .iter()
-            .filter(|c| Some(c.class_id) == b.class_id && c.level <= b.level && c.feat_id.is_none())
-            .map(|c| c.bumps[i])
-            .sum();
-        let total = b.abilities[i] + b.bg_ability_bonuses[i] + asi_bump;
+    // Final preview, the same numbers the save sends. In Edit mode the builder
+    // already holds the saved totals, so only the new choices are added.
+    let scores = app.core.builder_final_scores();
+    for (i, &total) in scores.iter().enumerate() {
         let modifier = (total - 10) / 2;
         let sign = if modifier >= 0 { "+" } else { "" };
         left_lines.push(Line::from(format!(
@@ -216,9 +210,17 @@ fn render_recap(app: &App, frame: &mut Frame, left: Rect, right: Rect) {
     for (label, picks) in app.class_option_summary() {
         right_lines.push(Line::from(format!("{label}: {}", picks.join(", "))));
     }
-    for choice in app.species_choices().iter().filter(|c| c.is_complete()) {
+    for choice in app
+        .species_choices()
+        .iter()
+        .filter(|c| c.is_complete() && !c.key.starts_with("feat:"))
+    {
         let picks = choice.picks.join(", ");
         right_lines.push(Line::from(format!("Species {}: {picks}", choice.label)));
+    }
+    // One line per feat with picks, including the species' feat.
+    for line in app.feat_summary_lines() {
+        right_lines.push(Line::from(line));
     }
     right_lines.push(Line::from(""));
     right_lines.push(Line::from(Span::styled("Equipment:", the_bold())));
@@ -330,6 +332,11 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                         .to_string();
                 return;
             }
+            // A feat that asks for picks must have them before saving.
+            if let Some(feat) = app.core.unfinished_feat_choice() {
+                app.status_msg = format!("Finish the choices of {feat} first.");
+                return;
+            }
             app.status_msg.clear();
             crate::app::events::builder::submit_character_from_builder(app);
         }
@@ -399,6 +406,53 @@ mod tests {
             app.status_msg.contains("class skill"),
             "status: {:?}",
             app.status_msg
+        );
+    }
+
+    #[test]
+    fn enter_does_not_save_an_unfinished_feat() {
+        let _env = adventure_sheet_core::test_env::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut app = summary_app();
+        app.builder.skill_choices = vec!["History".into(), "Arcana".into()];
+        app.core.all_feats = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": 1, "name": "Skilled", "source_id": 1, "source_slug": "XPHB",
+                "prerequisite": null, "ability": null, "entries": [], "has_uses": false
+            }))
+            .expect("feat"),
+        ];
+        app.builder.background_feat_id = Some(1);
+        handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+        assert!(app.core.saving().is_none(), "the save must not start");
+        assert_eq!(app.status_msg, "Finish the choices of Skilled first.");
+    }
+
+    #[test]
+    fn the_summary_details_list_a_feat_with_its_picks() {
+        let _env = adventure_sheet_core::test_env::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut app = summary_app();
+        app.core.all_feats = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": 1, "name": "Skilled", "source_id": 1, "source_slug": "XPHB",
+                "prerequisite": null, "ability": null, "entries": [], "has_uses": false
+            }))
+            .expect("feat"),
+        ];
+        app.builder.background_feat_id = Some(1);
+        app.builder.grant_choices.insert(
+            "feat:background:skilltool".into(),
+            vec!["Stealth".into(), "Insight".into(), "Athletics".into()],
+        );
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        terminal.draw(|frame| app.render(frame)).unwrap();
+        let text = screen_text(&terminal);
+        assert!(
+            text.contains("Skilled: Stealth, Insight, Athletics"),
+            "{text}"
         );
     }
 

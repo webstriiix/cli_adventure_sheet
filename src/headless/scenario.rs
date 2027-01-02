@@ -638,13 +638,7 @@ pub fn run(driver: &mut Driver, scenario: &Scenario) -> Report {
                 None
             }
             Command::Size { width, height, .. } => {
-                // `terminal` and `redraw` are private to the parent module;
-                // this module is a child, so they are reachable here.
-                driver
-                    .terminal
-                    .resize(ratatui::layout::Rect::new(0, 0, *width, *height))
-                    .expect("headless: resize");
-                driver.redraw();
+                driver.resize(*width, *height);
                 None
             }
             Command::ApiGet { path, .. } => match sub(path, &vars) {
@@ -992,6 +986,37 @@ mod tests {
         assert!(report.log.contains("PASS baris 2"), "log:\n{}", report.log);
         assert!(report.log.contains("PASS baris 4"), "log:\n{}", report.log);
         assert_eq!(report.summary(), "checks: 2 failures: 0");
+    }
+
+    /// Size of the area the screen was drawn into.
+    fn drawn_size(driver: &Driver) -> (u16, u16) {
+        let area = driver.terminal.backend().buffer().area;
+        (area.width, area.height)
+    }
+
+    #[test]
+    fn size_command_changes_the_drawn_screen_and_survives_a_key() {
+        let mut driver = Driver::new(100, 30);
+        let scenario =
+            parse("size 120 40\nexpect \" Login \"\nkey Tab\nexpect \" Login \"\n").unwrap();
+
+        let report = run(&mut driver, &scenario);
+
+        assert_eq!(report.failures, 0, "log:\n{}", report.log);
+        assert_eq!(drawn_size(&driver), (120, 40));
+        assert_eq!(driver.screen().split('\n').count(), 40);
+    }
+
+    #[test]
+    fn size_command_can_shrink_the_screen() {
+        let mut driver = Driver::new(100, 30);
+        let scenario = parse("size 80 24\nexpect \" Login \"\nkey Tab\n").unwrap();
+
+        let report = run(&mut driver, &scenario);
+
+        assert_eq!(report.failures, 0, "log:\n{}", report.log);
+        assert_eq!(drawn_size(&driver), (80, 24));
+        assert_eq!(driver.screen().split('\n').count(), 24);
     }
 
     #[test]

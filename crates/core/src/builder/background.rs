@@ -91,6 +91,7 @@ pub fn non_background_proficient_skills(core: &Core) -> Vec<String> {
                 .iter()
                 .filter(|(gk, _)| {
                     gk.ends_with(":skill")
+                        || gk.ends_with(":skilltool")
                         || gk.as_str() == crate::builder::species_options::SKILL_KEY
                 })
                 .flat_map(|(_, picks)| picks.iter()),
@@ -299,5 +300,13 @@ pub fn on_background_selected(core: &mut Core, new_bg_id: i32) {
         .and_then(extract_fixed_bg_ability_bonuses)
         .unwrap_or([0; 6]);
     core.builder.background_skill_replacements.clear();
-    core.builder.background_feat_id = bg.and_then(|b| b.granted_feat_id);
+    let new_feat = bg.and_then(|b| b.granted_feat_id);
+    if new_feat != core.builder.background_feat_id {
+        // The old feat's picks belong to the old feat.
+        core.builder
+            .grant_choices
+            .retain(|key, _| !key.starts_with("feat:background:"));
+    }
+    core.builder.background_feat_id = new_feat;
+    core.prune_feat_choices();
 }

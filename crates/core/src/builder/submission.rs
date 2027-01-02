@@ -19,6 +19,7 @@
 //!   `API_DOCUMENTATION.md`, so those steps are not emitted (see the
 //!   `skipped` notes on [`SubmissionPlan`]).
 
+use crate::builder::feat_choices::{FeatProficiencies, FeatSource};
 use crate::builder::state::{
     BuilderAsiChoice, BuilderClassEntry, BuilderMode, BuilderSpellPick, BuilderState,
 };
@@ -211,7 +212,8 @@ fn skills_section(b: &BuilderState, background_fixed: &[String]) -> Vec<SkillGra
     // Class/subclass grants that pick skills (e.g. Tactician Scholar bonus
     // proficiencies) are class-sourced proficiencies, keyed by their grant.
     for (gk, picks) in &b.grant_choices {
-        if gk.ends_with(":skill") {
+        // Feat skills are sent with their feat's proficiencies.
+        if gk.ends_with(":skill") && !gk.starts_with("feat:") {
             for s in picks {
                 push(s, SkillLevel::Proficiency, SkillSource::Class, Some(gk));
             }
@@ -234,7 +236,7 @@ fn skills_section(b: &BuilderState, background_fixed: &[String]) -> Vec<SkillGra
     let expertise: Vec<(String, Option<String>)> = b
         .grant_choices
         .iter()
-        .filter(|(gk, _)| gk.ends_with(":expertise"))
+        .filter(|(gk, _)| gk.ends_with(":expertise") && !gk.starts_with("feat:"))
         .flat_map(|(gk, picks)| picks.iter().map(move |p| (p.clone(), Some(gk.clone()))))
         .chain(b.expertise_choice.iter().map(|p| (p.clone(), None)))
         .collect();
@@ -325,6 +327,11 @@ pub struct PlanInputs {
     pub background_fixed_skills: Vec<String>,
     /// Multiclass classes after the primary one, in the order they were added.
     pub additional_classes: Vec<MulticlassPlanInput>,
+    /// Ability increases of the background's and the species' feats, added to
+    /// the scores sent on create.
+    pub origin_feat_bumps: [i32; 6],
+    /// Proficiencies of the feats taken now (origin and ASI feats).
+    pub feat_proficiencies: Vec<FeatProficiencies>,
 }
 
 /// One additional class (multiclass entry after the primary) to add to the character.
@@ -348,33 +355,20 @@ pub struct LineageSelection {
 
 /// One `POST /characters/{id}/asi-choice` step for a structured choice.
 fn asi_choice_step(c: &BuilderAsiChoice) -> PlanStep {
-    let req = if let Some(feat_id) = c.feat_id {
-        AsiChoiceRequest {
-            bump_str: None,
-            bump_dex: None,
-            bump_con: None,
-            bump_int: None,
-            bump_wis: None,
-            bump_cha: None,
-            feat_id: Some(feat_id),
-            source_type: Some("asi".to_string()),
-            gained_at_level: Some(c.level),
-            class_id: Some(c.class_id),
-        }
-    } else {
-        let bump = |i: usize| (c.bumps[i] > 0).then_some(c.bumps[i]);
-        AsiChoiceRequest {
-            bump_str: bump(0),
-            bump_dex: bump(1),
-            bump_con: bump(2),
-            bump_int: bump(3),
-            bump_wis: bump(4),
-            bump_cha: bump(5),
-            feat_id: None,
-            source_type: Some("level".to_string()),
-            gained_at_level: Some(c.level),
-            class_id: Some(c.class_id),
-        }
+    // A feat may also carry the +1 its ability part asks for: the server
+    // ignores the bump when it is older, so it is always sent.
+    let bump = |i: usize| (c.bumps[i] > 0).then_some(c.bumps[i]);
+    let req = AsiChoiceRequest {
+        bump_str: bump(0),
+        bump_dex: bump(1),
+        bump_con: bump(2),
+        bump_int: bump(3),
+        bump_wis: bump(4),
+        bump_cha: bump(5),
+        feat_id: c.feat_id,
+        source_type: Some(if c.feat_id.is_some() { "asi" } else { "level" }.to_string()),
+        gained_at_level: Some(c.level),
+        class_id: Some(c.class_id),
     };
     PlanStep::new(
         format!("asi choice at level {}", c.level),
@@ -382,6 +376,34 @@ fn asi_choice_step(c: &BuilderAsiChoice) -> PlanStep {
         "/characters/{id}/asi-choice",
         serde_json::to_value(&req).unwrap_or_default(),
     )
+}
+
+/// `POST /characters/{id}/proficiencies/batch` with the rows of one feat.
+fn feat_batch_step(fp: &FeatProficiencies) -> PlanStep {
+    PlanStep::new(
+        format!("add {} proficiencies", fp.feat_name),
+        Method::Post,
+        "/characters/{id}/proficiencies/batch",
+        serde_json::Value::Array(fp.rows.clone()),
+    )
+}
+
+/// The steps of one ASI choice. A feat taken there sends its proficiencies
+/// right after it; when the choice is skipped, so is this.
+fn asi_steps(c: &BuilderAsiChoice, feats: &[FeatProficiencies]) -> Vec<PlanStep> {
+    let mut out = vec![asi_choice_step(c)];
+    if c.feat_id.is_some()
+        && let Some(fp) = feats.iter().find(|f| {
+            f.source
+                == FeatSource::Asi {
+                    class_id: c.class_id,
+                    level: c.level,
+                }
+        })
+    {
+        out.push(feat_batch_step(fp));
+    }
+    out
 }
 
 /// `POST /characters/{id}/spells` for one pick of the Spells step.
@@ -420,7 +442,8 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
     };
 
     // ── 1. Create character (with skills; no max_hp) ──
-    let total = |i: usize| b.abilities[i] + b.bg_ability_bonuses[i];
+    let origin = inputs.origin_feat_bumps;
+    let total = |i: usize| b.abilities[i] + b.bg_ability_bonuses[i] + origin[i];
     let skills = skills_section(b, &inputs.background_fixed_skills);
     let create = CreateCharacterRequest {
         name: b.name.value().trim().to_string(),
@@ -511,6 +534,15 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
             json!({ "category": "tool", "name": tool, "source": "background" }),
         ));
     }
+    // The background's and the species' feats give their picks here, after
+    // the character exists. ASI feats follow their own choice below.
+    for fp in inputs
+        .feat_proficiencies
+        .iter()
+        .filter(|fp| !matches!(fp.source, FeatSource::Asi { .. }))
+    {
+        steps.push(feat_batch_step(fp));
+    }
 
     // ── 2. Level-ups, one per level 2..=N ──
     let hp_method = b.hp_method.as_wire();
@@ -543,7 +575,7 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
         .collect();
     asi_choices.sort_by_key(|c| c.level);
     for choice in asi_choices {
-        steps.push(asi_choice_step(choice));
+        steps.extend(asi_steps(choice, &inputs.feat_proficiencies));
     }
 
     // ── 2c. Additional (multiclass) classes, in entry order ──
@@ -596,7 +628,7 @@ pub fn build_submission_plan(b: &BuilderState, inputs: &PlanInputs) -> Submissio
             .collect();
         mc_asi.sort_by_key(|c| c.level);
         for choice in mc_asi {
-            steps.push(asi_choice_step(choice));
+            steps.extend(asi_steps(choice, &inputs.feat_proficiencies));
         }
     }
 
@@ -825,7 +857,11 @@ pub fn past_baseline_level(baseline_level: Option<i32>, row_level: i32) -> bool 
 ///
 /// Never emits `POST /characters`: the character already exists. Classes that
 /// disappeared from the builder are reported in `skipped`, never deleted.
-pub fn build_edit_plan(baseline: &EditBaseline, b: &BuilderState) -> SubmissionPlan {
+pub fn build_edit_plan(
+    baseline: &EditBaseline,
+    b: &BuilderState,
+    feats: &[FeatProficiencies],
+) -> SubmissionPlan {
     let mut steps: Vec<PlanStep> = Vec::new();
     let base_classes = baseline_class_entries(baseline);
     let entries = live_class_entries(b);
@@ -957,20 +993,24 @@ pub fn build_edit_plan(baseline: &EditBaseline, b: &BuilderState) -> SubmissionP
             continue;
         }
         let already_completed = baseline.completed_points.iter().any(|p| {
-            p.choice_type == "asi"
+            crate::builder::class::is_asi_like(&p.choice_type)
                 && p.level == c.level
                 && p.class_name
                     .as_deref()
                     .is_none_or(|n| n == entry.class_name || entry.class_name.is_empty())
         });
         if !already_completed {
-            steps.push(asi_choice_step(c));
+            steps.extend(asi_steps(c, feats));
         }
     }
 
     // ── d. New `:skill` / `:expertise` picks ──
+    // Feat picks are sent with their feat (section c), never here.
     let mut seen: Vec<(String, &'static str)> = Vec::new();
     for (gk, picks) in &b.grant_choices {
+        if gk.starts_with("feat:") {
+            continue;
+        }
         let proficiency_type = if gk.ends_with(":expertise") {
             "expertise"
         } else if gk.ends_with(":skill") {
@@ -1050,7 +1090,9 @@ pub fn build_edit_plan(baseline: &EditBaseline, b: &BuilderState) -> SubmissionP
 pub fn plan_for_builder(b: &BuilderState, inputs: &PlanInputs) -> SubmissionPlan {
     match &b.mode {
         BuilderMode::Create => build_submission_plan(b, inputs),
-        BuilderMode::Edit { baseline, .. } => build_edit_plan(baseline, b),
+        BuilderMode::Edit { baseline, .. } => {
+            build_edit_plan(baseline, b, &inputs.feat_proficiencies)
+        }
     }
 }
 
@@ -1177,6 +1219,8 @@ mod tests {
     /// Helper to run the planner with builder wired in.
     fn plan(b: &BuilderState, unlock: i32, subclass: Option<i32>) -> SubmissionPlan {
         let inp = PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: unlock,
             subclass_id: subclass,
@@ -1472,6 +1516,8 @@ mod tests {
         let mut b = base_builder();
         b.weapon_mastery_choices = vec!["Longsword".into()];
         let inp = PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -1502,6 +1548,8 @@ mod tests {
     fn option_a_equipment_adds_inventory_steps() {
         let b = base_builder();
         let inp = PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -1698,6 +1746,8 @@ mod tests {
         let mut b = base_builder();
         b.background_skill_replacements = vec!["Stealth".into()];
         let inp = PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -1725,6 +1775,8 @@ mod tests {
         let mut b = base_builder();
         b.keen_senses_choice = Some("Perception".into());
         let inp = PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -1745,6 +1797,8 @@ mod tests {
     fn background_fixed_skills_are_emitted_as_background_skills() {
         let b = base_builder();
         let inp = PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -1779,7 +1833,7 @@ mod tests {
             weapon_mastery_choices: b.weapon_mastery_choices.clone(),
             known_spells: b.known_spells.clone(),
         };
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert!(p.steps.is_empty());
 
         let mut exec = FakeExecutor {
@@ -1816,7 +1870,7 @@ mod tests {
         b.weapon_mastery_choices.push("Shortsword (Vex)".into());
         b.known_spells.push(999);
 
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 3);
         // A level increase is a level-up call, not a PATCH.
         assert_eq!(p.steps[0].method, Method::Post);
@@ -1845,6 +1899,8 @@ mod tests {
         let mut b = base_builder();
         b.alignment = "Neutral Good".into();
         let inp = PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -1860,6 +1916,8 @@ mod tests {
 
     fn asi_plan_input() -> PlanInputs {
         PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -1932,6 +1990,8 @@ mod tests {
 
     fn multiclass_inputs(extra: Vec<MulticlassPlanInput>) -> PlanInputs {
         PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: extra,
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -2084,6 +2144,8 @@ mod tests {
             vec!["Arcana".into()],
         );
         let inp = PlanInputs {
+            origin_feat_bumps: [0; 6],
+            feat_proficiencies: Vec::new(),
             additional_classes: Vec::new(),
             subclass_unlock_level: 3,
             subclass_id: None,
@@ -2238,7 +2300,7 @@ mod edit_plan_tests {
         let base_b = live(wizard_3());
         let baseline = baseline_of(&base_b);
         let b = live(vec![entry(28, "Wizard", 4, Some(133))]);
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
         assert_eq!(p.steps[0].method, Method::Post);
         assert_eq!(p.steps[0].path, "/characters/{id}/classes/28/level-up");
@@ -2256,7 +2318,7 @@ mod edit_plan_tests {
                 ..entry(24, "Tactician", 3, Some(113))
             },
         ]);
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         let paths: Vec<(Method, &str)> = p
             .steps
             .iter()
@@ -2297,7 +2359,7 @@ mod edit_plan_tests {
         });
 
         // New pick at L4 with nothing completed in the baseline → asi-choice.
-        let p = build_edit_plan(&baseline_of(&base_b), &b);
+        let p = build_edit_plan(&baseline_of(&base_b), &b, &[]);
         assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
         assert_eq!(p.steps[0].method, Method::Post);
         assert_eq!(p.steps[0].path, "/characters/{id}/asi-choice");
@@ -2307,7 +2369,7 @@ mod edit_plan_tests {
         // Same pick, but the baseline already has a completed L4 Wizard ASI.
         let mut baseline = baseline_of(&base_b);
         baseline.completed_points.push(completed_asi(4, "Wizard"));
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert!(p.steps.is_empty(), "{:?}", p.steps);
     }
 
@@ -2320,7 +2382,7 @@ mod edit_plan_tests {
             "class:xphb:wizard:scholar:2:expertise".into(),
             vec!["Investigation".into()],
         );
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
         assert_eq!(p.steps[0].method, Method::Post);
         assert_eq!(p.steps[0].path, "/characters/{id}/proficiencies");
@@ -2340,7 +2402,7 @@ mod edit_plan_tests {
         let baseline = baseline_of(&base_b);
         let mut b = live(wizard_3());
         b.name.set_value("Biru Edited E2E");
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
         assert_eq!(p.steps[0].method, Method::Put);
         assert_eq!(p.steps[0].path, "/characters/{id}");
@@ -2361,7 +2423,7 @@ mod edit_plan_tests {
             "class:tacticianr20:tactician:polyglot:1:language".into(),
             vec!["Draconic".into(), "Common".into()],
         );
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
         assert_eq!(p.steps[0].method, Method::Put);
         assert_eq!(p.steps[0].body["languages"], json!(["Common", "Draconic"]));
@@ -2370,7 +2432,7 @@ mod edit_plan_tests {
     #[test]
     fn no_change_is_empty_plan() {
         let base_b = live(wizard_3());
-        let p = build_edit_plan(&baseline_of(&base_b), &base_b);
+        let p = build_edit_plan(&baseline_of(&base_b), &base_b, &[]);
         assert!(p.steps.is_empty());
         assert!(p.skipped.is_empty());
     }
@@ -2383,7 +2445,7 @@ mod edit_plan_tests {
         ]);
         let baseline = baseline_of(&base_b);
         let b = live(wizard_3());
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
         assert_eq!(p.steps[0].method, Method::Delete);
         assert_eq!(p.steps[0].path, "/characters/{id}/classes/24");
@@ -2396,7 +2458,7 @@ mod edit_plan_tests {
         let base_b = live(vec![entry(28, "Wizard", 5, Some(133))]);
         let baseline = baseline_of(&base_b);
         let b = live(vec![entry(28, "Wizard", 3, Some(133))]);
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
         assert_eq!(p.steps[0].method, Method::Post);
         assert_eq!(p.steps[0].path, "/characters/{id}/classes/28/level-down");
@@ -2412,7 +2474,7 @@ mod edit_plan_tests {
         ]);
         let baseline = baseline_of(&base_b);
         let b = live(vec![entry(28, "Wizard", 3, Some(133))]);
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         let paths: Vec<(Method, &str)> = p
             .steps
             .iter()
@@ -2435,7 +2497,7 @@ mod edit_plan_tests {
         let mut b = live(vec![entry(28, "Wizard", 3, Some(133))]);
         b.name.set_value("Biru Renamed");
 
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         let put = p
             .steps
             .iter()
@@ -2458,7 +2520,7 @@ mod edit_plan_tests {
         let base_b = live(vec![entry(28, "Wizard", 3, Some(133))]);
         let baseline = baseline_of(&base_b);
         let b = live(vec![entry(28, "Wizard", 2, Some(133))]);
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 1, "{:?}", p.steps);
         assert_eq!(p.steps[0].path, "/characters/{id}/classes/28/level-down");
     }
@@ -2468,7 +2530,7 @@ mod edit_plan_tests {
         let base_b = live(vec![entry(28, "Wizard", 5, Some(133))]);
         let baseline = baseline_of(&base_b);
         let b = live(vec![entry(28, "Wizard", 4, Some(134))]);
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert_eq!(p.steps.len(), 2, "{:?}", p.steps);
         assert_eq!(p.steps[0].path, "/characters/{id}/classes/28/level-down");
         assert_eq!(p.steps[1].method, Method::Patch);
@@ -2487,7 +2549,7 @@ mod edit_plan_tests {
         b.name.set_value("Renamed");
         b.known_spells.push(999);
         b.weapon_mastery_choices.push("Dagger".into());
-        let p = build_edit_plan(&baseline, &b);
+        let p = build_edit_plan(&baseline, &b, &[]);
         assert!(!p.steps.is_empty());
         assert!(p.steps.iter().all(|s| !s.creates_character));
         assert!(
@@ -2571,7 +2633,7 @@ mod baseline_gate_tests {
             "class:xphb:wizard:scholar:2:expertise".into(),
             vec!["Investigation".into()],
         );
-        let p = build_edit_plan(&base, &b);
+        let p = build_edit_plan(&base, &b, &[]);
         assert!(p.steps.is_empty(), "{:?}", p.steps);
     }
 }
@@ -2593,5 +2655,175 @@ pub(crate) mod tests_support {
             proficiency_type: ptype.into(),
             source: source.map(str::to_string),
         }
+    }
+}
+
+#[cfg(test)]
+mod feat_save_tests {
+    use super::*;
+    use crate::builder::state::BuilderAsiChoice;
+    use serde_json::json;
+
+    fn asi(class_id: i32, level: i32, feat_id: Option<i32>) -> BuilderAsiChoice {
+        BuilderAsiChoice {
+            class_id,
+            level,
+            bumps: [0, 0, 0, 0, 0, 1],
+            feat_id,
+            label: "Skill Expert".into(),
+        }
+    }
+
+    fn feat_rows(source: FeatSource) -> FeatProficiencies {
+        FeatProficiencies {
+            source,
+            feat_name: "Skill Expert".into(),
+            rows: vec![json!({
+                "category": "skill", "name": "stealth",
+                "proficiency_type": "proficiency", "source": "feat",
+                "grant_key": "feat:7:4:skill",
+            })],
+        }
+    }
+
+    #[test]
+    fn a_feat_asi_sends_its_bump_then_its_proficiencies() {
+        let fp = feat_rows(FeatSource::Asi {
+            class_id: 7,
+            level: 4,
+        });
+        let steps = asi_steps(&asi(7, 4, Some(5)), std::slice::from_ref(&fp));
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].path, "/characters/{id}/asi-choice");
+        assert_eq!(steps[0].body["feat_id"], 5);
+        assert_eq!(steps[0].body["bump_cha"], 1);
+        assert_eq!(steps[1].path, "/characters/{id}/proficiencies/batch");
+        assert_eq!(steps[1].body, serde_json::Value::Array(fp.rows.clone()));
+    }
+
+    #[test]
+    fn a_skipped_asi_skips_its_feat_proficiencies_too() {
+        let fp = feat_rows(FeatSource::Asi {
+            class_id: 7,
+            level: 4,
+        });
+        // A stat choice has no feat, so nothing follows it.
+        assert_eq!(
+            asi_steps(&asi(7, 4, None), std::slice::from_ref(&fp)).len(),
+            1
+        );
+        // Another level's feat does not belong to this choice.
+        assert_eq!(
+            asi_steps(&asi(7, 8, Some(5)), std::slice::from_ref(&fp)).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn feat_skill_picks_are_not_sent_as_plain_skills() {
+        let mut b = BuilderState::default();
+        b.grant_choices
+            .insert("feat:background:skill".into(), vec!["Stealth".into()]);
+        b.grant_choices
+            .insert("class:x:skill".into(), vec!["Arcana".into()]);
+        let names: Vec<String> = skills_section(&b, &[])
+            .into_iter()
+            .map(|g| g.skill)
+            .collect();
+        assert_eq!(names, ["arcana"]);
+    }
+
+    fn inputs(origin: [i32; 6], feats: Vec<FeatProficiencies>) -> PlanInputs {
+        PlanInputs {
+            subclass_unlock_level: 3,
+            subclass_id: None,
+            equipment_items: Vec::new(),
+            gold_gp: 0,
+            race_lineage: None,
+            background_fixed_skills: Vec::new(),
+            additional_classes: Vec::new(),
+            origin_feat_bumps: origin,
+            feat_proficiencies: feats,
+        }
+    }
+
+    #[test]
+    fn create_sends_the_origin_increase_in_the_scores() {
+        let mut b = BuilderState::default();
+        b.class_id = Some(7);
+        b.abilities = [10, 10, 10, 10, 10, 10];
+        let p = build_submission_plan(&b, &inputs([0, 1, 0, 0, 0, 0], Vec::new()));
+        assert_eq!(p.steps[0].body["dex"], 11);
+        assert_eq!(p.steps[0].body["str"], 10);
+    }
+
+    #[test]
+    fn an_additional_class_feat_batch_follows_its_own_asi_step() {
+        let mut b = BuilderState::default();
+        b.class_id = Some(7);
+        b.level = 1;
+        b.structured_asi_choices = vec![asi(9, 4, Some(5))];
+        let inp = PlanInputs {
+            additional_classes: vec![MulticlassPlanInput {
+                class_id: 9,
+                level: 4,
+                subclass_unlock_level: 3,
+                subclass_id: None,
+            }],
+            feat_proficiencies: vec![feat_rows(FeatSource::Asi {
+                class_id: 9,
+                level: 4,
+            })],
+            ..inputs([0; 6], Vec::new())
+        };
+        let p = build_submission_plan(&b, &inp);
+        let at = p
+            .steps
+            .iter()
+            .position(|s| s.path == "/characters/{id}/asi-choice" && s.body["class_id"] == 9)
+            .expect("the additional class's asi step");
+        assert_eq!(p.steps[at + 1].path, "/characters/{id}/proficiencies/batch");
+    }
+
+    #[test]
+    fn edit_sends_a_new_feat_asi_then_its_proficiencies() {
+        let baseline = EditBaseline {
+            character_id: uuid::Uuid::nil(),
+            character: crate::models::character::Character::default(),
+            name: "Tester".into(),
+            class_id: Some(7),
+            level: 4,
+            subclass_id: None,
+            classes: Vec::new(),
+            proficiencies: Vec::new(),
+            completed_points: Vec::new(),
+            weapon_mastery_choices: Vec::new(),
+            known_spells: Vec::new(),
+        };
+        let mut b = BuilderState::default();
+        b.class_id = Some(7);
+        b.level = 4;
+        b.structured_asi_choices.push(BuilderAsiChoice {
+            class_id: 7,
+            level: 4,
+            bumps: [0; 6],
+            feat_id: Some(1),
+            label: "Skill Expert".into(),
+        });
+        let feats = vec![FeatProficiencies {
+            source: FeatSource::Asi {
+                class_id: 7,
+                level: 4,
+            },
+            feat_name: "Skill Expert".into(),
+            rows: vec![json!({"category": "skill", "name": "stealth"})],
+        }];
+        let p = build_edit_plan(&baseline, &b, &feats);
+        let at = p
+            .steps
+            .iter()
+            .position(|s| s.path == "/characters/{id}/asi-choice")
+            .expect("the asi step");
+        assert_eq!(p.steps[at + 1].path, "/characters/{id}/proficiencies/batch");
     }
 }

@@ -130,6 +130,8 @@ pub(crate) fn resolve_inputs(core: &Core) -> PlanInputs {
         race_lineage,
         background_fixed_skills,
         additional_classes,
+        origin_feat_bumps: core.origin_feat_bumps(),
+        feat_proficiencies: core.feat_proficiencies(),
     }
 }
 

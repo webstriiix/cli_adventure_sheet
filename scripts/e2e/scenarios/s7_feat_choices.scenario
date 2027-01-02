@@ -1,0 +1,166 @@
+# S7 E2E: choices inside a feat. Fighter [XPHB] 4 (Champion) takes Skill Expert
+# at its level 4 ASI. Charlatan's Skilled asks for three skills or tools, and
+# Human's Musician asks for three instruments. Ends at the Summary and the save.
+size 120 40
+
+expect_styled "<focus>┌ Login"
+type "test@gmail.com"
+key Tab
+expect "│_"
+type "test"
+key Enter
+expect "Characters"
+
+# 1. Fighter -> level 4. The subclass is chosen at level 3.
+key n
+key x
+type "Fighter"
+key Enter
+key +
+key +
+expect "Choose Fighter Subclass (Level 3)"
+key Down
+key Down
+key Enter
+key +
+expect "Level: 4 (Fighter 4)"
+
+# Fighting style, two skills and weapon masteries, as in S5
+key Down
+key Enter
+type "defense"
+key Enter
+expect "[ Defense ]"
+key Down
+key Down
+key Enter
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+expect "choose 3"
+key Enter
+key Down
+key Enter
+key Down
+key Enter
+
+# 2. The level 4 slot, eight rows below Weapon Mastery, takes Skill Expert
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+expect_styled "<hl>>> Lvl  4"
+key Enter
+expect "ASI / Feat Choice — Level 4"
+key Down
+key Enter
+type "Skill Expert"
+expect_styled "<hl>>> Skill Expert"
+key Enter
+expect "Skill Expert: Ability +1"
+key Down
+key Enter
+expect "Skill Expert: Skill"
+type "Stealth"
+key Enter
+expect "Skill Expert: Expertise"
+type "Stealth"
+key Enter
+key Tab
+expect_styled "<focus>[2. Background]</focus>"
+
+# 3. Charlatan: Skilled asks first, without the tool the background gives
+type "Charlatan"
+key Enter
+expect "Choose what Skilled gives you."
+type "Forgery"
+expect "(0/3)"
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+type "Arcana"
+key Enter
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+type "Lyre"
+key Enter
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+type "Thieves"
+key Enter
+key Enter
+expect "Skill or tool: Arcana, Lyre, Thieves' Tools"
+expect "Increase two scores"
+key Enter
+key Enter
+key Enter
+key Enter
+expect_styled "<focus>[3. Species]</focus>"
+
+# 4. Human: Perception, Musician with three instruments, size
+type "Human"
+key Enter
+key Enter
+key Enter
+type "Perception"
+key Enter
+key Enter
+type "Musician"
+key Enter
+key Enter
+expect "Musician: "
+key Space
+key Down
+key Space
+key Down
+key Space
+key Enter
+key Enter
+key Enter
+key Enter
+expect_styled "<focus>[4. Languages]</focus>"
+key Space
+key Down
+key Space
+key Enter
+
+# 5. The preview counts the feat: DEX 14 +2 from the background, +1 from Skill Expert
+expect_styled "<focus>[5. Abilities]</focus>"
+expect "With ASI and feats:"
+expect "DEX: 17 (+3)"
+key Enter
+expect_styled "<focus>[6. Equipment]</focus>"
+key Tab
+expect_styled "<focus>[7. Spells]</focus>"
+key Enter
+expect_styled "<focus>[8. Summary]</focus>"
+expect "Skill Expert: Dexterity, Stealth, Stealth"
+expect "Skilled: Arcana, Lyre, Thieves' Tools"
+type "Feat E2E"
+key Enter
+expect "Character sheet loaded."
+expect "DEX  17"
+
+# 6. The server has the increase and every pick
+newest_character
+api_get /characters/{id}
+expect_json /name "Feat E2E"
+expect_json /dex 17

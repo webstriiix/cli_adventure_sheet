@@ -4,21 +4,20 @@ use crate::Core;
 
 /// Ability scores shown as the reference for an ASI. Edit mode uses the saved
 /// character's scores; Create mode uses the builder values (never the sheet's
-/// `active_character`, which may belong to another character).
+/// `active_character`, which may belong to another character). Create mode also
+/// counts the increases of the background's and the species' feats.
 pub fn asi_reference_scores(core: &Core) -> [i32; 6] {
-    if let crate::builder::state::BuilderMode::Edit { baseline, .. } = &core.builder.mode {
-        let c = &baseline.character;
-        return [
-            c.strength,
-            c.dexterity,
-            c.constitution,
-            c.intelligence,
-            c.wisdom,
-            c.charisma,
-        ];
+    let mut scores = core.base_scores();
+    if !matches!(
+        core.builder.mode,
+        crate::builder::state::BuilderMode::Edit { .. }
+    ) {
+        let origin = core.origin_feat_bumps();
+        for (score, bump) in scores.iter_mut().zip(origin) {
+            *score += bump;
+        }
     }
-    let b = &core.builder;
-    std::array::from_fn(|i| b.abilities[i] + b.bg_ability_bonuses[i])
+    scores
 }
 
 pub fn get_valid_asi_feats<'a>(
@@ -33,6 +32,11 @@ pub fn get_valid_asi_feats<'a>(
     for f in feats.iter() {
         // Step 1: Minimum level constraint (can only be taken if max requirement <= character level)
         if f.min_level() > lvl {
+            continue;
+        }
+
+        // The generic increase is the +2 or +1/+1 choice itself, not a feat.
+        if f.name.eq_ignore_ascii_case("Ability Score Improvement") {
             continue;
         }
 
@@ -128,7 +132,7 @@ pub fn choose_stats(core: &mut Core, slot0: usize, slot1: usize) {
         && let Some(dp) = manifest
             .decision_points
             .iter_mut()
-            .find(|dp| dp.level == lvl && dp.choice_type == "asi")
+            .find(|dp| dp.level == lvl && crate::builder::class::is_asi_like(&dp.choice_type))
     {
         dp.status = crate::models::DecisionStatus::Complete;
         dp.current_choices = vec![crate::models::DecisionPointChoice {
@@ -137,13 +141,53 @@ pub fn choose_stats(core: &mut Core, slot0: usize, slot1: usize) {
         }];
     }
 
+    core.prune_feat_choices();
     // The save plan (`build_submission_plan` / `build_edit_plan`) posts the choice.
     core.status_msg = format!("ASI '{}' chosen.", label);
 }
 
 /// Fill the open slot with a feat.
+/// After a feat is chosen at an ASI, open the first of its choices still to
+/// make. Returns false when the feat asks for nothing.
+pub fn open_asi_feat_picker(core: &mut Core) -> bool {
+    let lvl = core.builder.progression_slot_level.unwrap_or(4);
+    let Some(class_id) = asi_target_class_id(core) else {
+        return false;
+    };
+    let source = crate::builder::feat_choices::FeatSource::Asi {
+        class_id,
+        level: lvl,
+    };
+    if !core.open_next_feat_picker(source) {
+        return false;
+    }
+    // Shown instead of "Feat chosen." while the picker is open.
+    let name = core
+        .feat_for_source(source)
+        .map(|f| f.name.clone())
+        .unwrap_or_default();
+    core.status_msg = format!("Choose what {name} gives you.");
+    true
+}
+
 pub fn choose_feat(core: &mut Core, feat: &crate::models::Feat) {
     let lvl = core.builder.progression_slot_level.unwrap_or(4);
+
+    // A different feat in this slot takes over its choices: the old picks go.
+    if let Some(class_id) = asi_target_class_id(core) {
+        let previous = core
+            .builder
+            .structured_asi_choices
+            .iter()
+            .find(|c| c.class_id == class_id && c.level == lvl)
+            .and_then(|c| c.feat_id);
+        if previous != Some(feat.id) {
+            let prefix = format!("feat:{class_id}:{lvl}:");
+            core.builder
+                .grant_choices
+                .retain(|k, _| !k.starts_with(&prefix));
+        }
+    }
 
     // Save choice to local builder state
     core.builder.asi_choices.insert(lvl, feat.name.clone());
@@ -165,7 +209,7 @@ pub fn choose_feat(core: &mut Core, feat: &crate::models::Feat) {
         && let Some(dp) = manifest
             .decision_points
             .iter_mut()
-            .find(|dp| dp.level == lvl && dp.choice_type == "asi")
+            .find(|dp| dp.level == lvl && crate::builder::class::is_asi_like(&dp.choice_type))
     {
         dp.status = crate::models::DecisionStatus::Complete;
         dp.current_choices = vec![crate::models::DecisionPointChoice {
@@ -174,6 +218,7 @@ pub fn choose_feat(core: &mut Core, feat: &crate::models::Feat) {
         }];
     }
 
+    core.prune_feat_choices();
     // The save plan (`build_submission_plan` / `build_edit_plan`) posts the choice.
     core.status_msg = format!("Feat '{}' chosen.", feat.name);
 }

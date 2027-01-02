@@ -12,6 +12,7 @@ use crate::app::App;
 use adventure_sheet_core::builder::state::CharacterCreationStep;
 
 use adventure_sheet_core::builder::background::BG_SKILL_REPLACEMENT_KEY;
+use adventure_sheet_core::builder::feat_choices::FeatSource;
 use adventure_sheet_core::builder::{asi, grants};
 use asi::*;
 
@@ -148,9 +149,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     } else if app.builder.active_grant_picker.is_some() {
         "↑↓ navigate   Space/Enter pick   Type to search   Backspace clear   Esc close"
     } else if app.builder_ui.show_skill_choice_modal {
-        "↑↓/JK navigate   Type to search   Enter pick   Backspace clear   Esc close"
+        "↑↓ navigate   Type to search   Enter pick   Backspace clear   Esc close"
     } else if app.builder_ui.show_expertise_modal {
-        "↑↓/JK navigate   Enter pick   Esc close"
+        "↑↓ navigate   Enter pick   Esc close"
     } else if app.builder_ui.show_subclass_modal {
         "↑↓ select subclass   Enter confirm   Esc close"
     } else if app.builder_ui.show_origin_asi_modal {
@@ -446,7 +447,17 @@ fn handle_grant_picker_key(app: &mut App, key: KeyEvent) {
             .grant_key
             .as_deref()
             .is_some_and(|gk| gk != BG_SKILL_REPLACEMENT_KEY);
+        let committed_key = picker.grant_key.clone();
         grants::commit_grant_picker(app, picker);
+        // A feat with more choices opens its next open one; Esc stops here.
+        if let Some(key) = committed_key
+            && key.starts_with("feat:")
+            && !app.open_next_feat_picker_after(&key)
+            && app.status_msg.starts_with("Choose what ")
+        {
+            // The feat has nothing more to pick: the "Choose what" hint is stale.
+            app.status_msg.clear();
+        }
         // Point at the next species choice still to be made.
         if for_class && let Some(next) = app.species_choices().iter().position(|c| !c.is_complete())
         {
@@ -470,7 +481,17 @@ fn render_grant_picker_modal(app: &App, frame: &mut Frame, area: Rect) {
             } else {
                 "[ ]"
             };
-            ListItem::new(format!("{mark} {opt}"))
+            // An ability pick shows the score before and after, e.g. "Charisma   17 → 18".
+            let preview = picker
+                .grant_key
+                .as_deref()
+                .and_then(|gk| app.ability_pick_preview(gk, opt));
+            match preview {
+                Some((before, after)) => {
+                    ListItem::new(format!("{mark} {opt:<14}{before} → {after}"))
+                }
+                None => ListItem::new(format!("{mark} {opt}")),
+            }
         })
         .collect();
     let title = format!(
@@ -741,13 +762,26 @@ fn handle_feat_modal_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Enter => {
             let selected = app.builder_ui.feat_list_state.selected().unwrap_or(0);
+            let mut chosen = None;
             if let Some(f) = filtered.get(selected.min(len.saturating_sub(1))) {
-                app.builder.background_feat_id = Some(f.id);
+                let changed = app.choose_background_feat(f.id);
                 app.status_msg = format!("Origin Feat '{}' selected.", f.name);
+                chosen = Some(changed);
             }
             app.builder_ui.show_feat_modal = false;
             app.builder_ui.feat_picker_search.clear();
             app.builder_ui.feat_list_state.select(None);
+            // A new feat opens its first open choice; the same feat reopens its
+            // first choice so the player can change it.
+            match chosen {
+                Some(true) => {
+                    app.open_next_feat_picker(FeatSource::Background);
+                }
+                Some(false) => {
+                    app.reopen_first_feat_picker(FeatSource::Background);
+                }
+                None => {}
+            }
         }
         KeyCode::Backspace => {
             app.builder_ui.feat_picker_search.delete_before();
@@ -980,14 +1014,14 @@ fn handle_skill_choice_modal_key(app: &mut App, key: KeyEvent) {
             app.builder_ui.skill_choice_cursor = 0;
         }
 
-        KeyCode::Up | KeyCode::Char('k') | KeyCode::Char('K') => {
+        KeyCode::Up => {
             if len > 0 {
                 let cur = app.builder_ui.skill_choice_cursor;
                 app.builder_ui.skill_choice_cursor = if cur == 0 { len - 1 } else { cur - 1 };
             }
         }
 
-        KeyCode::Down | KeyCode::Char('j') | KeyCode::Char('J') => {
+        KeyCode::Down => {
             if len > 0 {
                 app.builder_ui.skill_choice_cursor = (app.builder_ui.skill_choice_cursor + 1) % len;
             }
@@ -1445,14 +1479,14 @@ fn handle_asi_feat_key(app: &mut App, key: KeyEvent) {
             app.builder_ui.asi_modal_stage = AsiModalStage::Mode;
             app.builder_ui.asi_feat_search.clear();
         }
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
             if app.builder_ui.asi_feat_cursor > 0 {
                 app.builder_ui.asi_feat_cursor -= 1;
             } else {
                 app.builder_ui.asi_feat_cursor = filtered_len.saturating_sub(1);
             }
         }
-        KeyCode::Down | KeyCode::Char('j') => {
+        KeyCode::Down => {
             if filtered_len > 0 {
                 app.builder_ui.asi_feat_cursor =
                     (app.builder_ui.asi_feat_cursor + 1) % filtered_len;
@@ -1531,6 +1565,9 @@ fn submit_asi_feat(app: &mut App) {
     app.builder_ui.asi_modal_stage = AsiModalStage::Mode;
     app.builder_ui.asi_feat_search.clear();
     app.builder_ui.asi_feat_cursor = 0;
+
+    // A feat that asks for picks opens its first open choice at once.
+    asi::open_asi_feat_picker(app);
 }
 
 // ── Weapon Mastery Modal ──
@@ -2012,6 +2049,38 @@ mod tests {
         let c = &app.builder.structured_asi_choices[0];
         assert_eq!((c.class_id, c.level, c.feat_id), (7, 8, Some(42)));
         assert_eq!(c.bumps, [0; 6]);
+    }
+
+    #[test]
+    fn j_and_k_type_into_the_feat_search_and_do_not_move_the_cursor() {
+        use crossterm::event::KeyCode as Code;
+        let (mut app, _rt) = asi_test_app();
+        app.builder.class_id = Some(7);
+        app.builder.progression_slot_level = Some(8);
+        app.all_feats = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": 42, "name": "Skill Expert", "source_id": 1, "entries": [],
+                "has_uses": false,
+            }))
+            .unwrap(),
+        ];
+        app.builder_ui.asi_modal_stage = crate::app::AsiModalStage::Feat;
+        for code in [Code::Char('k'), Code::Char('j')] {
+            handle_asi_feat_key(&mut app, KeyEvent::from(code));
+        }
+        assert_eq!(app.builder_ui.asi_feat_search.value(), "kj");
+        assert_eq!(app.builder_ui.asi_feat_cursor, 0);
+    }
+
+    #[test]
+    fn a_skill_search_takes_j_and_k_as_letters() {
+        use crossterm::event::KeyCode as Code;
+        let (mut app, _rt) = asi_test_app();
+        app.builder_ui.show_skill_choice_modal = true;
+        for code in [Code::Char('j'), Code::Char('k')] {
+            handle_skill_choice_modal_key(&mut app, KeyEvent::from(code));
+        }
+        assert_eq!(app.builder_ui.skill_choice_search.value(), "jk");
     }
 }
 

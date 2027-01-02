@@ -303,6 +303,7 @@ fn is_kind(item: &Item, kind: &str) -> bool {
     match kind {
         "toolArtisan" => code == "AT",
         "instrumentMusical" => code == "INS",
+        "toolAny" => matches!(code, "AT" | "INS" | "GS" | "T"),
         "setGaming" => code == "GS",
         "focusSpellcastingArcane" => {
             matches!(name.as_str(), "crystal" | "orb" | "rod" | "staff" | "wand")
@@ -392,7 +393,7 @@ impl Core {
         &group.options[idx.min(group.options.len() - 1)]
     }
 
-    fn uses_2024_rules(&self) -> bool {
+    pub(crate) fn uses_2024_rules(&self) -> bool {
         self.builder
             .bg_id
             .and_then(|id| self.backgrounds.iter().find(|b| b.id == id))

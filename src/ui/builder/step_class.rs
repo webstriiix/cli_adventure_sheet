@@ -816,6 +816,8 @@ fn render_progression_tree(
                     required_count,
                     current_count,
                     descriptions,
+                    grant_key,
+                    label,
                     ..
                 } => {
                     // skill_proficiency:N → slot number for display
@@ -828,6 +830,7 @@ fn render_progression_tree(
                     } else {
                         match choice_type.as_str() {
                             "asi" => "ASI / FEAT",
+                            "feat_choice" => "FEAT CHOICE",
                             "expertise" => "EXPERTISE",
                             "weapon_mastery" => "WEAPON MASTERY",
                             "subclass" => "SUBCLASS",
@@ -844,6 +847,7 @@ fn render_progression_tree(
                     } else {
                         match choice_type.as_str() {
                             "asi" => "Ability Score Improvement".to_string(),
+                            "feat_choice" => app.feat_choice_title(grant_key.as_deref(), label),
                             "expertise" => "Expertise — Slot 1/1".to_string(),
                             "weapon_mastery" => "Weapon Mastery".to_string(),
                             "invocation" => match required_count {
@@ -1071,9 +1075,16 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                         choice_type,
                         descriptions,
                         status,
+                        grant_key,
+                        label,
                         ..
                     } => {
-                        let title = format!("Level {} Slot: {}", level, choice_type.to_uppercase());
+                        let slot = if choice_type == "feat_choice" {
+                            app.feat_choice_title(grant_key.as_deref(), label)
+                        } else {
+                            choice_type.to_uppercase()
+                        };
+                        let title = format!("Level {} Slot: {}", level, slot);
                         let body = if descriptions.is_empty() {
                             format!(
                                 "Status: {:?}\n\nNo choices recorded for this slot yet.\nPress Enter to make a selection.",
@@ -1425,6 +1436,26 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
                                 required_count,
                                 ..
                             } => {
+                                if choice_type == "feat_choice" {
+                                    if *status == DecisionStatus::Locked {
+                                        app.status_msg =
+                                            format!("Level {} is locked for this class.", level);
+                                        return;
+                                    }
+                                    let choice = grant_key
+                                        .as_deref()
+                                        .and_then(|gk| app.feat_choice_by_key(gk));
+                                    match choice {
+                                        Some(c) if !c.options.is_empty() => {
+                                            app.open_feat_picker(c);
+                                        }
+                                        _ => {
+                                            app.status_msg =
+                                                "Nothing to choose for this feat yet.".to_string();
+                                        }
+                                    }
+                                    return;
+                                }
                                 if let Some(gk) = grant_key.as_deref()
                                     && adventure_sheet_core::builder::class_options::OptionKey::parse(gk).is_some()
                                 {
@@ -1718,6 +1749,109 @@ mod tests {
             .map(|(n, _)| *n)
             .collect();
         assert_eq!(kept.len(), 2, "filter must be inert without slugs");
+    }
+}
+
+#[cfg(test)]
+mod feat_choice_tests {
+    use super::*;
+    use crate::app::App;
+    use crate::client::ApiClient;
+    use adventure_sheet_core::builder::state::{BuilderAsiChoice, CharacterCreationStep};
+    use crossterm::event::{KeyCode, KeyEvent};
+
+    /// A Wizard at level 4 whose ASI slot took Skilled.
+    fn feat_app() -> App {
+        adventure_sheet_core::test_env::ensure();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _guard = rt.enter();
+        let mut app = App::new(ApiClient::new(), rt.handle().clone());
+        app.classes = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": 7, "name": "Wizard", "source_slug": "XPHB", "hit_die": 6,
+                "skill_choices": [], "starting_equipment": {}
+            }))
+            .expect("class fixture"),
+        ];
+        app.all_feats = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": 1, "name": "Skilled", "source_id": 1, "source_slug": "XPHB",
+                "prerequisite": null, "ability": null, "entries": [], "has_uses": false
+            }))
+            .expect("feat fixture"),
+        ];
+        // A confirmed primary class, so Tab can go on once the choices are done.
+        app.builder.multiclass_entries =
+            vec![adventure_sheet_core::builder::state::BuilderClassEntry {
+                class_id: 7,
+                class_name: "Wizard".into(),
+                source_slug: "XPHB".into(),
+                level: 4,
+                subclass_id: None,
+                subclass_short_name: None,
+                subclass_unlock_level: 5,
+            }];
+        app.builder.sync_primary_fields_from_entries();
+        app.builder.level = 4;
+        app.builder.structured_asi_choices.push(BuilderAsiChoice {
+            class_id: 7,
+            level: 4,
+            bumps: [0; 6],
+            feat_id: Some(1),
+            label: "Skilled".into(),
+        });
+        app.builder.asi_choices.insert(4, "Skilled".into());
+        app.builder.step = CharacterCreationStep::Class;
+        app.builder_ui.focus_index = 1;
+        app
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        crate::ui::builder::handle_key(app, KeyEvent::from(code));
+    }
+
+    /// Index of the feat choice row in the progression.
+    fn feat_row(app: &App) -> usize {
+        build_progression_rows(app, &app.classes[0])
+            .iter()
+            .position(|r| {
+                matches!(r, ProgressionRow::DecisionSlot { choice_type, .. }
+                    if choice_type == "feat_choice")
+            })
+            .expect("feat choice row")
+    }
+
+    #[test]
+    fn enter_on_the_feat_choice_row_opens_its_picker() {
+        let mut app = feat_app();
+        app.builder_ui.feature_cursor = feat_row(&app);
+        press(&mut app, KeyCode::Enter);
+        let picker = app
+            .builder
+            .active_grant_picker
+            .as_ref()
+            .expect("the feat's picker opens");
+        assert_eq!(picker.grant_key.as_deref(), Some("feat:7:4:skilltool"));
+        assert_eq!(picker.title, "Skilled: 3 skills or tools");
+    }
+
+    #[test]
+    fn tab_waits_until_the_feat_choice_is_complete() {
+        let mut app = feat_app();
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.builder.step, CharacterCreationStep::Class);
+        assert!(
+            app.status_msg.contains("complete all choices"),
+            "status: {:?}",
+            app.status_msg
+        );
+
+        app.builder.grant_choices.insert(
+            "feat:7:4:skilltool".into(),
+            vec!["Stealth".into(), "Insight".into(), "Athletics".into()],
+        );
+        press(&mut app, KeyCode::Tab);
+        assert_ne!(app.builder.step, CharacterCreationStep::Class);
     }
 }
 
